@@ -49,7 +49,13 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState?.getBoolean(STATE_IN_GAME) == true) {
             settings.lastPlayed?.let { openPuzzle(it) }
         }
-        handleIntent(intent)
+        // A file the app was opened with is read once. When the activity
+        // is being put back (after the process was killed, or from the
+        // recent apps list) its intent is still the one it was started
+        // with, and the game from that file has been played on and saved
+        // since: reading the file again would put the old game over it.
+        val launchedFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !launchedFromHistory) handleIntent(intent)
 
         setContent {
             PuzzlesTheme(settings.themeMode, settings.dynamicColour) {

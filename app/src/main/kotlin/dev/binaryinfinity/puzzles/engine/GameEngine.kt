@@ -130,11 +130,32 @@ class GameEngine private constructor(private var handle: Long) : AutoCloseable {
 
     fun setViewport(x: Int, y: Int, w: Int, hh: Int, cull: Boolean) = NativeBridge.setViewport(h, x, y, w, hh, cull)
 
+    /**
+     * True once the game has been given input, or its clock has run, since
+     * [markSaved]. A save file holds more than the moves: a row of Guess
+     * being filled in, the cursor, the time on Mines. Those change without
+     * a `STATE_CHANGED` event, so this is what says there is something to
+     * save.
+     */
+    var unsaved = false
+        private set
+
+    /** To be called when the game has been written out with [serialise]. */
+    fun markSaved() {
+        unsaved = false
+    }
+
     /** @return true if the key had some effect or was at least understood. */
-    fun key(x: Int, y: Int, button: Int): Int = NativeBridge.key(h, x, y, button)
+    fun key(x: Int, y: Int, button: Int): Int {
+        unsaved = true
+        return NativeBridge.key(h, x, y, button)
+    }
 
     fun redraw(force: Boolean) = NativeBridge.redraw(h, force)
-    fun timerTick() = NativeBridge.timerTick(h)
+    fun timerTick() {
+        unsaved = true
+        NativeBridge.timerTick(h)
+    }
     fun resetTimerBaseline() = NativeBridge.resetTimerBaseline(h)
     fun takeDraw(): IntArray? = NativeBridge.takeDraw(h)
     fun takeEvents(): Int = NativeBridge.takeEvents(h)

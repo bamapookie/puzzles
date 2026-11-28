@@ -11,6 +11,8 @@ import dev.binaryinfinity.puzzles.engine.Generator
 import dev.binaryinfinity.puzzles.ui.chooser.Thumbnails
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +43,26 @@ class EngineTest {
                 // Round trip.
                 GameEngine.load(engine.serialise()).close()
             }
+        }
+    }
+
+    /**
+     * A row of Guess being filled in is part of the save file but not a
+     * move, so input alone has to count as something to save.
+     */
+    @Test
+    fun inputMarksTheGameAsUnsaved() {
+        val save = runBlocking { Generator.generate(context, "guess", GenerationRequest.Params(null)) }
+        GameEngine.load(save).use { engine ->
+            assertFalse(engine.unsaved)
+            val before = engine.serialise()
+            // The first colour, into the first hole.
+            engine.key(0, 0, '1'.code)
+            assertTrue(engine.unsaved)
+            assertNotEquals(before, engine.serialise())
+            assertFalse(engine.canUndo)
+            engine.markSaved()
+            assertFalse(engine.unsaved)
         }
     }
 

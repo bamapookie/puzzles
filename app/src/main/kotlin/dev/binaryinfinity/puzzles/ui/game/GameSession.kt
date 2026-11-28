@@ -218,8 +218,9 @@ class GameSession(
     fun save() {
         val e = engine ?: return
         val id = puzzle?.id ?: return
-        if (!dirty || e.isClosed) return
+        if (e.isClosed || !(dirty || e.unsaved)) return
         runCatching { store.writeSave(id, e.serialise()) }
+        e.markSaved()
         dirty = false
     }
 
