@@ -18,6 +18,7 @@ shippable after every step. This document describes how a port is done and what 
 | `guess.c` | `src/puzzles/guess.rs` | Two upstream cursor bugs on the submit position are fixed in the kept C as well (see `NOTICE.md`). |
 | `samegame.c` | `src/puzzles/samegame.rs` | Selecting a region and settling the grid after a move are linear in the board size instead of repeated sweeps; results are identical. |
 | `cube.c` | `src/puzzles/cube.rs` | Single precision arithmetic in the same order as the C, with the C library for `cosf`, `sinf` and `acosf`. |
+| `netslide.c` | `src/puzzles/netslide.rs` | `%g` and `strtod` for the barrier probability go through the C library (`util::format_g`, `util::strtod`). The ring cursor helpers `c2pos`, `c2diff` and `pos2c` from `misc.c` are in `game.rs`. |
 | `tree234.c` (as used by Flip and Pegs) | `src/tree234.rs` | sorted set with the same operations; the C stays for puzzles not yet ported |
 
 Everything else is still the C in `app/src/main/cpp/puzzles/`.

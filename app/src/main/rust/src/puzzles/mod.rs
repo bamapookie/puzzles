@@ -4,6 +4,7 @@ pub mod fifteen;
 pub mod flip;
 pub mod flood;
 pub mod guess;
+pub mod netslide;
 pub mod pegs;
 pub mod samegame;
 pub mod sixteen;

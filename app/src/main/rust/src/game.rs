@@ -231,6 +231,92 @@ pub fn move_cursor(
     }
 }
 
+/// The position of a cursor on the ring of arrows round a `w` by `h` grid,
+/// as `c2pos` in `misc.c`: clockwise from the left end of the top row.
+/// The cursor is at (cx, cy) with -1 and `w` or `h` for the four sides.
+pub fn c2pos(w: i32, h: i32, cx: i32, cy: i32) -> i32 {
+    if cy == -1 {
+        cx
+    } else if cx == w {
+        w + cy
+    } else if cy == h {
+        w + h + (w - cx - 1)
+    } else if cx == -1 {
+        w + h + w + (h - cy - 1)
+    } else {
+        panic!("invalid cursor pos!");
+    }
+}
+
+/// Which way round the ring an arrow key moves the cursor from (cx, cy):
+/// +1, -1, or 0 if the key points away from the ring there. As `c2diff`.
+pub fn c2diff(w: i32, h: i32, cx: i32, cy: i32, button: i32) -> i32 {
+    use ffi::{CURSOR_DOWN, CURSOR_LEFT, CURSOR_RIGHT, CURSOR_UP};
+    assert!(matches!(button, CURSOR_UP | CURSOR_DOWN | CURSOR_LEFT | CURSOR_RIGHT));
+    let mut diff = 0;
+    let pick = |diff: i32, forward: i32, back: i32| {
+        if button == forward {
+            1
+        } else if button == back {
+            -1
+        } else {
+            diff
+        }
+    };
+
+    // Along each side.
+    if cy == -1 {
+        diff = pick(diff, CURSOR_RIGHT, CURSOR_LEFT);
+    }
+    if cy == h {
+        diff = pick(diff, CURSOR_LEFT, CURSOR_RIGHT);
+    }
+    if cx == -1 {
+        diff = pick(diff, CURSOR_UP, CURSOR_DOWN);
+    }
+    if cx == w {
+        diff = pick(diff, CURSOR_DOWN, CURSOR_UP);
+    }
+
+    // Round the corners.
+    if button == CURSOR_LEFT && cx == w && (cy == 0 || cy == h - 1) {
+        diff = if cy == 0 { -1 } else { 1 };
+    }
+    if button == CURSOR_RIGHT && cx == -1 && (cy == 0 || cy == h - 1) {
+        diff = if cy == 0 { 1 } else { -1 };
+    }
+    if button == CURSOR_DOWN && cy == -1 && (cx == 0 || cx == w - 1) {
+        diff = if cx == 0 { -1 } else { 1 };
+    }
+    if button == CURSOR_UP && cy == h && (cx == 0 || cx == w - 1) {
+        diff = if cx == 0 { 1 } else { -1 };
+    }
+    diff
+}
+
+/// The cursor at position `pos` on the ring, the inverse of [`c2pos`].
+pub fn pos2c(w: i32, h: i32, pos: i32) -> (i32, i32) {
+    let max = w + h + w + h;
+    let mut pos = (pos + max) % max;
+
+    if pos < w {
+        return (pos, -1);
+    }
+    pos -= w;
+    if pos < h {
+        return (w, pos);
+    }
+    pos -= h;
+    if pos < w {
+        return (w - pos - 1, h);
+    }
+    pos -= w;
+    if pos < h {
+        return (-1, h - pos - 1);
+    }
+    panic!("invalid pos, huh?");
+}
+
 /// A puzzle. The methods correspond one to one to the members of the C
 /// `struct game`, which `puzzles/devel.but` upstream documents in detail.
 pub trait Game: 'static {
@@ -813,6 +899,33 @@ pub const fn table<G: Game>() -> GameTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ring_of_arrows_matches_c() {
+        for (w, h) in [(2, 2), (3, 5), (6, 4), (1, 7)] {
+            let ring: Vec<(i32, i32)> = (0..w)
+                .map(|x| (x, -1))
+                .chain((0..h).map(|y| (w, y)))
+                .chain((0..w).map(|x| (x, h)))
+                .chain((0..h).map(|y| (-1, y)))
+                .collect();
+            for &(cx, cy) in &ring {
+                let pos = c2pos(w, h, cx, cy);
+                assert_eq!(pos, unsafe { ffi::c2pos(w, h, cx, cy) });
+                assert_eq!(pos2c(w, h, pos), (cx, cy));
+                for button in [ffi::CURSOR_UP, ffi::CURSOR_DOWN, ffi::CURSOR_LEFT, ffi::CURSOR_RIGHT] {
+                    let diff = c2diff(w, h, cx, cy, button);
+                    assert_eq!(diff, unsafe { ffi::c2diff(w, h, cx, cy, button) });
+                    assert!((-1..=1).contains(&diff));
+                }
+            }
+            for pos in -3..2 * (w + h) + 3 {
+                let (mut cx, mut cy) = (0, 0);
+                unsafe { ffi::pos2c(w, h, pos, &mut cx, &mut cy) };
+                assert_eq!(pos2c(w, h, pos), (cx, cy));
+            }
+        }
+    }
 
     #[test]
     fn move_cursor_matches_c() {
