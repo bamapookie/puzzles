@@ -55,6 +55,8 @@ mod reference {
         ("unruly.c", &["unruly"]),
         ("singles.c", &["singles"]),
         ("towers.c", &["towers"]),
+        ("unequal.c", &["unequal"]),
+        ("keen.c", &["keen"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

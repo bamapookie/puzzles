@@ -850,7 +850,8 @@ static const char *parse_block_structure(const char **p, int w, DSF *dsf)
 	} else
 	    return _("Invalid character in game description");
 
-	adv = (c != 25);	       /* 'z' is a special case */
+	adv = (c != 26);	       /* 'z' is a special case: */
+	if (!adv) c = 25;	       /* 25 non-edges and no edge */
 
 	while (c-- > 0) {
 	    int p0, p1;

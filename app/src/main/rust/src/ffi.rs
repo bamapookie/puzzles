@@ -239,6 +239,17 @@ extern "C" {
         fillcolour: c_int,
         outlinecolour: c_int,
     );
+    pub fn draw_thick_polygon(
+        dr: *mut drawing,
+        thickness: f32,
+        coords: *mut c_int,
+        npoints: c_int,
+        fillcolour: c_int,
+        outlinecolour: c_int,
+    );
+    /// Returns a string for the caller to `free`.
+    pub fn text_fallback(dr: *mut drawing, strings: *const *const c_char, nstrings: c_int) -> *mut c_char;
+    pub fn free(p: *mut c_void);
     pub fn draw_circle(
         dr: *mut drawing,
         cx: c_int,

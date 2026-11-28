@@ -183,6 +183,30 @@ impl Drawing {
     pub fn polygon(&mut self, coords: &[i32], fill: i32, outline: i32) {
         unsafe { ffi::draw_polygon(self.0, coords.as_ptr(), (coords.len() / 2) as c_int, fill, outline) }
     }
+    /// As `polygon`, with an outline of the given thickness.
+    pub fn thick_polygon(&mut self, thickness: f32, coords: &[i32], fill: i32, outline: i32) {
+        // (The C takes the points as not const, but only reads them.)
+        unsafe {
+            ffi::draw_thick_polygon(
+                self.0,
+                thickness,
+                coords.as_ptr() as *mut c_int,
+                (coords.len() / 2) as c_int,
+                fill,
+                outline,
+            )
+        }
+    }
+    /// The first of `strings` that the front end can display.
+    pub fn text_fallback(&mut self, strings: &[&CStr]) -> String {
+        let ptrs: Vec<*const core::ffi::c_char> = strings.iter().map(|s| s.as_ptr()).collect();
+        unsafe {
+            let chosen = ffi::text_fallback(self.0, ptrs.as_ptr(), ptrs.len() as c_int);
+            let out = String::from_utf8_lossy(CStr::from_ptr(chosen).to_bytes()).into_owned();
+            ffi::free(chosen as *mut core::ffi::c_void);
+            out
+        }
+    }
     pub fn circle(&mut self, cx: i32, cy: i32, radius: i32, fill: i32, outline: i32) {
         unsafe { ffi::draw_circle(self.0, cx, cy, radius, fill, outline) }
     }

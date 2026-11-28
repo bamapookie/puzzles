@@ -219,7 +219,7 @@ impl SolverCtx<'_> {
                     let (cstart, cstep) = cstartstep(c, w);
                     let pos = (start + (clue - 1) * step) as usize;
                     let cpos = (cstart + (clue - 1) * cstep) as usize;
-                    if solver.cube[cpos * wu + wu - 1] {
+                    if solver.possible(cpos * wu + wu - 1) {
                         solver.place(pos % wu, pos / wu, wu);
                         ret = 1;
                     } else {
@@ -277,8 +277,8 @@ impl SolverCtx<'_> {
                     if !(d[i as usize - 1] < w && d[i as usize - 1] >= furthest) {
                         j -= 1;
                         let at = cstart as usize * wu + i as usize - 1;
-                        if solver.cube[at] {
-                            solver.cube[at] = false;
+                        if solver.possible(at) {
+                            solver.rule_out(at);
                             ret = 1;
                         }
                     }
@@ -303,8 +303,8 @@ impl SolverCtx<'_> {
 
                 for j in 0..clue - i - 1 {
                     let at = (cstart + j * cstep) as usize * wu + nu - 1;
-                    if solver.cube[at] {
-                        solver.cube[at] = false;
+                    if solver.possible(at) {
+                        solver.rule_out(at);
                         ret = 1;
                     }
                 }
@@ -333,7 +333,7 @@ impl SolverCtx<'_> {
             let mut line = 0u128;
             for i in 0..w {
                 for j in 0..wu {
-                    if solver.cube[pos(i) * wu + j] {
+                    if solver.possible(pos(i) * wu + j) {
                         line |= 1 << (i as usize * wu + j);
                     }
                 }
@@ -361,8 +361,8 @@ impl SolverCtx<'_> {
                 let mut ret = 0;
                 for j in 1..=wu {
                     let at = pos(i) * wu + j - 1;
-                    if solver.cube[at] && self.iscratch[i as usize] & (1 << j) == 0 {
-                        solver.cube[at] = false;
+                    if solver.possible(at) && self.iscratch[i as usize] & (1 << j) == 0 {
+                        solver.rule_out(at);
                         ret = 1;
                     }
                 }
@@ -402,7 +402,7 @@ impl SolverCtx<'_> {
                 let limit = if n == clue { best } else { w };
                 let mut j = d[i as usize] + 1;
                 while j <= limit {
-                    if bitmap & (1 << j) == 0 && solver.cube[pos(i) * wu + j as usize - 1] {
+                    if bitmap & (1 << j) == 0 && solver.possible(pos(i) * wu + j as usize - 1) {
                         break;
                     }
                     j += 1;
