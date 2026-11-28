@@ -265,7 +265,8 @@ static const char *validate_params(const game_params *params, bool full)
 {
     if (params->w < 2 || params->h < 2)
 	return _("Width and height must be at least two");
-    if (params->w > 10+26+26 || params->h > 10+26+26)
+    /* Numbers run from 1, so 0-9, a-z and A-Z are enough for 61. */
+    if (params->w > 9+26+26 || params->h > 9+26+26)
         return _("Puzzle is too large");
     if (full) {
         if (params->diff < 0 || params->diff >= DIFF_MAX)

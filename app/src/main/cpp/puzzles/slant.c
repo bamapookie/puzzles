@@ -413,8 +413,8 @@ static bool fill_square(int w, int h, int x, int y, int v,
         if (verbose)
             printf("  but there's already a %c in it!\n",
                    soln[y*w+x] == -1 ? '\\' : '/');
-        return false;
 #endif
+        return false;
     }
 
     if (v < 0) {
@@ -433,8 +433,8 @@ static bool fill_square(int w, int h, int x, int y, int v,
 #ifdef SOLVER_DIAGNOSTICS
         if (verbose)
             printf("  but it would make a loop!\n");
-        return false;
 #endif
+        return false;
     }
 
     soln[y*w+x] = v;

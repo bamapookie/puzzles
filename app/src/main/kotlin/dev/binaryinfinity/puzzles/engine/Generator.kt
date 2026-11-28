@@ -1,6 +1,7 @@
 package dev.binaryinfinity.puzzles.engine
 
 import android.content.Context
+import android.system.Os
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.concurrent.thread
@@ -29,6 +30,22 @@ sealed interface GenerationRequest {
  * helper executable which is simply killed if the caller is cancelled.
  */
 object Generator {
+    private const val ORIGINAL_GENERATORS = "PUZZLES_ORIGINAL_GENERATORS"
+
+    /**
+     * Whether every board is made the way the original C code makes it,
+     * whatever its size. Otherwise a few puzzles use a quicker method of
+     * their own on sizes where the original takes minutes or never ends.
+     * The engine reads this from the environment, both in the helper
+     * process and in this one.
+     */
+    @Volatile
+    var originalGenerators = false
+        set(value) {
+            field = value
+            runCatching { Os.setenv(ORIGINAL_GENERATORS, if (value) "y" else "n", true) }
+        }
+
     /** @return a complete saved game, ready for [GameEngine.load]. */
     suspend fun generate(context: Context, puzzleId: String, request: GenerationRequest): String {
         val exe = File(context.applicationInfo.nativeLibraryDir, "libpuzzlesgen.so")
@@ -43,7 +60,9 @@ object Generator {
         }
         return suspendCancellableCoroutine { cont ->
             val process = try {
-                ProcessBuilder(args).start()
+                ProcessBuilder(args)
+                    .apply { environment()[ORIGINAL_GENERATORS] = if (originalGenerators) "y" else "n" }
+                    .start()
             } catch (e: Exception) {
                 cont.resumeWithException(GenerationException("Couldn't start the puzzle generator: ${e.message}"))
                 return@suspendCancellableCoroutine

@@ -36,9 +36,12 @@ by its licence, are used.
 
 The files in `app/src/main/cpp/puzzles/` are kept as close to Chris Boyle's as possible so that
 future upstream changes are easy to merge. The only edits are bug fixes found by this project's
-tests:
+tests (with the ones left as they are, and how to reproduce each, in
+[docs/UPSTREAM_BUGS.md](docs/UPSTREAM_BUGS.md)):
 
-- `filling.c`: a drag that left the grid could move the cursor off the board and read out of bounds.
+- `filling.c`: a drag that left the grid could move the cursor off the board and read out of bounds. The label for the secondary select key was looked up in a selection that might not exist. And the greatest digit a description may hold rose with the size of the grid past 9, into punctuation, and on some platforms overflowed so that every digit was refused; it now stops at 9. Solve on a description with two 1s given side by side stopped the program with a failed assertion.
+- `pattern.c`: Solve took a white square given in the description for one not known, so a puzzle that needed it was reported as one the solver cannot complete.
+- `slant.c`: the solver filled a square in even where that closed a loop or the square already held the other line, because the two checks only stopped it in a diagnostic build. Solve could then show a "solution" with a loop in it for clues that cannot be met; it now says the puzzle is not self-consistent.
 - `tracks.c`: a drag that began outside the grid could read out of bounds.
 - `guess.c`: deleting a peg with the cursor on the submit position read and wrote one past the end of the row. Dragging a peg out of a complete row while the cursor was on the submit position, then pressing select, aborted the program; the cursor now leaves the submit position.
 - `mosaic.c`: a generated game with more than 26 hidden squares in a row got an invalid description; such runs are now split. A solution move longer than the board (possible only in an edited save file) made the program loop for ever.
@@ -46,6 +49,9 @@ tests:
 - `range.c`: asking for a hint with every square black read and wrote one element past the end of two arrays.
 - `dominosa.c`: a description written by hand in which the highest-numbered dominoes cannot be placed anywhere stopped the program with a failed assertion once the solver reached its forcing-chain step; the check for unknown key codes used `isdigit` on values outside its range; and the cursor-hiding code read the previous state before checking that there was one.
 - `net.c`: on a wrapping grid two squares across, a tile can be joined to the same neighbour on both sides. The loop finder was then given that neighbour twice and never returned, which froze the game as soon as two such tiles were turned to face each other. The generator looks for loops as if every grid wrapped, so making a board two squares wide or high could hang the same way, wrapping or not (`2x3` does within a few tries). The neighbour is now given once, and the two wires are marked as the loop they are.
+- `midend.c`: Restart read the current game's description with the parameters set for the next new game. If those were for a different size of grid (after choosing a new type and before starting a game, or from a save file that says so) the board was built wrongly and drawing it wrote past the end of memory sized for the game in play. Restart now uses the parameters of the game in play.
+- `singles.c`: a grid 62 squares wide or tall was accepted, but there is no character for the number 62, so the generated description was invalid. The limit is now 61.
+- `keen.c`: in a description, `z` is written for 25 squares in a row joined with more to follow, but it was read as 26 followed by a boundary, so a description with a block that large (only ever one written by hand, or by the game for such a one) could not be read back. It is now read as it is written.
 
 ## Rust ports
 
