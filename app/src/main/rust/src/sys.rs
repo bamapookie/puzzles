@@ -1,0 +1,39 @@
+//! The few C library and platform functions the Rust code needs.
+
+#![allow(dead_code)]
+
+use core::ffi::{c_char, c_int, c_void};
+
+extern "C" {
+    pub fn malloc(size: usize) -> *mut c_void;
+    pub fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+    pub fn free(ptr: *mut c_void);
+    pub fn posix_memalign(out: *mut *mut c_void, align: usize, size: usize) -> c_int;
+    pub fn abort() -> !;
+}
+
+#[cfg(not(test))]
+extern "C" {
+    /// Supplied by the front end; reports the message and does not return
+    /// normally.
+    pub fn fatal(fmt: *const c_char, ...);
+}
+
+/// Allocates `size` bytes that C code may release with `sfree`, aborting if
+/// memory runs out (as `smalloc` does).
+pub unsafe fn c_alloc(size: usize) -> *mut c_void {
+    let p = malloc(size.max(1));
+    if p.is_null() {
+        abort();
+    }
+    p
+}
+
+/// Copies `bytes` into a new NUL-terminated C string that C code may release
+/// with `sfree`.
+pub unsafe fn c_string(bytes: &[u8]) -> *mut c_char {
+    let p = c_alloc(bytes.len() + 1) as *mut u8;
+    core::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+    *p.add(bytes.len()) = 0;
+    p as *mut c_char
+}

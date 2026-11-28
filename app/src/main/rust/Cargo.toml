@@ -1,0 +1,28 @@
+[package]
+name = "puzzles-rs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Rust port, in progress, of parts of Simon Tatham's Portable Puzzle Collection"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[features]
+# Builds the original C alongside the Rust (under renamed symbols) so that
+# tests can check the two produce identical results. Test-only.
+c-reference = ["dep:cc"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+lto = true
+codegen-units = 1
+
+[profile.dev]
+panic = "abort"

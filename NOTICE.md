@@ -41,6 +41,12 @@ tests:
 - `filling.c`: a drag that left the grid could move the cursor off the board and read out of bounds.
 - `tracks.c`: a drag that began outside the grid could read out of bounds.
 
+## Rust ports
+
+The Rust code in `app/src/main/rust` is a translation of parts of the collection (see
+[docs/RUST_PORT.md](docs/RUST_PORT.md)). It is a derivative of Simon Tatham's work and of the
+contributors named in the collection's licence, and is under the same MIT licence.
+
 ## New in this project
 
 Everything outside the directories listed above: the Kotlin and Jetpack Compose app, the drawing

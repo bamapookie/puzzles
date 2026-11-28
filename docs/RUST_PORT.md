@@ -1,0 +1,81 @@
+# Moving the puzzle engines to Rust
+
+The puzzle collection is being moved from C to Rust gradually: one module at a time, with the app
+shippable after every step. This document describes how a port is done and what it has to pass.
+
+## Status
+
+| Module | Rust | Notes |
+| --- | --- | --- |
+| `random.c` (SHA-1 and the random number generator) | `src/random.rs` | Bit for bit identical. |
+| `fifteen.c` | `src/puzzles/fifteen.rs` | Solvability check is now linear instead of quadratic. |
+
+Everything else is still the C in `app/src/main/cpp/puzzles/`.
+
+## How the two languages fit together
+
+The Rust code is the crate in `app/src/main/rust`. Cargo builds it as a static library, and CMake
+links that into the same `libpuzzles.so` (and generator executable) as the C. The library is
+`no_std`: it allocates from the C heap and reports a panic through the same `fatal()` the C uses,
+so it adds little more to the app than the ported code itself.
+
+A ported module exports exactly the C symbols of the file it replaces, and CMake stops compiling
+that file. Nothing else can tell the difference:
+
+- A helper module such as `random.rs` exports its functions (`random_upto` and so on) with
+  `#[no_mangle] extern "C"`.
+- A puzzle implements the `Game` trait in `src/game.rs` with ordinary Rust types, and
+  `export_game!(fifteen, Fifteen)` publishes the `struct game` table the mid-end looks up. The
+  adapters in `game.rs` own the conversion between C pointers and Rust values, so a puzzle contains
+  no `unsafe` code of its own beyond calls into C helpers that have not been ported yet.
+
+The mid-end, the drawing layer and the Android front end stay in C until the puzzles above them
+have moved.
+
+## The rule: the C is the specification
+
+A port must behave exactly like the C it replaces. The same random seed must give the same puzzle,
+the same input must give the same moves, saved games must load in both directions, and every
+drawing call must be the same. That is what keeps game ids, saved games and muscle memory valid.
+
+The original C file is not deleted when a module is ported. It stays in `app/src/main/cpp/puzzles/`
+and the Rust tests compile it (with its symbols renamed to `cref_*`) to compare against:
+
+```sh
+cd app/src/main/rust
+cargo test --features c-reference
+```
+
+For a puzzle, `cref/harness.c` plays a script of pseudo-random input through the real mid-end:
+clicks, drags, keys, undo and redo, solve, restart, new games, resizes, and saving and reloading.
+After every step it writes down everything observable: the game id, the saved game, the text
+format, status bar, cursor position, key labels and every drawing call. `harness::compare` runs the
+same script on the C puzzle and the Rust puzzle and requires identical transcripts, and half way
+through it swaps their saved games so that each has to load the other's.
+
+Each puzzle is compared this way across its presets, awkward small sizes and large custom sizes,
+with many seeds each. On top of that each port has ordinary unit tests for its own logic (that
+generated puzzles are valid and solvable, that bad input is rejected, and so on).
+
+A deliberate improvement over the C, such as a faster algorithm, is allowed only where the results
+stay identical, and it needs a test that shows they do.
+
+## Porting a module
+
+1. Write `src/<module>.rs` or `src/puzzles/<name>.rs`, following the C closely enough that the two
+   can be read side by side. Keep the C's comments where they explain the logic.
+2. Add the file and its public symbols to `PORTED` in `build.rs`, so that the tests build the
+   original under `cref_*` names.
+3. Add comparison tests and unit tests.
+4. Add the puzzle to `RUST_PUZZLES` in `app/src/main/cpp/CMakeLists.txt` (or remove a helper's C
+   file from `CORE_SOURCES`) so the app uses the Rust version.
+5. Run `cargo test --features c-reference`, `cargo clippy` and the host tests
+   (`puzzles-hosttest`), which exercise the Rust code through the app's own front end under
+   AddressSanitizer.
+6. Update the table above.
+
+## Toolchain
+
+`rust-toolchain.toml` at the top of the repository pins the Rust version and lists the four Android
+targets; [rustup](https://rustup.rs) installs them the first time Cargo runs. Only a static library
+is built for Android, so Rust needs no NDK linker configuration.

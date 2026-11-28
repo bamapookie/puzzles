@@ -1,0 +1,770 @@
+//! The Rust side of `struct game`.
+//!
+//! A puzzle implements [`Game`] with ordinary Rust types and values; the
+//! generic functions in this module adapt it to the C function table the
+//! mid-end expects, taking care of ownership and of converting strings.
+//! `export_game!` then publishes that table under the puzzle's C name.
+
+use crate::ffi;
+use crate::random::RandomState;
+use crate::sys;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::ffi::{c_char, c_int, CStr};
+use core::marker::PhantomData;
+use core::ptr;
+
+/// One entry of a configuration dialog or of the preferences.
+pub enum ConfigItem {
+    String {
+        name: &'static CStr,
+        kw: Option<&'static CStr>,
+        value: String,
+    },
+    Choices {
+        name: &'static CStr,
+        kw: Option<&'static CStr>,
+        /// The options, each preceded by a delimiter: `":Foo:Bar"`.
+        names: &'static CStr,
+        kws: Option<&'static CStr>,
+        selected: i32,
+    },
+    Boolean {
+        name: &'static CStr,
+        kw: Option<&'static CStr>,
+        value: bool,
+    },
+}
+
+/// The values of a configuration dialog, as filled in by the user.
+pub struct ConfigValues<'a> {
+    items: *const ffi::config_item,
+    _lifetime: PhantomData<&'a ffi::config_item>,
+}
+
+impl ConfigValues<'_> {
+    /// The text of string item `i`.
+    pub fn string(&self, i: usize) -> &[u8] {
+        unsafe { CStr::from_ptr((*self.items.add(i)).u.string.sval).to_bytes() }
+    }
+    /// The selected index of choice item `i`.
+    pub fn choice(&self, i: usize) -> i32 {
+        unsafe { (*self.items.add(i)).u.choices.selected }
+    }
+    /// The value of boolean item `i`.
+    pub fn boolean(&self, i: usize) -> bool {
+        unsafe { (*self.items.add(i)).u.boolean.bval }
+    }
+}
+
+/// A button the front end should offer for a puzzle.
+pub struct KeyLabel {
+    /// `None` lets the mid-end supply a generic label.
+    pub label: Option<String>,
+    pub button: i32,
+    pub needs_arrows: bool,
+}
+
+/// What `interpret_move` made of an input event.
+pub enum Move {
+    /// The puzzle has no use for this input.
+    Unused,
+    /// Understood, but it changes nothing.
+    NoEffect,
+    /// Only the UI changed; nothing goes on the undo chain.
+    UiUpdate,
+    /// A move, in the text form `execute_move` accepts.
+    Make(String),
+}
+
+/// A generated puzzle: its description and any extra data for the solver.
+pub struct NewDesc {
+    pub desc: String,
+    pub aux: Option<String>,
+}
+
+/// The front end, as far as a puzzle may use it.
+pub struct Frontend(*mut ffi::frontend);
+
+impl Frontend {
+    /// Fills in a background colour and matching highlight and lowlight.
+    pub fn mkhighlight(&self, colours: &mut [f32], background: usize, highlight: usize, lowlight: usize) {
+        debug_assert!(colours.len() >= 3 * (background.max(highlight).max(lowlight) + 1));
+        unsafe {
+            ffi::game_mkhighlight(
+                self.0,
+                colours.as_mut_ptr(),
+                background as c_int,
+                highlight as c_int,
+                lowlight as c_int,
+            )
+        }
+    }
+
+    /// The front end's default background colour.
+    pub fn default_colour(&self) -> [f32; 3] {
+        let mut out = [0.0; 3];
+        unsafe { ffi::frontend_default_colour(self.0, out.as_mut_ptr()) };
+        out
+    }
+}
+
+/// A saved rectangle of the drawing surface.
+pub struct Blitter(*mut ffi::blitter);
+
+/// The drawing surface of a puzzle.
+pub struct Drawing(*mut ffi::drawing);
+
+impl Drawing {
+    pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
+        unsafe { ffi::draw_rect(self.0, x, y, w, h, colour) }
+    }
+    pub fn line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, colour: i32) {
+        unsafe { ffi::draw_line(self.0, x1, y1, x2, y2, colour) }
+    }
+    /// `coords` holds x,y pairs.
+    pub fn polygon(&mut self, coords: &[i32], fill: i32, outline: i32) {
+        unsafe { ffi::draw_polygon(self.0, coords.as_ptr(), (coords.len() / 2) as c_int, fill, outline) }
+    }
+    pub fn circle(&mut self, cx: i32, cy: i32, radius: i32, fill: i32, outline: i32) {
+        unsafe { ffi::draw_circle(self.0, cx, cy, radius, fill, outline) }
+    }
+    pub fn thick_line(&mut self, thickness: f32, x1: f32, y1: f32, x2: f32, y2: f32, colour: i32) {
+        unsafe { ffi::draw_thick_line(self.0, thickness, x1, y1, x2, y2, colour) }
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn text(
+        &mut self,
+        x: i32,
+        y: i32,
+        fonttype: i32,
+        fontsize: i32,
+        align: i32,
+        colour: i32,
+        text: &str,
+    ) {
+        with_c_str(text, |p| unsafe { ffi::draw_text(self.0, x, y, fonttype, fontsize, align, colour, p) })
+    }
+    pub fn clip(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        unsafe { ffi::clip(self.0, x, y, w, h) }
+    }
+    pub fn unclip(&mut self) {
+        unsafe { ffi::unclip(self.0) }
+    }
+    pub fn update(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        unsafe { ffi::draw_update(self.0, x, y, w, h) }
+    }
+    pub fn status_bar(&mut self, text: &str) {
+        with_c_str(text, |p| unsafe { ffi::status_bar(self.0, p) })
+    }
+    pub fn blitter_new(&mut self, w: i32, h: i32) -> Blitter {
+        Blitter(unsafe { ffi::blitter_new(self.0, w, h) })
+    }
+    pub fn blitter_free(&mut self, bl: Blitter) {
+        unsafe { ffi::blitter_free(self.0, bl.0) }
+    }
+    pub fn blitter_save(&mut self, bl: &Blitter, x: i32, y: i32) {
+        unsafe { ffi::blitter_save(self.0, bl.0, x, y) }
+    }
+    pub fn blitter_load(&mut self, bl: &Blitter, x: i32, y: i32) {
+        unsafe { ffi::blitter_load(self.0, bl.0, x, y) }
+    }
+}
+
+/// Calls `f` with `s` as a NUL-terminated C string.
+fn with_c_str<R>(s: &str, f: impl FnOnce(*const c_char) -> R) -> R {
+    let mut buf = [0u8; 128];
+    if s.len() < buf.len() {
+        buf[..s.len()].copy_from_slice(s.as_bytes());
+        f(buf.as_ptr() as *const c_char)
+    } else {
+        let mut v = Vec::with_capacity(s.len() + 1);
+        v.extend_from_slice(s.as_bytes());
+        v.push(0);
+        f(v.as_ptr() as *const c_char)
+    }
+}
+
+/// Moves the keyboard cursor as `move_cursor` in `misc.c` does.
+pub fn move_cursor(button: i32, x: &mut i32, y: &mut i32, maxw: i32, maxh: i32, wrap: bool) {
+    unsafe {
+        ffi::move_cursor(button, x, y, maxw, maxh, wrap, ptr::null_mut());
+    }
+}
+
+/// A puzzle. The methods correspond one to one to the members of the C
+/// `struct game`, which `puzzles/devel.but` upstream documents in detail.
+pub trait Game: 'static {
+    type Params: Clone;
+    type State: Clone;
+    type Ui;
+    type DrawState;
+
+    const NAME: &'static CStr;
+    const WINHELP_TOPIC: &'static CStr;
+    const HTMLHELP_TOPIC: &'static CStr;
+    const CAN_CONFIGURE: bool = true;
+    const CAN_SOLVE: bool;
+    const CAN_FORMAT_AS_TEXT_EVER: bool;
+    const PREFERRED_TILESIZE: i32;
+    const WANTS_STATUSBAR: bool;
+    const IS_TIMED: bool = false;
+    const FLAGS: i32 = 0;
+    /// Whether the puzzle has preferences (`get_prefs`/`set_prefs`).
+    const HAS_PREFS: bool = false;
+    /// Whether the UI state is saved (`encode_ui`/`decode_ui`).
+    const HAS_UI_ENCODING: bool = false;
+    /// Whether the puzzle names its buttons itself (`current_key_label`).
+    const HAS_KEY_LABELS: bool = false;
+    /// Whether the cursor can be shown and hidden by the front end.
+    const HAS_CURSOR_VISIBILITY: bool = false;
+
+    fn default_params() -> Self::Params;
+    fn fetch_preset(i: i32) -> Option<(String, Self::Params)>;
+    fn decode_params(params: &mut Self::Params, string: &[u8]);
+    fn encode_params(params: &Self::Params, full: bool) -> String;
+    fn configure(params: &Self::Params) -> Vec<ConfigItem>;
+    fn custom_params(cfg: &ConfigValues) -> Self::Params;
+    fn validate_params(params: &Self::Params, full: bool) -> Option<&'static CStr>;
+    fn new_desc(params: &Self::Params, rs: &mut RandomState, interactive: bool) -> NewDesc;
+    fn validate_desc(params: &Self::Params, desc: &[u8]) -> Option<&'static CStr>;
+    fn new_game(params: &Self::Params, desc: &[u8]) -> Self::State;
+    fn solve(_orig: &Self::State, _curr: &Self::State, _aux: Option<&[u8]>) -> Result<String, &'static CStr> {
+        unreachable!()
+    }
+    fn can_format_as_text_now(_params: &Self::Params) -> bool {
+        true
+    }
+    fn text_format(_state: &Self::State) -> String {
+        unreachable!()
+    }
+    fn get_prefs(_ui: &Self::Ui) -> Vec<ConfigItem> {
+        unreachable!()
+    }
+    fn set_prefs(_ui: &mut Self::Ui, _cfg: &ConfigValues) {}
+    fn new_ui(state: Option<&Self::State>) -> Self::Ui;
+    fn encode_ui(_ui: &Self::Ui) -> Option<String> {
+        None
+    }
+    fn decode_ui(_ui: &mut Self::Ui, _encoding: &[u8], _state: Option<&Self::State>) {}
+    /// The buttons to offer, and one of the `ANDROID_ARROWS_*` modes.
+    fn request_keys(params: &Self::Params) -> (Vec<KeyLabel>, i32);
+    fn set_cursor_visibility(_ui: &mut Self::Ui, _visible: bool) {}
+    /// Called when the current state changes; returns whether the puzzle
+    /// has just been completed by the player.
+    fn changed_state(ui: &mut Self::Ui, old: Option<&Self::State>, new: &Self::State) -> bool;
+    fn current_key_label(_ui: &Self::Ui, _state: &Self::State, _button: i32) -> &'static CStr {
+        c""
+    }
+    fn interpret_move(
+        state: &Self::State,
+        ui: &mut Self::Ui,
+        ds: Option<&Self::DrawState>,
+        x: i32,
+        y: i32,
+        button: i32,
+    ) -> Move;
+    fn execute_move(state: &Self::State, mv: &[u8]) -> Option<Self::State>;
+    fn compute_size(params: &Self::Params, tilesize: i32, ui: Option<&Self::Ui>) -> (i32, i32);
+    fn set_size(dr: &mut Drawing, ds: &mut Self::DrawState, params: &Self::Params, tilesize: i32);
+    /// Red, green and blue for each colour in turn.
+    fn colours(fe: &Frontend) -> Vec<f32>;
+    fn new_drawstate(dr: &mut Drawing, state: &Self::State) -> Self::DrawState;
+    fn free_drawstate(_dr: &mut Drawing, _ds: Self::DrawState) {}
+    #[allow(clippy::too_many_arguments)]
+    fn redraw(
+        dr: &mut Drawing,
+        ds: &mut Self::DrawState,
+        old: Option<&Self::State>,
+        state: &Self::State,
+        dir: i32,
+        ui: &Self::Ui,
+        anim_time: f32,
+        flash_time: f32,
+    );
+    fn anim_length(old: &Self::State, new: &Self::State, dir: i32, ui: &mut Self::Ui) -> f32;
+    fn flash_length(old: &Self::State, new: &Self::State, dir: i32, ui: &mut Self::Ui) -> f32;
+    /// The rectangle (x, y, w, h) the front end should keep in view.
+    fn cursor_location(
+        ui: &Self::Ui,
+        ds: &Self::DrawState,
+        state: &Self::State,
+        params: &Self::Params,
+    ) -> Option<(i32, i32, i32, i32)>;
+    /// +1 when solved, -1 when lost, 0 otherwise.
+    fn status(state: &Self::State) -> i32;
+    fn timing_state(_state: &Self::State, _ui: &mut Self::Ui) -> bool {
+        true
+    }
+}
+
+/// A `struct game` that can live in a `static`.
+#[repr(transparent)]
+pub struct GameTable(pub ffi::game);
+
+// The table is immutable and holds only pointers to functions and to
+// string constants.
+unsafe impl Sync for GameTable {}
+
+/// Publishes a puzzle to C: `export_game!(fifteen, Fifteen)` defines the
+/// symbol `fifteen` that `extern const game fifteen;` refers to.
+#[macro_export]
+macro_rules! export_game {
+    ($symbol:ident, $game:ty) => {
+        #[no_mangle]
+        #[allow(non_upper_case_globals)]
+        pub static $symbol: $crate::game::GameTable = $crate::game::table::<$game>();
+    };
+}
+
+unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
+    CStr::from_ptr(p).to_bytes()
+}
+
+unsafe fn c_config(items: Vec<ConfigItem>) -> *mut ffi::config_item {
+    let out =
+        sys::c_alloc((items.len() + 1) * core::mem::size_of::<ffi::config_item>()) as *mut ffi::config_item;
+    let opt = |kw: Option<&'static CStr>| kw.map_or(ptr::null(), CStr::as_ptr);
+    let count = items.len();
+    for (i, item) in items.into_iter().enumerate() {
+        // Start from all zeroes, as unset parts of the union would
+        // otherwise be uninitialised.
+        ptr::write_bytes(out.add(i), 0, 1);
+        let slot = &mut *out.add(i);
+        match item {
+            ConfigItem::String { name, kw, value } => {
+                slot.name = name.as_ptr();
+                slot.kw = opt(kw);
+                slot.type_ = ffi::C_STRING;
+                slot.u.string = ffi::config_string { sval: sys::c_string(value.as_bytes()) };
+            }
+            ConfigItem::Choices { name, kw, names, kws, selected } => {
+                slot.name = name.as_ptr();
+                slot.kw = opt(kw);
+                slot.type_ = ffi::C_CHOICES;
+                slot.u.choices =
+                    ffi::config_choices { choicenames: names.as_ptr(), choicekws: opt(kws), selected };
+            }
+            ConfigItem::Boolean { name, kw, value } => {
+                slot.name = name.as_ptr();
+                slot.kw = opt(kw);
+                slot.type_ = ffi::C_BOOLEAN;
+                slot.u.boolean = ffi::config_boolean { bval: value };
+            }
+        }
+    }
+    let end = &mut *out.add(count);
+    ptr::write_bytes(end as *mut ffi::config_item, 0, 1);
+    end.type_ = ffi::C_END;
+    out
+}
+
+mod shims {
+    use super::*;
+
+    pub unsafe extern "C" fn default_params<G: Game>() -> *mut ffi::game_params {
+        Box::into_raw(Box::new(G::default_params())) as *mut ffi::game_params
+    }
+
+    pub unsafe extern "C" fn fetch_preset<G: Game>(
+        i: c_int,
+        name: *mut *mut c_char,
+        params: *mut *mut ffi::game_params,
+    ) -> bool {
+        match G::fetch_preset(i) {
+            Some((n, p)) => {
+                *name = sys::c_string(n.as_bytes());
+                *params = Box::into_raw(Box::new(p)) as *mut ffi::game_params;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub unsafe extern "C" fn decode_params<G: Game>(p: *mut ffi::game_params, s: *const c_char) {
+        G::decode_params(&mut *(p as *mut G::Params), bytes(s))
+    }
+
+    pub unsafe extern "C" fn encode_params<G: Game>(p: *const ffi::game_params, full: bool) -> *mut c_char {
+        sys::c_string(G::encode_params(&*(p as *const G::Params), full).as_bytes())
+    }
+
+    pub unsafe extern "C" fn free_params<G: Game>(p: *mut ffi::game_params) {
+        drop(Box::from_raw(p as *mut G::Params))
+    }
+
+    pub unsafe extern "C" fn dup_params<G: Game>(p: *const ffi::game_params) -> *mut ffi::game_params {
+        Box::into_raw(Box::new((*(p as *const G::Params)).clone())) as *mut ffi::game_params
+    }
+
+    pub unsafe extern "C" fn configure<G: Game>(p: *const ffi::game_params) -> *mut ffi::config_item {
+        c_config(G::configure(&*(p as *const G::Params)))
+    }
+
+    pub unsafe extern "C" fn custom_params<G: Game>(cfg: *const ffi::config_item) -> *mut ffi::game_params {
+        let values = ConfigValues { items: cfg, _lifetime: PhantomData };
+        Box::into_raw(Box::new(G::custom_params(&values))) as *mut ffi::game_params
+    }
+
+    pub unsafe extern "C" fn validate_params<G: Game>(
+        p: *const ffi::game_params,
+        full: bool,
+    ) -> *const c_char {
+        G::validate_params(&*(p as *const G::Params), full).map_or(ptr::null(), CStr::as_ptr)
+    }
+
+    pub unsafe extern "C" fn new_desc<G: Game>(
+        p: *const ffi::game_params,
+        rs: *mut ffi::random_state,
+        aux: *mut *mut c_char,
+        interactive: bool,
+    ) -> *mut c_char {
+        let made = G::new_desc(&*(p as *const G::Params), &mut *rs, interactive);
+        if let Some(a) = made.aux {
+            *aux = sys::c_string(a.as_bytes());
+        }
+        sys::c_string(made.desc.as_bytes())
+    }
+
+    pub unsafe extern "C" fn validate_desc<G: Game>(
+        p: *const ffi::game_params,
+        desc: *const c_char,
+    ) -> *const c_char {
+        G::validate_desc(&*(p as *const G::Params), bytes(desc)).map_or(ptr::null(), CStr::as_ptr)
+    }
+
+    pub unsafe extern "C" fn new_game<G: Game>(
+        _me: *mut ffi::midend,
+        p: *const ffi::game_params,
+        desc: *const c_char,
+    ) -> *mut ffi::game_state {
+        Box::into_raw(Box::new(G::new_game(&*(p as *const G::Params), bytes(desc)))) as *mut ffi::game_state
+    }
+
+    pub unsafe extern "C" fn dup_game<G: Game>(s: *const ffi::game_state) -> *mut ffi::game_state {
+        Box::into_raw(Box::new((*(s as *const G::State)).clone())) as *mut ffi::game_state
+    }
+
+    pub unsafe extern "C" fn free_game<G: Game>(s: *mut ffi::game_state) {
+        drop(Box::from_raw(s as *mut G::State))
+    }
+
+    pub unsafe extern "C" fn solve<G: Game>(
+        orig: *const ffi::game_state,
+        curr: *const ffi::game_state,
+        aux: *const c_char,
+        error: *mut *const c_char,
+    ) -> *mut c_char {
+        let aux = if aux.is_null() { None } else { Some(bytes(aux)) };
+        match G::solve(&*(orig as *const G::State), &*(curr as *const G::State), aux) {
+            Ok(mv) => sys::c_string(mv.as_bytes()),
+            Err(e) => {
+                *error = e.as_ptr();
+                ptr::null_mut()
+            }
+        }
+    }
+
+    pub unsafe extern "C" fn can_format_as_text_now<G: Game>(p: *const ffi::game_params) -> bool {
+        G::can_format_as_text_now(&*(p as *const G::Params))
+    }
+
+    pub unsafe extern "C" fn text_format<G: Game>(s: *const ffi::game_state) -> *mut c_char {
+        sys::c_string(G::text_format(&*(s as *const G::State)).as_bytes())
+    }
+
+    pub unsafe extern "C" fn get_prefs<G: Game>(ui: *mut ffi::game_ui) -> *mut ffi::config_item {
+        c_config(G::get_prefs(&*(ui as *const G::Ui)))
+    }
+
+    pub unsafe extern "C" fn set_prefs<G: Game>(ui: *mut ffi::game_ui, cfg: *const ffi::config_item) {
+        let values = ConfigValues { items: cfg, _lifetime: PhantomData };
+        G::set_prefs(&mut *(ui as *mut G::Ui), &values)
+    }
+
+    pub unsafe extern "C" fn new_ui<G: Game>(s: *const ffi::game_state) -> *mut ffi::game_ui {
+        Box::into_raw(Box::new(G::new_ui((s as *const G::State).as_ref()))) as *mut ffi::game_ui
+    }
+
+    pub unsafe extern "C" fn free_ui<G: Game>(ui: *mut ffi::game_ui) {
+        drop(Box::from_raw(ui as *mut G::Ui))
+    }
+
+    pub unsafe extern "C" fn encode_ui<G: Game>(ui: *const ffi::game_ui) -> *mut c_char {
+        match G::encode_ui(&*(ui as *const G::Ui)) {
+            Some(s) => sys::c_string(s.as_bytes()),
+            None => ptr::null_mut(),
+        }
+    }
+
+    pub unsafe extern "C" fn decode_ui<G: Game>(
+        ui: *mut ffi::game_ui,
+        encoding: *const c_char,
+        state: *const ffi::game_state,
+    ) {
+        G::decode_ui(&mut *(ui as *mut G::Ui), bytes(encoding), (state as *const G::State).as_ref())
+    }
+
+    pub unsafe extern "C" fn request_keys<G: Game>(
+        p: *const ffi::game_params,
+        nkeys: *mut c_int,
+        arrow_mode: *mut c_int,
+    ) -> *mut ffi::key_label {
+        let (keys, arrows) = G::request_keys(&*(p as *const G::Params));
+        *nkeys = keys.len() as c_int;
+        *arrow_mode = arrows;
+        if keys.is_empty() {
+            return ptr::null_mut();
+        }
+        let out = sys::c_alloc(keys.len() * core::mem::size_of::<ffi::key_label>()) as *mut ffi::key_label;
+        for (i, key) in keys.into_iter().enumerate() {
+            out.add(i).write(ffi::key_label {
+                label: key.label.map_or(ptr::null_mut(), |l| sys::c_string(l.as_bytes())),
+                button: key.button,
+                needs_arrows: key.needs_arrows as c_int,
+            });
+        }
+        out
+    }
+
+    pub unsafe extern "C" fn android_cursor_visibility<G: Game>(ui: *mut ffi::game_ui, visible: c_int) {
+        G::set_cursor_visibility(&mut *(ui as *mut G::Ui), visible != 0)
+    }
+
+    pub unsafe extern "C" fn changed_state<G: Game>(
+        ui: *mut ffi::game_ui,
+        old: *const ffi::game_state,
+        new: *const ffi::game_state,
+    ) -> bool {
+        G::changed_state(
+            &mut *(ui as *mut G::Ui),
+            (old as *const G::State).as_ref(),
+            &*(new as *const G::State),
+        )
+    }
+
+    pub unsafe extern "C" fn current_key_label<G: Game>(
+        ui: *const ffi::game_ui,
+        state: *const ffi::game_state,
+        button: c_int,
+    ) -> *const c_char {
+        G::current_key_label(&*(ui as *const G::Ui), &*(state as *const G::State), button).as_ptr()
+    }
+
+    pub unsafe extern "C" fn interpret_move<G: Game>(
+        state: *const ffi::game_state,
+        ui: *mut ffi::game_ui,
+        ds: *const ffi::game_drawstate,
+        x: c_int,
+        y: c_int,
+        button: c_int,
+    ) -> *mut c_char {
+        let result = G::interpret_move(
+            &*(state as *const G::State),
+            &mut *(ui as *mut G::Ui),
+            (ds as *const G::DrawState).as_ref(),
+            x,
+            y,
+            button,
+        );
+        match result {
+            Move::Unused => ptr::addr_of_mut!(ffi::MOVE_UNUSED) as *mut c_char,
+            Move::NoEffect => ptr::addr_of_mut!(ffi::MOVE_NO_EFFECT) as *mut c_char,
+            Move::UiUpdate => ptr::addr_of_mut!(ffi::MOVE_UI_UPDATE) as *mut c_char,
+            Move::Make(s) => sys::c_string(s.as_bytes()),
+        }
+    }
+
+    pub unsafe extern "C" fn execute_move<G: Game>(
+        state: *const ffi::game_state,
+        mv: *const c_char,
+    ) -> *mut ffi::game_state {
+        match G::execute_move(&*(state as *const G::State), bytes(mv)) {
+            Some(s) => Box::into_raw(Box::new(s)) as *mut ffi::game_state,
+            None => ptr::null_mut(),
+        }
+    }
+
+    pub unsafe extern "C" fn compute_size<G: Game>(
+        p: *const ffi::game_params,
+        tilesize: c_int,
+        ui: *const ffi::game_ui,
+        x: *mut c_int,
+        y: *mut c_int,
+    ) {
+        let (w, h) = G::compute_size(&*(p as *const G::Params), tilesize, (ui as *const G::Ui).as_ref());
+        *x = w;
+        *y = h;
+    }
+
+    pub unsafe extern "C" fn set_size<G: Game>(
+        dr: *mut ffi::drawing,
+        ds: *mut ffi::game_drawstate,
+        p: *const ffi::game_params,
+        tilesize: c_int,
+    ) {
+        G::set_size(&mut Drawing(dr), &mut *(ds as *mut G::DrawState), &*(p as *const G::Params), tilesize)
+    }
+
+    pub unsafe extern "C" fn colours<G: Game>(fe: *mut ffi::frontend, ncolours: *mut c_int) -> *mut f32 {
+        let colours = G::colours(&Frontend(fe));
+        let out = sys::c_alloc(colours.len() * core::mem::size_of::<f32>()) as *mut f32;
+        ptr::copy_nonoverlapping(colours.as_ptr(), out, colours.len());
+        *ncolours = (colours.len() / 3) as c_int;
+        out
+    }
+
+    pub unsafe extern "C" fn new_drawstate<G: Game>(
+        dr: *mut ffi::drawing,
+        state: *const ffi::game_state,
+    ) -> *mut ffi::game_drawstate {
+        Box::into_raw(Box::new(G::new_drawstate(&mut Drawing(dr), &*(state as *const G::State))))
+            as *mut ffi::game_drawstate
+    }
+
+    pub unsafe extern "C" fn free_drawstate<G: Game>(dr: *mut ffi::drawing, ds: *mut ffi::game_drawstate) {
+        G::free_drawstate(&mut Drawing(dr), *Box::from_raw(ds as *mut G::DrawState))
+    }
+
+    pub unsafe extern "C" fn redraw<G: Game>(
+        dr: *mut ffi::drawing,
+        ds: *mut ffi::game_drawstate,
+        old: *const ffi::game_state,
+        state: *const ffi::game_state,
+        dir: c_int,
+        ui: *const ffi::game_ui,
+        anim_time: f32,
+        flash_time: f32,
+    ) {
+        G::redraw(
+            &mut Drawing(dr),
+            &mut *(ds as *mut G::DrawState),
+            (old as *const G::State).as_ref(),
+            &*(state as *const G::State),
+            dir,
+            &*(ui as *const G::Ui),
+            anim_time,
+            flash_time,
+        )
+    }
+
+    pub unsafe extern "C" fn anim_length<G: Game>(
+        old: *const ffi::game_state,
+        new: *const ffi::game_state,
+        dir: c_int,
+        ui: *mut ffi::game_ui,
+    ) -> f32 {
+        G::anim_length(&*(old as *const G::State), &*(new as *const G::State), dir, &mut *(ui as *mut G::Ui))
+    }
+
+    pub unsafe extern "C" fn flash_length<G: Game>(
+        old: *const ffi::game_state,
+        new: *const ffi::game_state,
+        dir: c_int,
+        ui: *mut ffi::game_ui,
+    ) -> f32 {
+        G::flash_length(&*(old as *const G::State), &*(new as *const G::State), dir, &mut *(ui as *mut G::Ui))
+    }
+
+    pub unsafe extern "C" fn get_cursor_location<G: Game>(
+        ui: *const ffi::game_ui,
+        ds: *const ffi::game_drawstate,
+        state: *const ffi::game_state,
+        p: *const ffi::game_params,
+        x: *mut c_int,
+        y: *mut c_int,
+        w: *mut c_int,
+        h: *mut c_int,
+    ) {
+        let location = G::cursor_location(
+            &*(ui as *const G::Ui),
+            &*(ds as *const G::DrawState),
+            &*(state as *const G::State),
+            &*(p as *const G::Params),
+        );
+        if let Some((cx, cy, cw, ch)) = location {
+            *x = cx;
+            *y = cy;
+            *w = cw;
+            *h = ch;
+        }
+    }
+
+    pub unsafe extern "C" fn status<G: Game>(state: *const ffi::game_state) -> c_int {
+        G::status(&*(state as *const G::State))
+    }
+
+    pub unsafe extern "C" fn timing_state<G: Game>(
+        state: *const ffi::game_state,
+        ui: *mut ffi::game_ui,
+    ) -> bool {
+        G::timing_state(&*(state as *const G::State), &mut *(ui as *mut G::Ui))
+    }
+}
+
+/// Builds the C function table for a puzzle.
+pub const fn table<G: Game>() -> GameTable {
+    GameTable(ffi::game {
+        name: G::NAME.as_ptr(),
+        winhelp_topic: G::WINHELP_TOPIC.as_ptr(),
+        htmlhelp_topic: G::HTMLHELP_TOPIC.as_ptr(),
+        default_params: Some(shims::default_params::<G>),
+        fetch_preset: Some(shims::fetch_preset::<G>),
+        preset_menu: None,
+        decode_params: Some(shims::decode_params::<G>),
+        encode_params: Some(shims::encode_params::<G>),
+        free_params: Some(shims::free_params::<G>),
+        dup_params: Some(shims::dup_params::<G>),
+        can_configure: G::CAN_CONFIGURE,
+        configure: Some(shims::configure::<G>),
+        custom_params: Some(shims::custom_params::<G>),
+        validate_params: Some(shims::validate_params::<G>),
+        new_desc: Some(shims::new_desc::<G>),
+        validate_desc: Some(shims::validate_desc::<G>),
+        new_game: Some(shims::new_game::<G>),
+        set_public_desc: None,
+        dup_game: Some(shims::dup_game::<G>),
+        free_game: Some(shims::free_game::<G>),
+        can_solve: G::CAN_SOLVE,
+        solve: if G::CAN_SOLVE { Some(shims::solve::<G>) } else { None },
+        can_format_as_text_ever: G::CAN_FORMAT_AS_TEXT_EVER,
+        can_format_as_text_now: if G::CAN_FORMAT_AS_TEXT_EVER {
+            Some(shims::can_format_as_text_now::<G>)
+        } else {
+            None
+        },
+        text_format: if G::CAN_FORMAT_AS_TEXT_EVER { Some(shims::text_format::<G>) } else { None },
+        get_prefs: if G::HAS_PREFS { Some(shims::get_prefs::<G>) } else { None },
+        set_prefs: if G::HAS_PREFS { Some(shims::set_prefs::<G>) } else { None },
+        new_ui: Some(shims::new_ui::<G>),
+        free_ui: Some(shims::free_ui::<G>),
+        encode_ui: if G::HAS_UI_ENCODING { Some(shims::encode_ui::<G>) } else { None },
+        decode_ui: if G::HAS_UI_ENCODING { Some(shims::decode_ui::<G>) } else { None },
+        request_keys: Some(shims::request_keys::<G>),
+        android_cursor_visibility: if G::HAS_CURSOR_VISIBILITY {
+            Some(shims::android_cursor_visibility::<G>)
+        } else {
+            None
+        },
+        changed_state: Some(shims::changed_state::<G>),
+        current_key_label: if G::HAS_KEY_LABELS { Some(shims::current_key_label::<G>) } else { None },
+        interpret_move: Some(shims::interpret_move::<G>),
+        execute_move: Some(shims::execute_move::<G>),
+        preferred_tilesize: G::PREFERRED_TILESIZE,
+        compute_size: Some(shims::compute_size::<G>),
+        set_size: Some(shims::set_size::<G>),
+        colours: Some(shims::colours::<G>),
+        new_drawstate: Some(shims::new_drawstate::<G>),
+        free_drawstate: Some(shims::free_drawstate::<G>),
+        redraw: Some(shims::redraw::<G>),
+        anim_length: Some(shims::anim_length::<G>),
+        flash_length: Some(shims::flash_length::<G>),
+        get_cursor_location: Some(shims::get_cursor_location::<G>),
+        status: Some(shims::status::<G>),
+        wants_statusbar: G::WANTS_STATUSBAR,
+        is_timed: G::IS_TIMED,
+        timing_state: if G::IS_TIMED { Some(shims::timing_state::<G>) } else { None },
+        flags: G::FLAGS,
+    })
+}
