@@ -40,6 +40,7 @@ tests:
 
 - `filling.c`: a drag that left the grid could move the cursor off the board and read out of bounds.
 - `tracks.c`: a drag that began outside the grid could read out of bounds.
+- `guess.c`: deleting a peg with the cursor on the submit position read and wrote one past the end of the row. Dragging a peg out of a complete row while the cursor was on the submit position, then pressing select, aborted the program; the cursor now leaves the submit position.
 
 ## Rust ports
 

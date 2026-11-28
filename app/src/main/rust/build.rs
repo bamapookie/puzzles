@@ -39,6 +39,7 @@ mod reference {
         ("flood.c", &["flood"]),
         ("pegs.c", &["pegs"]),
         ("blackbox.c", &["blackbox"]),
+        ("guess.c", &["guess"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
