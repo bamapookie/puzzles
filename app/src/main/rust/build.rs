@@ -59,6 +59,7 @@ mod reference {
         ("keen.c", &["keen"]),
         ("filling.c", &["filling"]),
         ("pattern.c", &["pattern"]),
+        ("slant.c", &["slant"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
