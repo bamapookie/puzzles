@@ -224,7 +224,7 @@ static char *game_text_format(const game_state *state)
     p = ret = snewn(len, char);
 
     for (y = 0; y < state->h; y++) {
-        for (x = 0; x < state->h; x++) {
+        for (x = 0; x < state->w; x++) {
             i = y*state->w+x;
             *p++ = dirstrings[state->dirs[i]][0];
             *p++ = dirstrings[state->dirs[i]][1];
@@ -232,7 +232,7 @@ static char *game_text_format(const game_state *state)
             *p++ = ' ';
         }
         *p++ = '\n';
-        for (x = 0; x < state->h; x++) {
+        for (x = 0; x < state->w; x++) {
             i = y*state->w+x;
             num = state->nums[i];
             if (num == 0) {
@@ -1466,6 +1466,12 @@ static void free_ui(game_ui *ui)
 
 static void android_cursor_visibility(game_ui *ui, int visible)
 {
+    /* A drag begun with the keyboard ends when the cursor is hidden, as
+     * it does when the mouse is pressed; otherwise the next press finds
+     * a drag under way with no cursor, which interpret_move asserts
+     * cannot be. */
+    if (ui->cshow && !visible)
+        ui->dragging = false;
     ui->cshow = visible;
 }
 

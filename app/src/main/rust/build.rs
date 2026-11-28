@@ -60,6 +60,10 @@ mod reference {
         ("filling.c", &["filling"]),
         ("pattern.c", &["pattern"]),
         ("slant.c", &["slant"]),
+        ("lightup.c", &["lightup"]),
+        ("signpost.c", &["signpost"]),
+        ("magnets.c", &["magnets"]),
+        ("tents.c", &["tents"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
@@ -77,6 +81,7 @@ mod reference {
         "laydomino.c",
         "matching.c",
         "sort.c",
+        "combi.c",
     ];
 
     pub fn build() {

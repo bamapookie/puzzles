@@ -21,6 +21,7 @@ extern "C" {
     pub fn sinf(x: f32) -> f32;
     pub fn acosf(x: f32) -> f32;
     pub fn floorf(x: f32) -> f32;
+    pub fn atan(x: f64) -> f64;
     pub fn atan2(y: f64, x: f64) -> f64;
 
     // Number formatting and parsing exactly as the C did them.
