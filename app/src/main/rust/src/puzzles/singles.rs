@@ -2485,10 +2485,7 @@ mod tests {
         assert_eq!(Singles::compute_size(&params("5x7"), 32, None), (32 * 5 + 32, 32 * 7 + 32));
         assert_eq!(Singles::compute_size(&params("5x7"), 15, None), (15 * 5 + 14, 15 * 7 + 14));
         let ds = DrawState { tilesize: 32, started: false, flags: Vec::new() };
-        assert_eq!(
-            (ds.square_at(15), ds.square_at(16), ds.square_at(47), ds.square_at(48)),
-            (-1, 0, 0, 1)
-        );
+        assert_eq!((ds.square_at(15), ds.square_at(16), ds.square_at(47), ds.square_at(48)), (-1, 0, 0, 1));
         assert_eq!(ds.square_at(0), -1);
         let ui = Ui { cx: 2, cy: 1, cshow: true, show_black_nums: false };
         let state = game_of(&["223", "231", "312"]);

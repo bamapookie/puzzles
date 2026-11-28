@@ -2,8 +2,9 @@
 //! once.
 //!
 //! Ported from `latin.c` in Simon Tatham's Portable Puzzle Collection.
-//! Only the generator so far; the solver that Towers, Unequal and Keen
-//! share comes with the first of those.
+//! The generator, and the solver that Towers, Unequal and Keen share:
+//! each of those adds deductions of its own to the ones here that any
+//! Latin square allows.
 
 use crate::matching::matching;
 use crate::random::RandomState;
@@ -71,6 +72,586 @@ pub fn latin_counts_ok(sq: &[u8], order: usize) -> bool {
     counts.iter().filter(|&&c| c != 0).count() == order && counts.iter().all(|&c| c == 0 || c == order)
 }
 
+// ---- Solver ----
+
+/// What the solver says of a grid that it cannot grade: there is no
+/// solution, there are several, or it could not finish with the methods
+/// it was allowed.
+pub const DIFF_IMPOSSIBLE: i32 = 10;
+pub const DIFF_AMBIGUOUS: i32 = 11;
+pub const DIFF_UNFINISHED: i32 = 12;
+
+/// Which of the caller's difficulty levels each of the general methods
+/// belongs to. (Two can share a level; a level past the caller's maximum
+/// turns a method off.)
+#[derive(Clone, Copy)]
+pub struct Levels {
+    /// Only one place for a digit in a line, or one digit for a square.
+    pub simple: i32,
+    /// Sets of squares in a line that can only hold as many digits.
+    pub set_0: i32,
+    /// The same across lines, for the places of one digit.
+    pub set_1: i32,
+    /// Chains of squares with two candidates each.
+    pub forcing: i32,
+    /// Guessing, and seeing what follows.
+    pub recursive: i32,
+}
+
+/// What a puzzle adds to the solver.
+pub trait LatinUser: Sized {
+    /// The puzzle's own deductions at a difficulty level: a positive
+    /// number if they got anywhere, negative if they found the grid
+    /// impossible, and 0 if not (or if there are none at that level).
+    fn solve(&mut self, solver: &mut LatinSolver, level: i32) -> i32;
+
+    /// Whether a finished grid satisfies the puzzle's own rules.
+    fn valid(&mut self, _solver: &LatinSolver) -> bool {
+        true
+    }
+
+    /// A context of its own for a guess to be followed up in, if the
+    /// puzzle wants one; otherwise this one is shared.
+    fn fork(&self) -> Option<Self> {
+        None
+    }
+}
+
+/// A puzzle with nothing to add: a plain Latin square.
+pub struct NoUser;
+
+impl LatinUser for NoUser {
+    fn solve(&mut self, _solver: &mut LatinSolver, _level: i32) -> i32 {
+        0
+    }
+}
+
+/// A Latin square being solved.
+pub struct LatinSolver {
+    pub o: usize,
+    /// Whether digit `n` can still go at `(x, y)`: see `cubepos`.
+    pub cube: Vec<bool>,
+    /// The digits placed so far, row by row; 0 for none.
+    pub grid: Vec<u8>,
+    /// Whether row `y` has digit `n` placed: at `y * o + n - 1`.
+    pub row: Vec<bool>,
+    /// The same for column `x`, at `x * o + n - 1`.
+    pub col: Vec<bool>,
+}
+
+struct Scratch {
+    rowmask: Vec<u64>,
+    rowidx: Vec<u8>,
+    colidx: Vec<u8>,
+    number: Vec<u8>,
+    bfsqueue: Vec<usize>,
+}
+
+impl LatinSolver {
+    /// A solver for a grid, with the digits already in it placed.
+    /// Returns `None` if they contradict each other.
+    pub fn new(grid: &[u8], o: usize) -> Option<LatinSolver> {
+        // (The masks in `set` have a bit for each square of a line.)
+        assert!(o <= 64);
+        let mut solver = LatinSolver {
+            o,
+            cube: vec![true; o * o * o],
+            grid: grid[..o * o].to_vec(),
+            row: vec![false; o * o],
+            col: vec![false; o * o],
+        };
+        for x in 0..o {
+            for y in 0..o {
+                let n = grid[y * o + x] as usize;
+                if n != 0 {
+                    if !solver.cube[solver.cubepos(x, y, n)] {
+                        return None;
+                    }
+                    solver.place(x, y, n);
+                }
+            }
+        }
+        Some(solver)
+    }
+
+    /// Where in `cube` digit `n` (from 1) at `(x, y)` is. Note that this
+    /// goes column by column, where `grid` goes row by row.
+    pub fn cubepos(&self, x: usize, y: usize, n: usize) -> usize {
+        (x * self.o + y) * self.o + n - 1
+    }
+
+    pub fn cube(&self, x: usize, y: usize, n: usize) -> bool {
+        self.cube[self.cubepos(x, y, n)]
+    }
+
+    /// Puts a digit in a square, and rules it out of the rest of the
+    /// row and column and everything else out of the square.
+    pub fn place(&mut self, x: usize, y: usize, n: usize) {
+        let o = self.o;
+        assert!(n <= o);
+        assert!(self.cube(x, y, n));
+
+        for i in 1..=o {
+            if i != n {
+                let at = self.cubepos(x, y, i);
+                self.cube[at] = false;
+            }
+        }
+        for i in 0..o {
+            if i != y {
+                let at = self.cubepos(x, i, n);
+                self.cube[at] = false;
+            }
+        }
+        for i in 0..o {
+            if i != x {
+                let at = self.cubepos(i, y, n);
+                self.cube[at] = false;
+            }
+        }
+
+        self.grid[y * o + x] = n as u8;
+        self.row[y * o + n - 1] = true;
+        self.col[x * o + n - 1] = true;
+    }
+
+    /// Looks along a line of `o` entries of the cube for the only one
+    /// left, and places it. Returns 1 if it did, -1 if there are none
+    /// left at all, and 0 otherwise.
+    pub fn elim(&mut self, start: usize, step: usize) -> i32 {
+        let o = self.o;
+        let mut m = 0;
+        let mut fpos = 0;
+        for i in 0..o {
+            if self.cube[start + i * step] {
+                fpos = start + i * step;
+                m += 1;
+            }
+        }
+
+        if m == 1 {
+            let n = 1 + fpos % o;
+            let y = fpos / o;
+            let (x, y) = (y / o, y % o);
+            if self.grid[y * o + x] == 0 {
+                self.place(x, y, n);
+                return 1;
+            }
+        } else if m == 0 {
+            return -1;
+        }
+        0
+    }
+
+    /// Set elimination on an `o` by `o` slice of the cube, which starts
+    /// at `start` and has rows `step1` apart and columns `step2`. If
+    /// some set of columns leaves just enough rows untouched to hold the
+    /// rest, every other row is confined to that set. Returns as `elim`
+    /// does.
+    fn set(&mut self, scratch: &mut Scratch, start: usize, step1: usize, step2: usize) -> i32 {
+        let o = self.o;
+        let (rowidx, colidx, rowmask) = (&mut scratch.rowidx, &mut scratch.colidx, &mut scratch.rowmask);
+
+        // Leave out the rows and columns that are settled already.
+        let mut rowin = vec![true; o];
+        let mut colin = vec![true; o];
+        for i in 0..o {
+            let mut count = 0;
+            let mut first = 0;
+            for j in 0..o {
+                if self.cube[start + i * step1 + j * step2] {
+                    first = j;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                return -1;
+            }
+            if count == 1 {
+                rowin[i] = false;
+                colin[first] = false;
+            }
+        }
+        rowidx.clear();
+        rowidx.extend((0..o).filter(|&i| rowin[i]).map(|i| i as u8));
+        colidx.clear();
+        colidx.extend((0..o).filter(|&i| colin[i]).map(|i| i as u8));
+        let n = rowidx.len();
+        assert!(n == colidx.len());
+
+        // What is left, a row to a word.
+        rowmask.clear();
+        for &r in rowidx.iter() {
+            let mut mask = 0u64;
+            for (j, &c) in colidx.iter().enumerate() {
+                if self.cube[start + r as usize * step1 + c as usize * step2] {
+                    mask |= 1 << j;
+                }
+            }
+            rowmask.push(mask);
+        }
+
+        // Every set of columns in turn, counting upwards in binary with
+        // the last column the units. (The order matters: the first set
+        // that gets anywhere is the one used.)
+        let mut set = 0u64;
+        let mut count = 0usize;
+        loop {
+            // Sets of one are simple elimination, and of all or all but
+            // one can show nothing.
+            if count > 1 && count + 1 < n {
+                let rows = rowmask.iter().filter(|&&mask| mask & set == 0).count();
+
+                if rows > n - count {
+                    // More rows than the columns outside the set can
+                    // fill.
+                    return -1;
+                }
+
+                if rows >= n - count {
+                    let mut progress = false;
+                    for (i, &mask) in rowmask.iter().enumerate() {
+                        if mask & set == 0 {
+                            continue;
+                        }
+                        let mut out = mask & !set;
+                        while out != 0 {
+                            let j = out.trailing_zeros() as usize;
+                            out &= out - 1;
+                            self.cube[start + rowidx[i] as usize * step1 + colidx[j] as usize * step2] =
+                                false;
+                            progress = true;
+                        }
+                    }
+                    if progress {
+                        return 1;
+                    }
+                }
+            }
+
+            let mut i = n;
+            while i > 0 && set & (1 << (i - 1)) != 0 {
+                i -= 1;
+                set &= !(1 << i);
+                count -= 1;
+            }
+            if i > 0 {
+                set |= 1 << (i - 1);
+                count += 1;
+            } else {
+                break;
+            }
+        }
+        0
+    }
+
+    /// Forcing chains: from a square with two candidates, suppose one of
+    /// them and follow what that forces through other such squares. If
+    /// the chain comes round to forcing the other candidate into a
+    /// square in line with the first, that square cannot hold it either
+    /// way. Returns 1 if that ruled something out.
+    fn forcing(&mut self, scratch: &mut Scratch) -> i32 {
+        let o = self.o;
+        let number = &mut scratch.number;
+        let bfsqueue = &mut scratch.bfsqueue;
+
+        for y in 0..o {
+            for x in 0..o {
+                let (mut count, mut t) = (0, 0);
+                for n in 1..=o {
+                    if self.cube(x, y, n) {
+                        count += 1;
+                        t += n;
+                    }
+                }
+                if count != 2 {
+                    continue;
+                }
+
+                for orign in 1..=o {
+                    if !self.cube(x, y, orign) {
+                        continue;
+                    }
+
+                    // `number` is what each square on the chain would
+                    // have to be; more than `o` for squares not on it.
+                    number.fill(o as u8 + 1);
+                    bfsqueue.clear();
+                    bfsqueue.push(y * o + x);
+                    number[y * o + x] = (t - orign) as u8;
+                    let mut head = 0;
+
+                    while head < bfsqueue.len() {
+                        let at = bfsqueue[head];
+                        head += 1;
+                        let (xx, yy) = (at % o, at / o);
+                        let currn = number[at] as usize;
+
+                        // Down the column, then along the row.
+                        for i in 0..2 * o {
+                            let (xt, yt) = if i < o { (xx, i) } else { (i - o, yy) };
+
+                            if number[yt * o + xt] as usize <= o
+                                || !self.cube(xt, yt, currn)
+                                || (xt == xx && yt == yy)
+                            {
+                                continue;
+                            }
+
+                            let (mut cc, mut tt) = (0, 0);
+                            for nn in 1..=o {
+                                if self.cube(xt, yt, nn) {
+                                    cc += 1;
+                                    tt += nn;
+                                }
+                            }
+                            if cc == 2 {
+                                bfsqueue.push(yt * o + xt);
+                                number[yt * o + xt] = (tt - currn) as u8;
+                            }
+
+                            if currn == orign && (xt == x || yt == y) {
+                                let pos = self.cubepos(xt, yt, orign);
+                                self.cube[pos] = false;
+                                return 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    /// The simple methods: a digit with one place left in a row or a
+    /// column, and a square with one digit left.
+    pub fn diff_simple(&mut self) -> i32 {
+        let o = self.o;
+
+        for y in 0..o {
+            for n in 1..=o {
+                if !self.row[y * o + n - 1] {
+                    let ret = self.elim(self.cubepos(0, y, n), o * o);
+                    if ret != 0 {
+                        return ret;
+                    }
+                }
+            }
+        }
+        for x in 0..o {
+            for n in 1..=o {
+                if !self.col[x * o + n - 1] {
+                    let ret = self.elim(self.cubepos(x, 0, n), o);
+                    if ret != 0 {
+                        return ret;
+                    }
+                }
+            }
+        }
+        for x in 0..o {
+            for y in 0..o {
+                if self.grid[y * o + x] == 0 {
+                    let ret = self.elim(self.cubepos(x, y, 1), 1);
+                    if ret != 0 {
+                        return ret;
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    /// Set elimination: on each row and column, or with `extreme` on the
+    /// places of each digit.
+    fn diff_set(&mut self, scratch: &mut Scratch, extreme: bool) -> i32 {
+        let o = self.o;
+
+        if !extreme {
+            for y in 0..o {
+                let ret = self.set(scratch, self.cubepos(0, y, 1), o * o, 1);
+                if ret != 0 {
+                    return ret;
+                }
+            }
+            for x in 0..o {
+                let ret = self.set(scratch, self.cubepos(x, 0, 1), o, 1);
+                if ret != 0 {
+                    return ret;
+                }
+            }
+        } else {
+            for n in 1..=o {
+                let ret = self.set(scratch, self.cubepos(0, 0, n), o * o, o);
+                if ret != 0 {
+                    return ret;
+                }
+            }
+        }
+        0
+    }
+
+    /// Guesses each digit that the most constrained square could be,
+    /// and solves on from there. Returns 0 if the grid is full, -1 if no
+    /// guess works, 1 if one does and 2 if more than one.
+    fn recurse<U: LatinUser>(&mut self, levels: &Levels, user: &mut U) -> i32 {
+        let o = self.o;
+
+        let mut best = None;
+        let mut bestcount = o + 1;
+        for y in 0..o {
+            for x in 0..o {
+                if self.grid[y * o + x] == 0 {
+                    let count = (1..=o).filter(|&n| self.cube(x, y, n)).count();
+                    assert!(count > 1);
+                    if count < bestcount {
+                        bestcount = count;
+                        best = Some((x, y));
+                    }
+                }
+            }
+        }
+        let Some((x, y)) = best else {
+            // Nothing left to guess.
+            return 0;
+        };
+
+        let ingrid = self.grid.clone();
+        let list: Vec<usize> = (1..=o).filter(|&n| self.cube(x, y, n)).collect();
+        let mut diff = DIFF_IMPOSSIBLE;
+
+        for n in list {
+            let mut outgrid = ingrid.clone();
+            outgrid[y * o + x] = n as u8;
+
+            let mut forked = user.fork();
+            let ret = match LatinSolver::new(&outgrid, o) {
+                Some(mut sub) => {
+                    let ret = match &mut forked {
+                        Some(own) => sub.top(levels.recursive, levels, own),
+                        None => sub.top(levels.recursive, levels, user),
+                    };
+                    outgrid = sub.grid;
+                    ret
+                }
+                None => DIFF_IMPOSSIBLE,
+            };
+            assert!(ret != DIFF_UNFINISHED);
+
+            // The first answer found is the one kept.
+            if diff == DIFF_IMPOSSIBLE && ret != DIFF_IMPOSSIBLE {
+                self.grid.copy_from_slice(&outgrid);
+            }
+
+            if ret == DIFF_AMBIGUOUS {
+                diff = DIFF_AMBIGUOUS;
+            } else if ret != DIFF_IMPOSSIBLE {
+                // A second answer makes two.
+                diff = if diff == DIFF_IMPOSSIBLE { levels.recursive } else { DIFF_AMBIGUOUS };
+            }
+
+            if diff == DIFF_AMBIGUOUS {
+                break;
+            }
+        }
+
+        if diff == DIFF_IMPOSSIBLE {
+            -1
+        } else if diff == DIFF_AMBIGUOUS {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn top<U: LatinUser>(&mut self, maxdiff: i32, levels: &Levels, user: &mut U) -> i32 {
+        let o = self.o;
+        let mut scratch = Scratch {
+            rowmask: Vec::with_capacity(o),
+            rowidx: Vec::with_capacity(o),
+            colidx: Vec::with_capacity(o),
+            number: vec![0; o * o],
+            bfsqueue: Vec::with_capacity(o * o),
+        };
+        let mut diff = levels.simple;
+        assert!(maxdiff <= levels.recursive);
+
+        // Each method in turn, easiest first, going back to the start
+        // whenever one of them gets anywhere.
+        let mut impossible = false;
+        'again: loop {
+            for i in 0..=maxdiff {
+                let mut ret = user.solve(self, i);
+                if ret == 0 && i == levels.simple {
+                    ret = self.diff_simple();
+                }
+                if ret == 0 && i == levels.set_0 {
+                    ret = self.diff_set(&mut scratch, false);
+                }
+                if ret == 0 && i == levels.set_1 {
+                    ret = self.diff_set(&mut scratch, true);
+                }
+                if ret == 0 && i == levels.forcing {
+                    ret = self.forcing(&mut scratch);
+                }
+
+                if ret < 0 {
+                    impossible = true;
+                    break 'again;
+                } else if ret > 0 {
+                    diff = diff.max(i);
+                    continue 'again;
+                }
+            }
+            break;
+        }
+
+        if impossible {
+            diff = DIFF_IMPOSSIBLE;
+        } else if maxdiff == levels.recursive {
+            let nsol = self.recurse(levels, user);
+            if nsol < 0 {
+                diff = DIFF_IMPOSSIBLE;
+            } else if nsol == 1 {
+                diff = levels.recursive;
+            } else if nsol > 1 {
+                diff = DIFF_AMBIGUOUS;
+            }
+        } else if self.grid.contains(&0) {
+            diff = DIFF_UNFINISHED;
+        }
+
+        if diff != DIFF_IMPOSSIBLE && diff != DIFF_UNFINISHED && diff != DIFF_AMBIGUOUS && !user.valid(self) {
+            diff = DIFF_IMPOSSIBLE;
+        }
+        diff
+    }
+
+    /// Solves as far as methods up to `maxdiff` go. Returns the hardest
+    /// level that was needed, or one of `DIFF_IMPOSSIBLE`,
+    /// `DIFF_AMBIGUOUS` and `DIFF_UNFINISHED`.
+    pub fn solve<U: LatinUser>(&mut self, maxdiff: i32, levels: &Levels, user: &mut U) -> i32 {
+        self.top(maxdiff, levels, user)
+    }
+}
+
+/// Solves a grid in place: see `LatinSolver::solve`.
+pub fn latin_solver<U: LatinUser>(
+    grid: &mut [u8],
+    o: usize,
+    maxdiff: i32,
+    levels: &Levels,
+    user: &mut U,
+) -> i32 {
+    match LatinSolver::new(grid, o) {
+        Some(mut solver) => {
+            let diff = solver.solve(maxdiff, levels, user);
+            grid[..o * o].copy_from_slice(&solver.grid);
+            diff
+        }
+        None => DIFF_IMPOSSIBLE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +664,22 @@ mod tests {
         fn latin_generate(o: c_int, rs: *mut RandomState) -> *mut u8;
         fn latin_generate_rect(w: c_int, h: c_int, rs: *mut RandomState) -> *mut u8;
         fn latin_check(sq: *mut u8, order: c_int) -> bool;
+        #[link_name = "latin_solver"]
+        fn c_latin_solver(
+            grid: *mut u8,
+            o: c_int,
+            maxdiff: c_int,
+            diff_simple: c_int,
+            diff_set_0: c_int,
+            diff_set_1: c_int,
+            diff_forcing: c_int,
+            diff_recursive: c_int,
+            usersolvers: *const *const c_void,
+            valid: *const c_void,
+            ctx: *mut c_void,
+            ctxnew: *const c_void,
+            ctxfree: *const c_void,
+        ) -> c_int;
         fn free(p: *mut c_void);
     }
 
@@ -183,5 +780,362 @@ mod tests {
             let theirs = unsafe { latin_check(sq.as_mut_ptr(), o as c_int) };
             assert_eq!(latin_counts_ok(&sq, o), !theirs, "{sq:?}");
         }
+    }
+
+    // ---- Solver ----
+
+    const LEVELS: Levels = Levels { simple: 0, set_0: 1, set_1: 2, forcing: 3, recursive: 4 };
+
+    /// The C's answer for a grid: the difficulty and what it filled in.
+    fn c_solve(grid: &[u8], o: usize, maxdiff: i32, levels: &Levels) -> (i32, Vec<u8>) {
+        let mut grid = grid.to_vec();
+        let none = [core::ptr::null::<c_void>(); 8];
+        let diff = unsafe {
+            c_latin_solver(
+                grid.as_mut_ptr(),
+                o as c_int,
+                maxdiff,
+                levels.simple,
+                levels.set_0,
+                levels.set_1,
+                levels.forcing,
+                levels.recursive,
+                none.as_ptr(),
+                core::ptr::null(),
+                core::ptr::null_mut(),
+                core::ptr::null(),
+                core::ptr::null(),
+            )
+        };
+        (diff, grid)
+    }
+
+    fn rust_solve(grid: &[u8], o: usize, maxdiff: i32, levels: &Levels) -> (i32, Vec<u8>) {
+        let mut grid = grid.to_vec();
+        let diff = latin_solver(&mut grid, o, maxdiff, levels, &mut NoUser);
+        (diff, grid)
+    }
+
+    /// A Latin square with some of its squares blanked.
+    fn holed(o: usize, rs: &mut RandomState, keep_one_in: u64) -> Vec<u8> {
+        let mut sq = super::latin_generate(o, rs);
+        for d in sq.iter_mut() {
+            if rs.upto(keep_one_in as _) != 0 {
+                *d = 0;
+            }
+        }
+        sq
+    }
+
+    /// A Latin square with squares blanked for as long as there is
+    /// still only one way to fill it in.
+    fn minimal(o: usize, rs: &mut RandomState) -> Vec<u8> {
+        let mut sq = super::latin_generate(o, rs);
+        let mut order: Vec<usize> = (0..o * o).collect();
+        rs.shuffle(&mut order);
+        for i in order {
+            let was = sq[i];
+            sq[i] = 0;
+            if rust_solve(&sq, o, LEVELS.recursive, &LEVELS).0 > LEVELS.recursive {
+                sq[i] = was;
+            }
+        }
+        sq
+    }
+
+    #[test]
+    fn solver_matches_c_on_holed_squares() {
+        let mut rs = RandomState::new(b"holes");
+        for o in [1, 2, 3, 4, 5, 6, 7, 9] {
+            for round in 0..40 {
+                let grid = holed(o, &mut rs, 2 + round % 4);
+                for maxdiff in 0..=4 {
+                    let ours = rust_solve(&grid, o, maxdiff, &LEVELS);
+                    assert_eq!(ours, c_solve(&grid, o, maxdiff, &LEVELS), "{o} {grid:?} at {maxdiff}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn solver_matches_c_on_squares_with_one_answer() {
+        let mut rs = RandomState::new(b"minimal");
+        let mut seen = [0; 13];
+        for o in [3, 4, 5, 6, 7, 8] {
+            for _ in 0..25 {
+                let grid = minimal(o, &mut rs);
+                let full = rust_solve(&grid, o, 4, &LEVELS);
+                assert!(full.0 <= 4 && latin_counts_ok(&full.1, o));
+                for maxdiff in 0..=4 {
+                    let ours = rust_solve(&grid, o, maxdiff, &LEVELS);
+                    assert_eq!(ours, c_solve(&grid, o, maxdiff, &LEVELS), "{o} {grid:?} at {maxdiff}");
+                    seen[ours.0 as usize] += 1;
+                    // What gets finished is the one answer.
+                    if ours.0 <= 4 {
+                        assert_eq!(ours.1, full.1);
+                    }
+                }
+                // One square fewer has more than one answer.
+                let mut fewer = grid.clone();
+                let at = fewer.iter().position(|&d| d != 0).unwrap();
+                fewer[at] = 0;
+                let ours = rust_solve(&fewer, o, 4, &LEVELS);
+                assert_eq!(ours.0, DIFF_AMBIGUOUS);
+                assert_eq!(ours, c_solve(&fewer, o, 4, &LEVELS));
+            }
+        }
+        // Each of these methods was needed for something. (Set
+        // elimination on the places of a digit hardly ever is: it has
+        // a test of its own below.)
+        for diff in [0, 1, 3, 4, DIFF_UNFINISHED] {
+            assert!(seen[diff as usize] > 0, "{diff}: {seen:?}");
+        }
+    }
+
+    #[test]
+    fn solver_matches_c_on_grids_with_mistakes() {
+        // Change one digit of a holed square: mostly impossible, found
+        // out at once or only later.
+        let mut rs = RandomState::new(b"mistakes");
+        let mut impossible = 0;
+        for o in [2, 3, 4, 5, 6, 8] {
+            for round in 0..40 {
+                let mut grid = holed(o, &mut rs, 2 + round % 3);
+                let at = rs.upto((o * o) as _) as usize;
+                grid[at] = 1 + rs.upto(o as _) as u8;
+                for maxdiff in 0..=4 {
+                    let ours = rust_solve(&grid, o, maxdiff, &LEVELS);
+                    assert_eq!(ours, c_solve(&grid, o, maxdiff, &LEVELS), "{o} {grid:?} at {maxdiff}");
+                    impossible += (ours.0 == DIFF_IMPOSSIBLE) as i32;
+                }
+            }
+        }
+        assert!(impossible > 100);
+    }
+
+    #[test]
+    fn solver_matches_c_with_levels_shared_and_left_out() {
+        // As the puzzles use it: Towers has set elimination on digits
+        // and forcing at one level, Keen leaves forcing out.
+        let towers = Levels { simple: 0, set_0: 1, set_1: 2, forcing: 2, recursive: 3 };
+        let keen = Levels { simple: 0, set_0: 1, set_1: 2, forcing: 99, recursive: 3 };
+        let late = Levels { simple: 1, set_0: 1, set_1: 3, forcing: 2, recursive: 4 };
+        // And with the places of a digit looked at before rows and
+        // columns.
+        let swapped = Levels { simple: 0, set_0: 2, set_1: 1, forcing: 3, recursive: 4 };
+        let mut rs = RandomState::new(b"levels");
+        for o in [4, 5, 6, 7] {
+            for round in 0..30 {
+                let grid =
+                    if round % 2 == 0 { holed(o, &mut rs, 3 + round % 3) } else { minimal(o, &mut rs) };
+                for levels in [&towers, &keen, &late, &swapped] {
+                    for maxdiff in 0..=levels.recursive {
+                        let ours = rust_solve(&grid, o, maxdiff, levels);
+                        assert_eq!(ours, c_solve(&grid, o, maxdiff, levels), "{o} {grid:?} at {maxdiff}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn simple_methods_finish_a_square_with_one_gap_a_line() {
+        let mut grid = vec![1, 2, 3, 2, 3, 1, 3, 1, 2];
+        grid[0] = 0;
+        grid[4] = 0;
+        grid[8] = 0;
+        assert_eq!(rust_solve(&grid, 3, 0, &LEVELS), (0, vec![1, 2, 3, 2, 3, 1, 3, 1, 2]));
+    }
+
+    #[test]
+    fn an_empty_square_is_ambiguous_or_unfinished() {
+        let grid = vec![0; 16];
+        assert_eq!(rust_solve(&grid, 4, 3, &LEVELS), (DIFF_UNFINISHED, grid.clone()));
+        let (diff, filled) = rust_solve(&grid, 4, 4, &LEVELS);
+        assert_eq!(diff, DIFF_AMBIGUOUS);
+        // The first answer found is left in the grid.
+        assert!(!filled.contains(&0));
+        assert!(latin_counts_ok(&filled, 4));
+    }
+
+    #[test]
+    fn clashing_digits_are_impossible() {
+        // In a row: found when the grid is read, and nothing is filled.
+        let grid = vec![1, 1, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(rust_solve(&grid, 3, 4, &LEVELS), (DIFF_IMPOSSIBLE, grid.clone()));
+        assert!(LatinSolver::new(&grid, 3).is_none());
+        // Not in line, but leaving nothing for a square: found by the
+        // solver.
+        let grid = vec![1, 2, 0, 0, 0, 3, 0, 0, 0];
+        assert_eq!(rust_solve(&grid, 3, 0, &LEVELS).0, DIFF_IMPOSSIBLE);
+    }
+
+    fn scratch(o: usize) -> Scratch {
+        Scratch {
+            rowmask: Vec::new(),
+            rowidx: Vec::new(),
+            colidx: Vec::new(),
+            number: vec![0; o * o],
+            bfsqueue: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn sets_confine_the_other_lines() {
+        // The 1s of columns 0 and 1 can only go in rows 0 and 1; so the
+        // 1s of the other columns cannot.
+        let mut s = LatinSolver::new(&[0; 16], 4).unwrap();
+        for (x, y) in [(0, 2), (0, 3), (1, 2), (1, 3)] {
+            let at = s.cubepos(x, y, 1);
+            s.cube[at] = false;
+        }
+        let before = s.cube.clone();
+        let mut sc = scratch(4);
+        // Nothing to see along rows and columns.
+        assert_eq!(s.diff_set(&mut sc, false), 0);
+        assert_eq!(s.cube, before);
+        assert_eq!(s.diff_set(&mut sc, true), 1);
+        for x in 0..4 {
+            for y in 0..4 {
+                assert_eq!(s.cube(x, y, 1), (x < 2) == (y < 2), "{x},{y}");
+                assert!(s.cube(x, y, 2));
+            }
+        }
+        // And nothing more the second time.
+        assert_eq!(s.diff_set(&mut sc, true), 0);
+
+        // A column with nowhere left for a digit cannot be.
+        let mut s = LatinSolver::new(&[0; 25], 5).unwrap();
+        for y in 0..5 {
+            let at = s.cubepos(2, y, 4);
+            s.cube[at] = false;
+        }
+        assert_eq!(s.diff_set(&mut scratch(5), true), -1);
+        // (Its squares still have other digits, so rows and columns
+        // show nothing.)
+        assert_eq!(s.diff_set(&mut scratch(5), false), 0);
+
+        // The same in one square's digits: two squares of a row that
+        // can only be 1 or 2 keep those from the rest of the row.
+        let mut s = LatinSolver::new(&[0; 16], 4).unwrap();
+        for x in [1, 3] {
+            for n in [3, 4] {
+                let at = s.cubepos(x, 2, n);
+                s.cube[at] = false;
+            }
+        }
+        assert_eq!(s.diff_set(&mut scratch(4), false), 1);
+        for x in 0..4 {
+            for n in 1..=4 {
+                assert_eq!(s.cube(x, 2, n), (x % 2 == 1) == (n < 3), "{x} {n}");
+                assert!(s.cube(x, 1, n));
+            }
+        }
+    }
+
+    #[test]
+    fn a_forcing_chain_rules_out_its_ends() {
+        // (0,0) is 1 or 2, (1,0) is 2 or 3, (1,1) is 1 or 3... if (0,0)
+        // is 2, then (1,0) is 3 and (1,1) is 1; so either way one of
+        // (0,0) and (1,1) is 1, and (0,1), in line with both, is not.
+        let mut s = LatinSolver::new(&[0; 16], 4).unwrap();
+        let keep = |s: &mut LatinSolver, x: usize, y: usize, a: usize, b: usize| {
+            for n in 1..=4 {
+                let at = s.cubepos(x, y, n);
+                s.cube[at] = n == a || n == b;
+            }
+        };
+        keep(&mut s, 0, 0, 1, 2);
+        keep(&mut s, 1, 0, 2, 3);
+        keep(&mut s, 1, 1, 1, 3);
+        let before = s.cube.clone();
+        assert_eq!(s.forcing(&mut scratch(4)), 1);
+        let changed: Vec<usize> = (0..64).filter(|&i| s.cube[i] != before[i]).collect();
+        assert_eq!(changed, [s.cubepos(0, 1, 1)]);
+    }
+
+    #[test]
+    fn placing_rules_out_the_row_and_column() {
+        let mut s = LatinSolver::new(&[0; 9], 3).unwrap();
+        s.place(1, 2, 3);
+        assert_eq!(s.grid[2 * 3 + 1], 3);
+        assert!(s.row[2 * 3 + 2] && s.col[3 + 2]);
+        for i in 0..3 {
+            assert_eq!(s.cube(1, i, 3), i == 2);
+            assert_eq!(s.cube(i, 2, 3), i == 1);
+            assert_eq!(s.cube(1, 2, i + 1), i == 2);
+        }
+        assert!(s.cube(0, 0, 3) && s.cube(2, 1, 1));
+    }
+
+    /// A puzzle whose rule is that the top left square is a 2, known
+    /// only to its validator; or, with `solves`, to its solver too.
+    struct TopLeftTwo {
+        solves: bool,
+        forks: bool,
+        calls: usize,
+    }
+
+    impl LatinUser for TopLeftTwo {
+        fn solve(&mut self, solver: &mut LatinSolver, level: i32) -> i32 {
+            self.calls += 1;
+            if !self.solves || level != 1 || solver.grid[0] != 0 {
+                return 0;
+            }
+            if !solver.cube(0, 0, 2) {
+                return -1;
+            }
+            solver.place(0, 0, 2);
+            1
+        }
+
+        fn valid(&mut self, solver: &LatinSolver) -> bool {
+            solver.grid[0] == 2
+        }
+
+        fn fork(&self) -> Option<Self> {
+            self.forks.then_some(TopLeftTwo { solves: self.solves, forks: true, calls: 0 })
+        }
+    }
+
+    #[test]
+    fn a_puzzle_adds_its_own_rules() {
+        // 1 . .    The top left can be 2 or 3 as a Latin square goes.
+        // . 1 .
+        // . . 1
+        let grid = vec![0, 0, 1, 0, 1, 0, 1, 0, 0];
+        assert_eq!(rust_solve(&grid, 3, 4, &LEVELS).0, DIFF_AMBIGUOUS);
+
+        // The validator picks one of the two, by guessing.
+        for forks in [false, true] {
+            let mut user = TopLeftTwo { solves: false, forks, calls: 0 };
+            let mut g = grid.clone();
+            assert_eq!(latin_solver(&mut g, 3, 4, &LEVELS, &mut user), 4);
+            assert_eq!(g, [2, 3, 1, 3, 1, 2, 1, 2, 3]);
+            // Without a context of their own, the guesses are followed
+            // up in this one.
+            assert_eq!(user.calls > 5, !forks);
+        }
+        // Without guessing it is left unfinished.
+        let mut user = TopLeftTwo { solves: false, forks: false, calls: 0 };
+        let mut g = grid.clone();
+        assert_eq!(latin_solver(&mut g, 3, 3, &LEVELS, &mut user), DIFF_UNFINISHED);
+        assert_eq!(g, grid);
+
+        // The puzzle's solver gets there at its own level, and not below.
+        let mut user = TopLeftTwo { solves: true, forks: false, calls: 0 };
+        let mut g = grid.clone();
+        assert_eq!(latin_solver(&mut g, 3, 1, &LEVELS, &mut user), 1);
+        assert_eq!(g, [2, 3, 1, 3, 1, 2, 1, 2, 3]);
+        let mut g = grid.clone();
+        assert_eq!(latin_solver(&mut g, 3, 0, &LEVELS, &mut user), DIFF_UNFINISHED);
+
+        // And says so when its rule cannot be kept.
+        let mut g = vec![0, 2, 1, 0, 1, 0, 1, 0, 0];
+        assert_eq!(latin_solver(&mut g, 3, 4, &LEVELS, &mut user), DIFF_IMPOSSIBLE);
+        // A full grid that breaks the rule is impossible too.
+        let mut g = vec![3, 2, 1, 2, 1, 3, 1, 3, 2];
+        let mut user = TopLeftTwo { solves: false, forks: false, calls: 0 };
+        assert_eq!(latin_solver(&mut g, 3, 0, &LEVELS, &mut user), DIFF_IMPOSSIBLE);
     }
 }

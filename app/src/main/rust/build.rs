@@ -14,7 +14,8 @@ mod reference {
     use std::path::Path;
 
     /// C files that have a Rust replacement, with the public symbols each
-    /// defines. Every one is renamed to `cref_<name>`, everywhere.
+    /// defines, which are renamed to `cref_<name>`: those of the first
+    /// (the random numbers) everywhere, the rest in their own file.
     const PORTED: &[(&str, &[&str])] = &[
         (
             "random.c",
@@ -53,6 +54,7 @@ mod reference {
         ("palisade.c", &["palisade"]),
         ("unruly.c", &["unruly"]),
         ("singles.c", &["singles"]),
+        ("towers.c", &["towers"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
@@ -90,19 +92,29 @@ mod reference {
         };
 
         // The puzzles, each with its game structure renamed out of the
-        // way of the Rust one.
-        let mut b = base();
-        b.file("cref/harness.c");
+        // way of the Rust one, and all of them using the C random
+        // numbers under their new names. The renaming is done a file at
+        // a time: one puzzle's name can mean something else in another
+        // (Towers uses the `cube` of `latin.h`, which is not Cube).
+        let random: Vec<&str> = PORTED[0].1.to_vec();
+        let mut all = base();
+        all.file("cref/harness.c");
+        for s in &random {
+            all.define(s, Some(format!("cref_{s}").as_str()));
+        }
         println!("cargo:rerun-if-changed=cref/harness.c");
         println!("cargo:rerun-if-changed=../cpp/puzzles/puzzles.h");
-        for (file, symbols) in PORTED {
-            b.file(puzzles.join(file));
+        for (i, (file, symbols)) in PORTED.iter().enumerate() {
             println!("cargo:rerun-if-changed=../cpp/puzzles/{file}");
-            for s in *symbols {
+            let mut b = base();
+            b.file(puzzles.join(file));
+            let own = if i == 0 { &[][..] } else { *symbols };
+            for s in random.iter().chain(own) {
                 b.define(s, Some(format!("cref_{s}").as_str()));
             }
+            all.objects(b.compile_intermediates());
         }
-        b.compile("puzzles_cref");
+        all.compile("puzzles_cref");
 
         // The code they share, without the renaming: some of those names
         // (`cube`, for one) mean other things in it.
