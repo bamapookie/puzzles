@@ -274,6 +274,13 @@ extern "C" {
         highlight: c_int,
         lowlight: c_int,
     );
+    pub fn game_mkhighlight_specific(
+        fe: *mut frontend,
+        ret: *mut f32,
+        background: c_int,
+        highlight: c_int,
+        lowlight: c_int,
+    );
     pub fn frontend_default_colour(fe: *mut frontend, output: *mut f32);
     pub fn move_cursor(
         button: c_int,

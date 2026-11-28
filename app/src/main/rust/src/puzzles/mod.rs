@@ -16,4 +16,5 @@ pub mod range;
 pub mod samegame;
 pub mod sixteen;
 pub mod twiddle;
+pub mod unruly;
 pub mod untangle;

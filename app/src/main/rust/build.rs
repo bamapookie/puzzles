@@ -51,6 +51,7 @@ mod reference {
         ("mines.c", &["mines"]),
         ("net.c", &["net"]),
         ("palisade.c", &["palisade"]),
+        ("unruly.c", &["unruly"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

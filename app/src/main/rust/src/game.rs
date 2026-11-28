@@ -103,6 +103,15 @@ impl Frontend {
         }
     }
 
+    /// Makes a highlight and a lowlight for the colour already at
+    /// `background`, which need not be the window's background.
+    pub fn mkhighlight_specific(&self, colours: &mut [f32], background: i32, highlight: i32, lowlight: i32) {
+        debug_assert!(colours.len() >= 3 * (background.max(highlight).max(lowlight) + 1) as usize);
+        unsafe {
+            ffi::game_mkhighlight_specific(self.0, colours.as_mut_ptr(), background, highlight, lowlight)
+        }
+    }
+
     /// As [`Frontend::mkhighlight`], but takes the C indices unchanged, so
     /// a highlight or lowlight of -1 (not wanted) can be passed.
     pub fn mkhighlight_raw(&self, colours: &mut [f32], background: i32, highlight: i32, lowlight: i32) {
