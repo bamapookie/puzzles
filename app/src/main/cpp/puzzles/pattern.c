@@ -529,8 +529,10 @@ static bool solve_puzzle(const game_state *state, unsigned char *grid,
     memset(matrix, 0, w*h);
     if (state) {
         for (i=0; i<w*h; i++) {
+            /* The grid's numbering is not the solver's: an empty
+             * square is GRID_EMPTY (0) there and DOT (2) here. */
             if (state->common->immutable[i])
-                matrix[i] = state->grid[i];
+                matrix[i] = (state->grid[i] == GRID_FULL ? BLOCK : DOT);
         }
     }
 
