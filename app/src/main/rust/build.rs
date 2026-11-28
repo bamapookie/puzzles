@@ -40,6 +40,7 @@ mod reference {
         ("pegs.c", &["pegs"]),
         ("blackbox.c", &["blackbox"]),
         ("guess.c", &["guess"]),
+        ("samegame.c", &["samegame"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
