@@ -50,6 +50,7 @@ mod reference {
         ("dominosa.c", &["dominosa"]),
         ("mines.c", &["mines"]),
         ("net.c", &["net"]),
+        ("palisade.c", &["palisade"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
@@ -60,6 +61,7 @@ mod reference {
         "drawing.c",
         "version.c",
         "tree234.c",
+        "divvy.c",
         "dsf.c",
         "findloop.c",
         "laydomino.c",

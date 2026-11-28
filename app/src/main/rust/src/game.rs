@@ -434,6 +434,11 @@ pub trait Game: 'static {
     fn request_keys(_params: &Self::Params) -> (Vec<KeyLabel>, i32) {
         unreachable!()
     }
+    /// As `request_keys`, for the one puzzle (Palisade) whose answer
+    /// depends on the arrow mode its caller has in mind.
+    fn request_keys_given(params: &Self::Params, _arrow_mode: i32) -> (Vec<KeyLabel>, i32) {
+        Self::request_keys(params)
+    }
     fn set_cursor_visibility(_ui: &mut Self::Ui, _visible: bool) {}
     /// Called when the current state changes; returns whether the puzzle
     /// has just been completed by the player.
@@ -699,7 +704,7 @@ mod shims {
         nkeys: *mut c_int,
         arrow_mode: *mut c_int,
     ) -> *mut ffi::key_label {
-        let (keys, arrows) = G::request_keys(&*(p as *const G::Params));
+        let (keys, arrows) = G::request_keys_given(&*(p as *const G::Params), *arrow_mode);
         *nkeys = keys.len() as c_int;
         *arrow_mode = arrows;
         if keys.is_empty() {

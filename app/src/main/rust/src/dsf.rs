@@ -235,14 +235,14 @@ impl Dsf {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::random::RandomState;
     use core::ffi::c_int;
 
     // The original, for comparison.
     #[repr(C)]
-    struct CDsf {
+    pub(crate) struct CDsf {
         _private: [u8; 0],
     }
     extern "C" {

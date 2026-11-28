@@ -25,6 +25,7 @@
 
 extern crate alloc;
 
+pub mod divvy;
 pub mod dsf;
 pub mod ffi;
 pub mod findloop;

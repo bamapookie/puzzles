@@ -960,8 +960,14 @@ void midend_restart_game(midend *me)
      * way Mines gets slightly more sensible behaviour (restart
      * goes to _after_ the first click so you don't have to
      * remember where you clicked).
+     *
+     * The description belongs to the game being played, so it must
+     * be read with that game's parameters (curparams) and not with
+     * the ones the next new game will use (params). The two can
+     * differ in size: after the parameters are changed and before a
+     * new game is made, or in a save file that says so.
      */
-    s = me->ourgame->new_game(me, me->params, me->desc);
+    s = me->ourgame->new_game(me, me->curparams, me->desc);
 
     /*
      * Now enter the restarted state as the next move.

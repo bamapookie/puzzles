@@ -46,6 +46,7 @@ tests:
 - `range.c`: asking for a hint with every square black read and wrote one element past the end of two arrays.
 - `dominosa.c`: a description written by hand in which the highest-numbered dominoes cannot be placed anywhere stopped the program with a failed assertion once the solver reached its forcing-chain step; the check for unknown key codes used `isdigit` on values outside its range; and the cursor-hiding code read the previous state before checking that there was one.
 - `net.c`: on a wrapping grid two squares across, a tile can be joined to the same neighbour on both sides. The loop finder was then given that neighbour twice and never returned, which froze the game as soon as two such tiles were turned to face each other. The generator looks for loops as if every grid wrapped, so making a board two squares wide or high could hang the same way, wrapping or not (`2x3` does within a few tries). The neighbour is now given once, and the two wires are marked as the loop they are.
+- `midend.c`: Restart read the current game's description with the parameters set for the next new game. If those were for a different size of grid (after choosing a new type and before starting a game, or from a save file that says so) the board was built wrongly and drawing it wrote past the end of memory sized for the game in play. Restart now uses the parameters of the game in play.
 
 ## Rust ports
 
