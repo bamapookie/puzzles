@@ -44,6 +44,7 @@ tests:
 - `mosaic.c`: a generated game with more than 26 hidden squares in a row got an invalid description; such runs are now split. A solution move longer than the board (possible only in an edited save file) made the program loop for ever.
 - `untangle.c`: the build did not define `HAVE_STDINT_H`, so the crossing test used the file's fallback 64-bit arithmetic, which assumes a 32-bit `long` and gave wrong answers on graphs of about a hundred points and more. The build now defines it, so the test uses `int64_t`. Separately, two edges lying along the same line but apart could be judged as crossing when their points had different denominators (for example a snapped point and one placed by Solve); the comparison now allows for that.
 - `range.c`: asking for a hint with every square black read and wrote one element past the end of two arrays.
+- `dominosa.c`: a description written by hand in which the highest-numbered dominoes cannot be placed anywhere stopped the program with a failed assertion once the solver reached its forcing-chain step; the check for unknown key codes used `isdigit` on values outside its range; and the cursor-hiding code read the previous state before checking that there was one.
 
 ## Rust ports
 

@@ -128,6 +128,40 @@ impl Drawing {
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
         unsafe { ffi::draw_rect(self.0, x, y, w, h, colour) }
     }
+    /// Corner marks of a square of radius `r` about a point, as
+    /// `draw_rect_corners` in `misc.c`: a keyboard cursor.
+    pub fn rect_corners(&mut self, cx: i32, cy: i32, r: i32, colour: i32) {
+        self.line(cx - r, cy - r, cx - r, cy - r / 2, colour);
+        self.line(cx - r, cy - r, cx - r / 2, cy - r, colour);
+        self.line(cx - r, cy + r, cx - r, cy + r / 2, colour);
+        self.line(cx - r, cy + r, cx - r / 2, cy + r, colour);
+        self.line(cx + r, cy - r, cx + r, cy - r / 2, colour);
+        self.line(cx + r, cy - r, cx + r / 2, cy - r, colour);
+        self.line(cx + r, cy + r, cx + r, cy + r / 2, colour);
+        self.line(cx + r, cy + r, cx + r / 2, cy + r, colour);
+    }
+    /// Text with an outline in another colour (or none, if that is
+    /// negative), as `draw_text_outline` in `misc.c`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_outline(
+        &mut self,
+        x: i32,
+        y: i32,
+        fonttype: i32,
+        size: i32,
+        align: i32,
+        colour: i32,
+        outline: i32,
+        text: &str,
+    ) {
+        if outline > -1 {
+            self.text(x - 1, y, fonttype, size, align, outline, text);
+            self.text(x + 1, y, fonttype, size, align, outline, text);
+            self.text(x, y - 1, fonttype, size, align, outline, text);
+            self.text(x, y + 1, fonttype, size, align, outline, text);
+        }
+        self.text(x, y, fonttype, size, align, colour, text);
+    }
     /// The outline of a rectangle, as `draw_rect_outline` in `misc.c`.
     pub fn rect_outline(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
         let (x0, x1, y0, y1) = (x, x + w - 1, y, y + h - 1);

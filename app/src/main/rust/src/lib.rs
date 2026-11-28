@@ -27,9 +27,12 @@ extern crate alloc;
 
 pub mod dsf;
 pub mod ffi;
+pub mod findloop;
 pub mod game;
+pub mod laydomino;
 pub mod puzzles;
 pub mod random;
+pub mod sort;
 mod sys;
 pub mod tree234;
 pub mod util;
