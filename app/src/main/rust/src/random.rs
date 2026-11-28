@@ -143,6 +143,48 @@ pub struct RandomState {
     pos: c_int,
 }
 
+/// Adds to the little-endian counter in the first 20 bytes of a seed
+/// buffer, wrapping round as repeated increments would.
+fn add_to_counter(seedbuf: &mut [u8; 40], mut delta: u64) {
+    for byte in seedbuf[..20].iter_mut() {
+        if delta == 0 {
+            break;
+        }
+        let sum = u64::from(*byte) + (delta & 0xff);
+        *byte = sum as u8;
+        delta = (delta >> 8) + (sum >> 8);
+    }
+}
+
+/// See [`RandomState::lookahead`].
+pub struct Lookahead<'a> {
+    rs: &'a RandomState,
+    delta: u64,
+    block: [u8; 20],
+}
+
+impl Lookahead<'_> {
+    /// The byte that would be drawn after `offset` others.
+    pub fn byte(&mut self, offset: u64) -> u8 {
+        let at = self.rs.pos as u64 + offset;
+        let delta = at / 20;
+        if delta != self.delta {
+            self.block = self.rs.block_ahead(delta);
+            self.delta = delta;
+        }
+        self.block[(at % 20) as usize]
+    }
+
+    /// What `bits(31)` would return after `offset` bytes had been drawn.
+    pub fn bits31(&mut self, offset: u64) -> u32 {
+        let mut ret = 0u32;
+        for i in 0..4 {
+            ret = (ret << 8) | u32::from(self.byte(offset + i));
+        }
+        ret & 0x7fff_ffff
+    }
+}
+
 impl RandomState {
     /// Creates a generator from an arbitrary seed.
     pub fn new(seed: &[u8]) -> Self {
@@ -182,6 +224,39 @@ impl RandomState {
         let one: c_ulong = 1;
         let mask = (one << ((bits - 1) as u32)).wrapping_mul(2).wrapping_sub(1);
         ret & mask
+    }
+
+    /// The 20 bytes of output `delta` blocks on from the current one.
+    fn block_ahead(&self, delta: u64) -> [u8; 20] {
+        if delta == 0 {
+            return self.databuf;
+        }
+        let mut seedbuf = self.seedbuf;
+        add_to_counter(&mut seedbuf, delta);
+        Sha1::digest(&seedbuf)
+    }
+
+    /// A view of the bytes still to come, for reading some of them out
+    /// of turn without consuming any. Each block of 20 bytes is the hash
+    /// of a counter, so any of them can be worked out directly.
+    pub fn lookahead(&self) -> Lookahead<'_> {
+        Lookahead { rs: self, delta: 0, block: self.databuf }
+    }
+
+    /// Discards the next `n` bytes of output, leaving the generator
+    /// exactly as if they had been drawn eight bits at a time.
+    pub fn skip_bytes(&mut self, n: u64) {
+        let end = self.pos as u64 + n;
+        if end <= 20 {
+            self.pos = end as c_int;
+            return;
+        }
+        // Drawing the last of these bytes leaves the generator on the
+        // block that byte came from.
+        let delta = (end - 1) / 20;
+        add_to_counter(&mut self.seedbuf, delta);
+        self.databuf = Sha1::digest(&self.seedbuf);
+        self.pos = (end - delta * 20) as c_int;
     }
 
     /// Returns a uniformly distributed number in `0..limit`.
@@ -417,6 +492,72 @@ mod tests {
             for _ in 0..200 {
                 let v = rs.bits(bits);
                 assert!(v < (1u64 << bits), "{bits} bits gave {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn skipping_matches_drawing() {
+        // From every position within a block, skipping any number of
+        // bytes leaves exactly the state that drawing them would.
+        for start in 0..45 {
+            for n in 0..130u64 {
+                let mut drawn = RandomState::new(b"skip");
+                let mut skipped = RandomState::new(b"skip");
+                for _ in 0..start {
+                    drawn.bits(8);
+                    skipped.bits(8);
+                }
+                for _ in 0..n {
+                    drawn.bits(8);
+                }
+                skipped.skip_bytes(n);
+                assert_eq!(drawn.encode(), skipped.encode(), "start {start} skip {n}");
+                assert_eq!(drawn.bits(31), skipped.bits(31));
+            }
+        }
+    }
+
+    #[test]
+    fn skipping_carries_through_the_counter() {
+        let mut drawn = RandomState::new(b"carry");
+        let mut skipped = RandomState::new(b"carry");
+        // Put both just short of a carry out of the counter's low bytes.
+        for rs in [&mut drawn, &mut skipped] {
+            rs.seedbuf[0] = 0xfe;
+            rs.seedbuf[1] = 0xff;
+            rs.seedbuf[2] = 0xff;
+        }
+        for _ in 0..20 * 300 + 7 {
+            drawn.bits(8);
+        }
+        skipped.skip_bytes(20 * 300 + 7);
+        assert_eq!(drawn.encode(), skipped.encode());
+    }
+
+    #[test]
+    fn lookahead_reads_bytes_out_of_turn() {
+        for start in [0, 1, 19, 20, 21, 39] {
+            let mut rs = RandomState::new(b"peek");
+            for _ in 0..start {
+                rs.bits(8);
+            }
+            let before = rs.encode();
+            let mut ahead = rs.lookahead();
+            // Out of order, and back again.
+            let offsets = [200u64, 0, 3, 19, 20, 21, 77, 4, 396, 1, 80];
+            let seen: Vec<u8> = offsets.iter().map(|&o| ahead.byte(o)).collect();
+            let words: Vec<u32> = [0u64, 4, 36, 18, 400].iter().map(|&o| ahead.bits31(o)).collect();
+            assert_eq!(rs.encode(), before, "nothing was consumed");
+
+            let stream: Vec<u8> = (0..410).map(|_| rs.bits(8) as u8).collect();
+            for (&o, &b) in offsets.iter().zip(&seen) {
+                assert_eq!(stream[o as usize], b, "start {start} offset {o}");
+            }
+            for (&o, &word) in [0usize, 4, 36, 18, 400].iter().zip(&words) {
+                let want = u32::from_be_bytes([stream[o], stream[o + 1], stream[o + 2], stream[o + 3]])
+                    & 0x7fff_ffff;
+                assert_eq!(word, want);
             }
         }
     }

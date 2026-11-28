@@ -48,6 +48,7 @@ mod reference {
         ("untangle.c", &["untangle"]),
         ("range.c", &["range"]),
         ("dominosa.c", &["dominosa"]),
+        ("mines.c", &["mines"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

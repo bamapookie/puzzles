@@ -6,6 +6,7 @@ pub mod flip;
 pub mod flood;
 pub mod guess;
 pub mod inertia;
+pub mod mines;
 pub mod mosaic;
 pub mod netslide;
 pub mod pegs;

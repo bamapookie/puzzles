@@ -285,6 +285,7 @@ extern "C" {
         visible: *mut bool,
     ) -> *mut c_char;
     pub fn getenv_bool(name: *const c_char, dflt: c_int) -> c_int;
+    pub fn midend_supersede_game_desc(me: *mut midend, desc: *const c_char, privdesc: *const c_char);
     pub fn c2pos(w: c_int, h: c_int, cx: c_int, cy: c_int) -> c_int;
     pub fn c2diff(w: c_int, h: c_int, cx: c_int, cy: c_int, button: c_int) -> c_int;
     pub fn pos2c(w: c_int, h: c_int, pos: c_int, cx: *mut c_int, cy: *mut c_int);
