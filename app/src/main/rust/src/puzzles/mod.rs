@@ -1,4 +1,5 @@
 pub mod blackbox;
+pub mod cube;
 pub mod fifteen;
 pub mod flip;
 pub mod flood;
