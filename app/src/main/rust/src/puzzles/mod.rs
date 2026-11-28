@@ -2,6 +2,7 @@ pub mod blackbox;
 pub mod cube;
 pub mod dominosa;
 pub mod fifteen;
+pub mod filling;
 pub mod flip;
 pub mod flood;
 pub mod guess;

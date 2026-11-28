@@ -793,7 +793,8 @@ static bool learn_critical_square(struct solver_state *s, int w, int h) {
 	if (i != dsf_canonify(s->dsf, i)) continue;
 	slack = s->board[i] - dsf_size(s->dsf, i);
 	if (slack == 0) continue;
-	assert(s->board[i] != 1);
+	/* (Two 1s given side by side make a group of 1s with slack
+	 * below zero. Nothing is in range of it, so carry on.) */
 	/* for each empty square */
 	for (j = 0; j < sz; ++j) {
 	    if (s->board[j] == EMPTY) {

@@ -39,7 +39,7 @@ future upstream changes are easy to merge. The only edits are bug fixes found by
 tests (with the ones left as they are, and how to reproduce each, in
 [docs/UPSTREAM_BUGS.md](docs/UPSTREAM_BUGS.md)):
 
-- `filling.c`: a drag that left the grid could move the cursor off the board and read out of bounds. The label for the secondary select key was looked up in a selection that might not exist. And the greatest digit a description may hold rose with the size of the grid past 9, into punctuation, and on some platforms overflowed so that every digit was refused; it now stops at 9.
+- `filling.c`: a drag that left the grid could move the cursor off the board and read out of bounds. The label for the secondary select key was looked up in a selection that might not exist. And the greatest digit a description may hold rose with the size of the grid past 9, into punctuation, and on some platforms overflowed so that every digit was refused; it now stops at 9. Solve on a description with two 1s given side by side stopped the program with a failed assertion.
 - `tracks.c`: a drag that began outside the grid could read out of bounds.
 - `guess.c`: deleting a peg with the cursor on the submit position read and wrote one past the end of the row. Dragging a peg out of a complete row while the cursor was on the submit position, then pressing select, aborted the program; the cursor now leaves the submit position.
 - `mosaic.c`: a generated game with more than 26 hidden squares in a row got an invalid description; such runs are now split. A solution move longer than the board (possible only in an edited save file) made the program loop for ever.
