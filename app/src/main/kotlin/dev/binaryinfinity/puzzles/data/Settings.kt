@@ -1,0 +1,96 @@
+package dev.binaryinfinity.puzzles.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class ThemeMode { System, Light, Dark }
+
+/** A user-saved game type, e.g. a favourite large custom size. */
+data class CustomPreset(val name: String, val params: String)
+
+/**
+ * App-wide settings backed by SharedPreferences and exposed as Compose
+ * state, so screens recompose when a setting changes.
+ */
+class Settings(context: Context) {
+    private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var themeMode by mutableStateOf(enumPref("theme", ThemeMode.System))
+        private set
+    var dynamicColour by mutableStateOf(prefs.getBoolean("dynamic_colour", true))
+        private set
+    var showArrowKeys by mutableStateOf(prefs.getBoolean("arrow_keys", false))
+        private set
+    var keepScreenOn by mutableStateOf(prefs.getBoolean("keep_screen_on", true))
+        private set
+    var victoryFlash by mutableStateOf(prefs.getBoolean("victory_flash", true))
+        private set
+    var haptics by mutableStateOf(prefs.getBoolean("haptics", true))
+        private set
+    var longPressMillis by mutableStateOf(prefs.getInt("long_press_ms", 0))
+        private set
+    var showControlHints by mutableStateOf(prefs.getBoolean("control_hints", true))
+        private set
+    var favourites by mutableStateOf(prefs.getStringSet("favourites", emptySet())!!.toSet())
+        private set
+    var lastPlayed by mutableStateOf(prefs.getString("last_played", null))
+        private set
+
+    fun updateThemeMode(v: ThemeMode) { themeMode = v; prefs.edit().putString("theme", v.name).apply() }
+    fun updateDynamicColour(v: Boolean) { dynamicColour = v; prefs.edit().putBoolean("dynamic_colour", v).apply() }
+    fun updateShowArrowKeys(v: Boolean) { showArrowKeys = v; prefs.edit().putBoolean("arrow_keys", v).apply() }
+    fun updateKeepScreenOn(v: Boolean) { keepScreenOn = v; prefs.edit().putBoolean("keep_screen_on", v).apply() }
+    fun updateVictoryFlash(v: Boolean) { victoryFlash = v; prefs.edit().putBoolean("victory_flash", v).apply() }
+    fun updateHaptics(v: Boolean) { haptics = v; prefs.edit().putBoolean("haptics", v).apply() }
+    fun updateLongPressMillis(v: Int) { longPressMillis = v; prefs.edit().putInt("long_press_ms", v).apply() }
+    fun updateShowControlHints(v: Boolean) { showControlHints = v; prefs.edit().putBoolean("control_hints", v).apply() }
+    fun updateLastPlayed(v: String?) { lastPlayed = v; prefs.edit().putString("last_played", v).apply() }
+
+    fun toggleFavourite(puzzleId: String) {
+        favourites = if (puzzleId in favourites) favourites - puzzleId else favourites + puzzleId
+        prefs.edit().putStringSet("favourites", favourites).apply()
+    }
+
+    // --- Per-puzzle state -------------------------------------------------
+
+    /** Parameters the user last chose for a puzzle; null means defaults. */
+    fun lastParams(puzzleId: String): String? = prefs.getString("params_$puzzleId", null)
+
+    fun setLastParams(puzzleId: String, params: String?) {
+        prefs.edit().putString("params_$puzzleId", params).apply()
+    }
+
+    /** Whether a plain tap sends the secondary button in this puzzle. */
+    fun swapButtons(puzzleId: String): Boolean = prefs.getBoolean("swap_$puzzleId", false)
+
+    fun setSwapButtons(puzzleId: String, swap: Boolean) {
+        prefs.edit().putBoolean("swap_$puzzleId", swap).apply()
+    }
+
+    fun customPresets(puzzleId: String): List<CustomPreset> {
+        val raw = prefs.getString("presets_$puzzleId", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                CustomPreset(o.getString("name"), o.getString("params"))
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setCustomPresets(puzzleId: String, presets: List<CustomPreset>) {
+        val arr = JSONArray()
+        presets.forEach { arr.put(JSONObject().put("name", it.name).put("params", it.params)) }
+        prefs.edit().putString("presets_$puzzleId", arr.toString()).apply()
+    }
+
+    private inline fun <reified T : Enum<T>> enumPref(key: String, default: T): T =
+        prefs.getString(key, null)?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: default
+}
