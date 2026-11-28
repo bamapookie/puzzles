@@ -240,6 +240,10 @@ static const char *validate_params(const game_params *params, bool full)
     if (params->h < 2) return _("Height must be at least two");
     if (params->w > INT_MAX / params->h)
         return _("Width times height must not be unreasonably large");
+    /* A row can have a sign in every other square, and n2c has
+     * characters for the numbers up to 61. */
+    if (params->w > 122 || params->h > 122)
+        return _("Width and height must be at most 122");
     if (params->diff >= DIFF_TRICKY) {
         if (params->w < 5 && params->h < 5)
             return _("Either width or height must be at least five for Tricky");

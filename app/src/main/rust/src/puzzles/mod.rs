@@ -9,6 +9,7 @@ pub mod guess;
 pub mod inertia;
 pub mod keen;
 pub mod lightup;
+pub mod magnets;
 pub mod mines;
 pub mod mosaic;
 pub mod net;
