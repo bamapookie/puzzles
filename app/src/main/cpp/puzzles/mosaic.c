@@ -806,13 +806,15 @@ static char *new_game_desc(const game_params *params, random_state *rs,
                         desc[(y * params->width) + x].clue);
                 location_in_str++;
             } else {
-                if (space_count <= 'z') {
+                /* A run of more than 26 hidden cells used to be written
+                 * as '{' and lose a cell; it is now split into runs. */
+                if (space_count < 'z') {
                     space_count++;
                 } else {
                     sprintf(compressed_desc + location_in_str, "%c",
                             space_count);
                     location_in_str++;
-                    space_count = 'a' - 1;
+                    space_count = 'a';
                 }
             }
         }
@@ -1312,7 +1314,9 @@ static game_state *execute_move(const game_state *state, const char *move)
         sol_location = 0;
         bits = 0;
         i = 1;
-        while (i < strlen(move)) {
+        /* Stopping once the board is full keeps an overlong solution
+         * from looping here for ever. */
+        while (i < strlen(move) && sol_location < size) {
             sol_value = 0;
             while (bits < 8) {
                 sol_value <<= 4;

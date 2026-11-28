@@ -19,6 +19,7 @@ shippable after every step. This document describes how a port is done and what 
 | `samegame.c` | `src/puzzles/samegame.rs` | Selecting a region and settling the grid after a move are linear in the board size instead of repeated sweeps; results are identical. |
 | `cube.c` | `src/puzzles/cube.rs` | Single precision arithmetic in the same order as the C, with the C library for `cosf`, `sinf` and `acosf`. |
 | `netslide.c` | `src/puzzles/netslide.rs` | `%g` and `strtod` for the barrier probability go through the C library (`util::format_g`, `util::strtod`). The ring cursor helpers `c2pos`, `c2diff` and `pos2c` from `misc.c` are in `game.rs`. |
+| `mosaic.c` | `src/puzzles/mosaic.rs` | `shuffle` from `misc.c` is `RandomState::shuffle`. The aggressive generator's "can this clue go?" test is a new worklist solver (`QuickCheck`) that gives the same answers as the C's repeated full solves: a 100x100 board takes about 3 seconds instead of 50, and makes the same puzzle. Two upstream bugs are fixed in the C as well (see `NOTICE.md`). Long thin boards (3x40 and up) are slow to generate, as upstream, because whole random pictures are thrown away until one is solvable; tests avoid them. `solve_cell` returns -1 in a plain `char`, which only works where `char` is signed; the Rust uses a signed value everywhere. |
 | `tree234.c` (as used by Flip and Pegs) | `src/tree234.rs` | sorted set with the same operations; the C stays for puzzles not yet ported |
 
 Everything else is still the C in `app/src/main/cpp/puzzles/`.

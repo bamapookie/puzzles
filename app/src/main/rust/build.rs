@@ -43,6 +43,7 @@ mod reference {
         ("samegame.c", &["samegame"]),
         ("cube.c", &["cube"]),
         ("netslide.c", &["netslide"]),
+        ("mosaic.c", &["mosaic"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
