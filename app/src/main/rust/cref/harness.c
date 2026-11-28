@@ -61,6 +61,7 @@ struct frontend {
     unsigned long long rng;
     int next_blitter;
     bool cursor_visible;
+    unsigned seeds;
 };
 
 struct blitter {
@@ -82,7 +83,13 @@ void fatal(const char *fmt, ...)
     abort();
 }
 
+/* get_random_seed() has no way to say who is asking, so each session
+ * keeps its own count and lends it out while it is running. That way two
+ * sessions given the same events get the same seeds, however their calls
+ * are interleaved. */
 static _Thread_local unsigned seed_counter;
+#define ENTER(s) (seed_counter = (s)->seeds)
+#define LEAVE(s) ((s)->seeds = seed_counter)
 
 void get_random_seed(void **randseed, int *randseedsize)
 {
@@ -476,6 +483,7 @@ session *harness_new(const game *g, const char *params, const char *seed)
     resize(s, INT_MAX, INT_MAX, false);
     dump_config(s, "prefs", CFG_PREFS);
     settle(s);
+    LEAVE(s);
     return s;
 }
 
@@ -497,6 +505,7 @@ void harness_run(session *s, unsigned script_seed, int steps,
     };
     size_t nextra = extra_keys ? strlen(extra_keys) : 0;
     s->rng = 0x5eed0000ULL + script_seed;
+    ENTER(s);
 
     for (int step = 0; step < steps; step++) {
         unsigned what = rnd(s, 100);
@@ -557,21 +566,26 @@ void harness_run(session *s, unsigned script_seed, int steps,
         }
         settle(s);
     }
+    LEAVE(s);
 }
 
 /* Sends one key or mouse event and records the result. */
 void harness_key(session *s, int x, int y, int button)
 {
+    ENTER(s);
     key(s, x, y, button);
     settle(s);
+    LEAVE(s);
 }
 
 /* Asks the puzzle to solve itself and records the result. */
 void harness_solve(session *s)
 {
+    ENTER(s);
     const char *err = midend_solve(s->me);
     sb_printf(&s->out, "solve: %s\n", err ? err : "ok");
     settle(s);
+    LEAVE(s);
 }
 
 /* The transcript so far; owned by the session. */
@@ -594,12 +608,14 @@ char *harness_save(session *s, size_t *len)
 const char *harness_load(session *s, const char *data, size_t len)
 {
     struct reader r = { data, len, 0 };
+    ENTER(s);
     const char *err = midend_deserialise(s->me, save_read, &r);
     sb_printf(&s->out, "load: %s\n", err ? err : "ok");
     if (!err) {
         midend_force_redraw(s->me);
         settle(s);
     }
+    LEAVE(s);
     return err;
 }
 

@@ -8,6 +8,7 @@ pub mod guess;
 pub mod inertia;
 pub mod mines;
 pub mod mosaic;
+pub mod net;
 pub mod netslide;
 pub mod pegs;
 pub mod range;

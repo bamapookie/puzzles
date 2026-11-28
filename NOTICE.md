@@ -45,6 +45,7 @@ tests:
 - `untangle.c`: the build did not define `HAVE_STDINT_H`, so the crossing test used the file's fallback 64-bit arithmetic, which assumes a 32-bit `long` and gave wrong answers on graphs of about a hundred points and more. The build now defines it, so the test uses `int64_t`. Separately, two edges lying along the same line but apart could be judged as crossing when their points had different denominators (for example a snapped point and one placed by Solve); the comparison now allows for that.
 - `range.c`: asking for a hint with every square black read and wrote one element past the end of two arrays.
 - `dominosa.c`: a description written by hand in which the highest-numbered dominoes cannot be placed anywhere stopped the program with a failed assertion once the solver reached its forcing-chain step; the check for unknown key codes used `isdigit` on values outside its range; and the cursor-hiding code read the previous state before checking that there was one.
+- `net.c`: on a wrapping grid two squares across, a tile can be joined to the same neighbour on both sides. The loop finder was then given that neighbour twice and never returned, which froze the game as soon as two such tiles were turned to face each other. The generator looks for loops as if every grid wrapped, so making a board two squares wide or high could hang the same way, wrapping or not (`2x3` does within a few tries). The neighbour is now given once, and the two wires are marked as the loop they are.
 
 ## Rust ports
 
