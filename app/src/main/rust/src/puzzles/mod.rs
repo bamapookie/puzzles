@@ -18,6 +18,7 @@ pub mod palisade;
 pub mod pattern;
 pub mod pegs;
 pub mod range;
+pub mod rect;
 pub mod samegame;
 pub mod signpost;
 pub mod singles;
