@@ -64,6 +64,7 @@ mod reference {
         ("signpost.c", &["signpost"]),
         ("magnets.c", &["magnets"]),
         ("tents.c", &["tents"]),
+        ("undead.c", &["undead"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

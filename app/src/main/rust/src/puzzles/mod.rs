@@ -26,6 +26,7 @@ pub mod slant;
 pub mod tents;
 pub mod towers;
 pub mod twiddle;
+pub mod undead;
 pub mod unequal;
 pub mod unruly;
 pub mod untangle;
