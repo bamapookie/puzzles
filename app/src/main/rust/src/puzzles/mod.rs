@@ -8,6 +8,7 @@ pub mod inertia;
 pub mod mosaic;
 pub mod netslide;
 pub mod pegs;
+pub mod range;
 pub mod samegame;
 pub mod sixteen;
 pub mod twiddle;

@@ -25,6 +25,7 @@
 
 extern crate alloc;
 
+pub mod dsf;
 pub mod ffi;
 pub mod game;
 pub mod puzzles;

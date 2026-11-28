@@ -43,6 +43,7 @@ tests:
 - `guess.c`: deleting a peg with the cursor on the submit position read and wrote one past the end of the row. Dragging a peg out of a complete row while the cursor was on the submit position, then pressing select, aborted the program; the cursor now leaves the submit position.
 - `mosaic.c`: a generated game with more than 26 hidden squares in a row got an invalid description; such runs are now split. A solution move longer than the board (possible only in an edited save file) made the program loop for ever.
 - `untangle.c`: the build did not define `HAVE_STDINT_H`, so the crossing test used the file's fallback 64-bit arithmetic, which assumes a 32-bit `long` and gave wrong answers on graphs of about a hundred points and more. The build now defines it, so the test uses `int64_t`. Separately, two edges lying along the same line but apart could be judged as crossing when their points had different denominators (for example a snapped point and one placed by Solve); the comparison now allows for that.
+- `range.c`: asking for a hint with every square black read and wrote one element past the end of two arrays.
 
 ## Rust ports
 
