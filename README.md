@@ -34,7 +34,8 @@ exactly what came from where.
 
 ## Building
 
-Requirements: JDK 17 and the Android SDK (the build downloads the NDK and CMake it needs).
+Requirements: JDK 17, the Android SDK (the build downloads the NDK and CMake it needs) and Rust,
+installed with [rustup](https://rustup.rs) (the build downloads the pinned toolchain).
 
 ```sh
 ./gradlew assembleDebug          # APK in app/build/outputs/apk/debug/
@@ -48,6 +49,9 @@ Android tools at all:
 cmake -S app/src/main/cpp -B build-host && cmake --build build-host -j
 ./build-host/puzzles-hosttest          # every puzzle: generate, draw, play, save, load
 ./build-host/puzzles-hosttest --big    # also time large custom sizes
+
+cd app/src/main/rust
+cargo test --features c-reference      # Rust code, checked against the original C
 ```
 
 Every pull request is built by GitHub Actions, which also runs the app on an emulator and attaches
@@ -56,6 +60,7 @@ the APK and screenshots to the run.
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the app is put together and why.
+- [docs/RUST_PORT.md](docs/RUST_PORT.md): the gradual move of the puzzle engines from C to Rust.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md): getting a Google Play developer account and releasing.
 - In the app: **Help** is the collection's full manual, available offline.
 

@@ -20,20 +20,27 @@ set(PUZZLE_NAMES
   pattern pearl pegs range rect samegame signpost singles sixteen slant solo
   tents towers tracks twiddle undead unequal unruly untangle)
 
+# Parts of the collection that have been ported to Rust and are built from
+# ../rust instead (see docs/RUST_PORT.md). Their C files stay in puzzles/ as
+# the reference the Rust tests compare against, but are not compiled here.
+set(RUST_PUZZLES fifteen sixteen twiddle flip flood)
+
 set(P ${CMAKE_CURRENT_SOURCE_DIR}/puzzles)
 
 set(CORE_SOURCES
   ${P}/combi.c ${P}/divvy.c ${P}/draw-poly.c ${P}/drawing.c ${P}/dsf.c
   ${P}/findloop.c ${P}/grid.c ${P}/latin.c ${P}/laydomino.c ${P}/loopgen.c
   ${P}/malloc.c ${P}/matching.c ${P}/midend.c ${P}/misc.c ${P}/penrose.c
-  ${P}/penrose-legacy.c ${P}/random.c ${P}/sort.c ${P}/tdq.c ${P}/tree234.c
+  ${P}/penrose-legacy.c ${P}/sort.c ${P}/tdq.c ${P}/tree234.c
   ${P}/version.c ${P}/hat.c ${P}/spectre.c ${P}/list.c
   ${CMAKE_CURRENT_SOURCE_DIR}/frontend/pfe.c)
 
 set(PUZZLE_SOURCES)
 set(GAMES_HEADER_CONTENT "")
 foreach(name ${PUZZLE_NAMES})
-  list(APPEND PUZZLE_SOURCES ${P}/${name}.c)
+  if(NOT name IN_LIST RUST_PUZZLES)
+    list(APPEND PUZZLE_SOURCES ${P}/${name}.c)
+  endif()
   string(APPEND GAMES_HEADER_CONTENT "GAME(${name})\n")
 endforeach()
 
@@ -63,6 +70,55 @@ find_library(MATH_LIB m)
 if(MATH_LIB)
   target_link_libraries(puzzles_core PUBLIC ${MATH_LIB})
 endif()
+
+# The Rust part: a static library built by Cargo for the same target. It
+# and puzzles_core call each other, which CMake allows between static
+# libraries.
+#
+# Rust's runtime support library carries its own copies of the maths
+# functions whose results IEEE 754 fixes exactly (sqrt, floor, fmod and
+# the like), and the linker may pick those over the system's for the C
+# code as well. That cannot change any result. Functions that are allowed
+# to differ between implementations (sin, pow, ...) always come from the
+# system.
+find_program(CARGO cargo REQUIRED)
+set(RUST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../rust)
+set(RUST_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/rust)
+set(RUST_TARGET_ARGS)
+set(RUST_OUT_DIR ${RUST_TARGET_DIR}/release)
+if(ANDROID)
+  if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(RUST_TARGET aarch64-linux-android)
+  elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+    set(RUST_TARGET armv7-linux-androideabi)
+  elseif(ANDROID_ABI STREQUAL "x86")
+    set(RUST_TARGET i686-linux-android)
+  elseif(ANDROID_ABI STREQUAL "x86_64")
+    set(RUST_TARGET x86_64-linux-android)
+  else()
+    message(FATAL_ERROR "No Rust target known for Android ABI ${ANDROID_ABI}")
+  endif()
+  set(RUST_TARGET_ARGS --target ${RUST_TARGET})
+  set(RUST_OUT_DIR ${RUST_TARGET_DIR}/${RUST_TARGET}/release)
+endif()
+set(RUST_LIB ${RUST_OUT_DIR}/libpuzzles_rs.a)
+file(GLOB_RECURSE RUST_SOURCES CONFIGURE_DEPENDS ${RUST_DIR}/src/*.rs)
+add_custom_command(
+  OUTPUT ${RUST_LIB}
+  COMMAND ${CARGO} build --release --locked
+    --manifest-path ${RUST_DIR}/Cargo.toml
+    --target-dir ${RUST_TARGET_DIR} ${RUST_TARGET_ARGS}
+  DEPENDS ${RUST_SOURCES} ${RUST_DIR}/Cargo.toml ${RUST_DIR}/Cargo.lock
+  WORKING_DIRECTORY ${RUST_DIR}
+  COMMENT "Building the Rust puzzle code"
+  VERBATIM)
+add_custom_target(puzzles_rs_build DEPENDS ${RUST_LIB})
+add_library(puzzles_rs STATIC IMPORTED GLOBAL)
+set_target_properties(puzzles_rs PROPERTIES
+  IMPORTED_LOCATION ${RUST_LIB}
+  INTERFACE_LINK_LIBRARIES puzzles_core)
+add_dependencies(puzzles_rs puzzles_rs_build)
+target_link_libraries(puzzles_core PUBLIC puzzles_rs)
 
 if(ANDROID)
   add_library(puzzles SHARED frontend/jni_bridge.c)

@@ -20,8 +20,14 @@ which is how the puzzles play. So the app is in two parts:
 │   frontend/jni_bridge.c  JNI entry points                    │
 │   frontend/gen_main.c    generator executable                │
 │   puzzles/               the puzzle collection (vendored)    │
+│ Rust (app/src/main/rust)                                     │
+│   puzzles ported so far; same C interface as the files       │
+│   they replace (see RUST_PORT.md)                            │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+The engines are now being moved to Rust one at a time, each port checked against the C it replaces
+for identical behaviour. [RUST_PORT.md](RUST_PORT.md) describes how.
 
 ## Drawing: a command buffer, not callbacks
 
@@ -93,6 +99,8 @@ where the secondary action is the common one. The choice is remembered per puzzl
 
 - `app/src/test/native/hosttest.c` runs on a desktop under AddressSanitizer: for every puzzle it
   generates a game, checks the draw buffer parses, throws random input at it and round-trips a save.
+- `cargo test --features c-reference` in `app/src/main/rust` plays every ported puzzle side by side
+  with its C original and requires identical output.
 - `EngineTest` runs on a device: generator process, JNI bridge and thumbnails for every puzzle.
 - `ScreenshotTest` drives the real app on an emulator and saves screenshots, which CI uploads.
 
