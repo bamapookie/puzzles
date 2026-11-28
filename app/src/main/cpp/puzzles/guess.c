@@ -640,6 +640,11 @@ static void set_peg(const game_params *params, game_ui *ui, int peg, int col)
 {
     ui->curr_pegs->pegs[peg] = col;
     ui->markable = is_markable(params, ui->curr_pegs);
+    /* A row that can no longer be submitted (a peg was dragged out of it)
+     * must not leave the cursor on the submit position, or pressing select
+     * there sends a move that execute_move refuses. */
+    if (!ui->markable && ui->peg_cur == params->npegs)
+        ui->peg_cur = 0;
 }
 
 static int mark_pegs(pegrow guess, const pegrow solution, int ncols)
@@ -972,7 +977,10 @@ static char *interpret_move(const game_state *from, game_ui *ui,
             ui->peg_cur++;
         ret = MOVE_UI_UPDATE;
     } else if (button == 'D' || button == 'd' || button == '\b') {
-        if (!ui->display_cur || ui->curr_pegs->pegs[ui->peg_cur] != 0) {
+        if (ui->peg_cur == from->params.npegs) {
+            /* The cursor is on the submit position, which has no peg. */
+            ret = MOVE_NO_EFFECT;
+        } else if (!ui->display_cur || ui->curr_pegs->pegs[ui->peg_cur] != 0) {
             ui->display_cur = true;
             set_peg(&from->params, ui, ui->peg_cur, 0);
             ret = MOVE_UI_UPDATE;

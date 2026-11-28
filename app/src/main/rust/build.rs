@@ -38,6 +38,10 @@ mod reference {
         ("flip.c", &["flip"]),
         ("flood.c", &["flood"]),
         ("pegs.c", &["pegs"]),
+        ("blackbox.c", &["blackbox"]),
+        ("guess.c", &["guess"]),
+        ("samegame.c", &["samegame"]),
+        ("cube.c", &["cube"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

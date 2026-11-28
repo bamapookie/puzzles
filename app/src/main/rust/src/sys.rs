@@ -14,8 +14,12 @@ extern "C" {
     // The C library's maths functions: `core` has none of its own, and
     // the results must be the ones the C code got.
     pub fn sqrt(x: f64) -> f64;
+    pub fn ceil(x: f64) -> f64;
     pub fn cosf(x: f32) -> f32;
     pub fn sinf(x: f32) -> f32;
+    pub fn acosf(x: f32) -> f32;
+    pub fn floorf(x: f32) -> f32;
+    pub fn atan2(y: f64, x: f64) -> f64;
 }
 
 #[cfg(not(test))]

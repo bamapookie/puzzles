@@ -73,9 +73,82 @@ pub fn permutation_is_odd(perm: &[i32]) -> bool {
     (n - cycles) % 2 == 1
 }
 
+/// Scrambles (or unscrambles) a bitmap so that a game description does
+/// not give the solution away at a glance. This is `obfuscate_bitmap` in
+/// `misc.c`, which is still C.
+pub fn obfuscate_bitmap(bmp: &mut [u8], decode: bool) {
+    unsafe { crate::ffi::obfuscate_bitmap(bmp.as_mut_ptr(), (bmp.len() * 8) as _, decode) }
+}
+
+/// Bytes as lower-case hex, two digits each.
+pub fn bin2hex(bytes: &[u8]) -> alloc::string::String {
+    let mut ret = alloc::string::String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        ret.push(b"0123456789abcdef"[(b >> 4) as usize] as char);
+        ret.push(b"0123456789abcdef"[(b & 15) as usize] as char);
+    }
+    ret
+}
+
+/// Reads `outlen` bytes from hex. As in the C, anything that is not a hex
+/// digit counts as zero; running out of input is a caller's error.
+pub fn hex2bin(hex: &[u8], outlen: usize) -> alloc::vec::Vec<u8> {
+    let digit = |c: u8| match c {
+        b'0'..=b'9' => c - b'0',
+        b'a'..=b'f' => c - b'a' + 10,
+        b'A'..=b'F' => c - b'A' + 10,
+        _ => 0,
+    };
+    (0..outlen).map(|i| (digit(hex[i * 2]) << 4) | digit(hex[i * 2 + 1])).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_matches_c_and_round_trips() {
+        use core::ffi::{c_char, c_int};
+        extern "C" {
+            fn bin2hex(input: *const u8, inlen: c_int) -> *mut c_char;
+            fn hex2bin(input: *const c_char, outlen: c_int) -> *mut u8;
+        }
+        let bytes: alloc::vec::Vec<u8> = (0..=255u8).rev().collect();
+        let hex = super::bin2hex(&bytes);
+        let c_hex = unsafe {
+            let p = bin2hex(bytes.as_ptr(), bytes.len() as c_int);
+            let s = core::ffi::CStr::from_ptr(p).to_str().unwrap().to_owned();
+            crate::sys::free(p as *mut _);
+            s
+        };
+        assert_eq!(hex, c_hex);
+        assert_eq!(super::hex2bin(hex.as_bytes(), bytes.len()), bytes);
+
+        // Upper case and junk.
+        let odd = c"AbCdEfzz!9";
+        let c_bin = unsafe {
+            let p = hex2bin(odd.as_ptr(), 5);
+            let v = core::slice::from_raw_parts(p, 5).to_vec();
+            crate::sys::free(p as *mut _);
+            v
+        };
+        assert_eq!(super::hex2bin(odd.to_bytes(), 5), c_bin);
+        assert_eq!(c_bin, [0xab, 0xcd, 0xef, 0x00, 0x09]);
+    }
+
+    #[test]
+    fn obfuscation_is_undone_by_decoding() {
+        for len in [1usize, 2, 3, 12, 41] {
+            let plain: alloc::vec::Vec<u8> = (0..len as u8).map(|i| i.wrapping_mul(37)).collect();
+            let mut bmp = plain.clone();
+            obfuscate_bitmap(&mut bmp, false);
+            if len > 1 {
+                assert_ne!(bmp, plain);
+            }
+            obfuscate_bitmap(&mut bmp, true);
+            assert_eq!(bmp, plain);
+        }
+    }
 
     #[test]
     fn atoi_matches_c() {
