@@ -566,6 +566,14 @@ void harness_key(session *s, int x, int y, int button)
     settle(s);
 }
 
+/* Asks the puzzle to solve itself and records the result. */
+void harness_solve(session *s)
+{
+    const char *err = midend_solve(s->me);
+    sb_printf(&s->out, "solve: %s\n", err ? err : "ok");
+    settle(s);
+}
+
 /* The transcript so far; owned by the session. */
 const char *harness_transcript(session *s, size_t *len)
 {

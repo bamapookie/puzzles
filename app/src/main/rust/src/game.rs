@@ -121,6 +121,11 @@ impl Drawing {
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
         unsafe { ffi::draw_rect(self.0, x, y, w, h, colour) }
     }
+    /// The outline of a rectangle, as `draw_rect_outline` in `misc.c`.
+    pub fn rect_outline(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
+        let (x0, x1, y0, y1) = (x, x + w - 1, y, y + h - 1);
+        self.polygon(&[x0, y0, x0, y1, x1, y1, x1, y0], -1, colour);
+    }
     pub fn line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, colour: i32) {
         unsafe { ffi::draw_line(self.0, x1, y1, x2, y2, colour) }
     }

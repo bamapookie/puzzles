@@ -15,6 +15,7 @@ extern "C" {
     fn harness_new(g: *const ffi::game, params: *const c_char, seed: *const c_char) -> *mut RawSession;
     fn harness_run(s: *mut RawSession, script_seed: c_uint, steps: c_int, extra_keys: *const c_char);
     fn harness_key(s: *mut RawSession, x: c_int, y: c_int, button: c_int);
+    fn harness_solve(s: *mut RawSession);
     fn harness_transcript(s: *mut RawSession, len: *mut usize) -> *const c_char;
     fn harness_save(s: *mut RawSession, len: *mut usize) -> *mut c_char;
     fn harness_load(s: *mut RawSession, data: *const c_char, len: usize) -> *const c_char;
@@ -46,6 +47,11 @@ impl Session {
     /// Sends one key or mouse event.
     pub fn key(&mut self, x: i32, y: i32, button: i32) {
         unsafe { harness_key(self.0, x, y, button) }
+    }
+
+    /// Uses the puzzle's Solve command.
+    pub fn solve(&mut self) {
+        unsafe { harness_solve(self.0) }
     }
 
     /// Everything observed so far.

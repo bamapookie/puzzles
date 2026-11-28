@@ -36,6 +36,7 @@ mod reference {
         ("sixteen.c", &["sixteen"]),
         ("twiddle.c", &["twiddle"]),
         ("flip.c", &["flip"]),
+        ("flood.c", &["flood"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
