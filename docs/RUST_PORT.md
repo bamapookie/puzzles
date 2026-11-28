@@ -13,7 +13,8 @@ shippable after every step. This document describes how a port is done and what 
 | `twiddle.c` | `src/puzzles/twiddle.rs` | |
 | `flip.c` | `src/puzzles/flip.rs` | 1x2 with a random matrix never finishes generating, as in the C |
 | `flood.c` | `src/puzzles/flood.rs` | |
-| `tree234.c` (as used by Flip) | `src/tree234.rs` | sorted set with the same operations; the C stays for puzzles not yet ported |
+| `pegs.c` | `src/puzzles/pegs.rs` | Long thin random boards (15x50, say) take the generator a very long time, as in the C. |
+| `tree234.c` (as used by Flip and Pegs) | `src/tree234.rs` | sorted set with the same operations; the C stays for puzzles not yet ported |
 
 Everything else is still the C in `app/src/main/cpp/puzzles/`.
 
