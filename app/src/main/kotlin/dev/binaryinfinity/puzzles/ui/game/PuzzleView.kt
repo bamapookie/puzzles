@@ -1,0 +1,502 @@
+package dev.binaryinfinity.puzzles.ui.game
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewConfiguration
+import dev.binaryinfinity.puzzles.engine.EngineEvents
+import dev.binaryinfinity.puzzles.engine.GameEngine
+import dev.binaryinfinity.puzzles.engine.Keys
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Displays a puzzle and turns touches into puzzle input.
+ *
+ * The puzzle is laid out at `fit size x zoom`, and only the part inside
+ * the view is drawn, into a view-sized bitmap. One finger plays; two
+ * fingers pan and pinch-zoom.
+ */
+@SuppressLint("ViewConstructor")
+class PuzzleView(context: Context) : View(context) {
+
+    interface Listener {
+        /** Something about the game changed: undo state, status text, completion. */
+        fun onEngineEvents(events: Int)
+        fun onZoomChanged(zoom: Float, canZoom: Boolean) {}
+    }
+
+    var listener: Listener? = null
+
+    /** When true a plain tap sends the secondary (right) button and a long press the primary. */
+    var swapButtons = false
+
+    var longPressMillis: Long = ViewConfiguration.getLongPressTimeout().toLong()
+    var hapticsEnabled = true
+
+    private var engine: GameEngine? = null
+    private var dark = false
+    private val replayer = DrawReplayer()
+    private var background = Palette.DARK_BACKGROUND
+
+    // Layout state, all in pixels.
+    private var puzzleW = 0
+    private var puzzleH = 0
+    private var tileSize = 0
+    private var fitTileSize = 0
+    private var originX = 0
+    private var originY = 0
+    var zoom = 1f
+        private set
+    private var maxZoom = 1f
+    private val padding = (8 * resources.displayMetrics.density).roundToInt()
+    private val maxTilePx = 72 * resources.displayMetrics.density
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+    // --- Engine binding -------------------------------------------------
+
+    fun bind(newEngine: GameEngine?, darkTheme: Boolean) {
+        val changed = newEngine !== engine || darkTheme != dark
+        engine = newEngine
+        dark = darkTheme
+        if (!changed) return
+        cancelTouch()
+        zoom = 1f
+        if (newEngine != null && !newEngine.isClosed) {
+            replayer.palette = Palette.resolve(newEngine, darkTheme)
+            background = replayer.palette.firstOrNull() ?: Palette.DARK_BACKGROUND
+        }
+        relayout(resetPan = true)
+    }
+
+    /** Re-reads colours and redraws, e.g. after preferences changed. */
+    fun refresh() {
+        val e = liveEngine() ?: return
+        replayer.palette = Palette.resolve(e, dark)
+        background = replayer.palette.firstOrNull() ?: background
+        relayout(resetPan = false)
+    }
+
+    private fun liveEngine(): GameEngine? = engine?.takeIf { !it.isClosed }
+
+    // --- Layout / zoom --------------------------------------------------
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        relayout(resetPan = true)
+    }
+
+    private fun relayout(resetPan: Boolean, focusX: Float = width / 2f, focusY: Float = height / 2f) {
+        val e = liveEngine()
+        if (width <= 0 || height <= 0) return
+        replayer.resize(width, height)
+        if (e == null) {
+            replayer.clear(background)
+            invalidate()
+            return
+        }
+        val availW = max(1, width - 2 * padding)
+        val availH = max(1, height - 2 * padding)
+
+        // Keep the point under the focus fixed while the size changes.
+        val relX = if (puzzleW > 0) (focusX - originX) / puzzleW else 0.5f
+        val relY = if (puzzleH > 0) (focusY - originY) / puzzleH else 0.5f
+
+        val s = e.size((availW * zoom).roundToInt(), (availH * zoom).roundToInt())
+        puzzleW = s[0]
+        puzzleH = s[1]
+        tileSize = s[2]
+        if (zoom == 1f) {
+            fitTileSize = max(1, tileSize)
+            maxZoom = max(1f, min(MAX_ZOOM, maxTilePx / fitTileSize))
+        }
+        if (resetPan) {
+            originX = (width - puzzleW) / 2
+            originY = (height - puzzleH) / 2
+        } else {
+            originX = (focusX - relX * puzzleW).roundToInt()
+            originY = (focusY - relY * puzzleH).roundToInt()
+        }
+        clampOrigin()
+        redrawAll()
+        listener?.onZoomChanged(zoom, maxZoom > 1.01f)
+    }
+
+    private fun clampOrigin() {
+        originX = if (puzzleW + 2 * padding <= width) (width - puzzleW) / 2
+        else originX.coerceIn(width - puzzleW - padding, padding)
+        originY = if (puzzleH + 2 * padding <= height) (height - puzzleH) / 2
+        else originY.coerceIn(height - puzzleH - padding, padding)
+    }
+
+    private fun redrawAll() {
+        val e = liveEngine() ?: return
+        replayer.originX = originX
+        replayer.originY = originY
+        e.setViewport(-originX, -originY, width, height, true)
+        // Anything queued was for the old viewport. It is about to be
+        // painted over, but replay it so blitter bookkeeping stays right.
+        e.takeDraw()?.let { replayer.replay(it) }
+        replayer.clear(background)
+        e.redraw(true)
+        flush()
+    }
+
+    private fun panBy(dx: Int, dy: Int) {
+        val ox = originX
+        val oy = originY
+        originX += dx
+        originY += dy
+        clampOrigin()
+        if (ox != originX || oy != originY) redrawAll()
+    }
+
+    fun resetZoom() {
+        if (zoom != 1f) {
+            zoom = 1f
+            relayout(resetPan = true)
+        }
+    }
+
+    fun zoomBy(factor: Float, focusX: Float = width / 2f, focusY: Float = height / 2f) {
+        val target = (zoom * factor).coerceIn(1f, maxZoom)
+        if (abs(target - zoom) < 0.001f) return
+        zoom = target
+        relayout(resetPan = zoom == 1f, focusX = focusX, focusY = focusY)
+    }
+
+    /** Scrolls so the keyboard cursor stays on screen when zoomed in. */
+    private fun followCursor() {
+        if (zoom <= 1f) return
+        val c = liveEngine()?.cursor() ?: return
+        val left = c[0] + originX
+        val top = c[1] + originY
+        val right = left + c[2]
+        val bottom = top + c[3]
+        val margin = tileSize
+        var dx = 0
+        var dy = 0
+        if (left < margin) dx = margin - left else if (right > width - margin) dx = width - margin - right
+        if (top < margin) dy = margin - top else if (bottom > height - margin) dy = height - margin - bottom
+        if (dx != 0 || dy != 0) panBy(dx, dy)
+    }
+
+    // --- Drawing --------------------------------------------------------
+
+    /** Applies pending native drawing and reports pending events. */
+    fun flush() {
+        val e = liveEngine() ?: return
+        e.takeDraw()?.let {
+            replayer.replay(it)
+            invalidate()
+        }
+        val events = e.takeEvents()
+        if (events and EngineEvents.TIMER_ON != 0) startTimer()
+        if (events and EngineEvents.TIMER_OFF != 0) stopTimer()
+        if (events and (EngineEvents.DRAWN.inv()) != 0) listener?.onEngineEvents(events)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val b = replayer.bitmap
+        if (b == null || b.isRecycled) {
+            canvas.drawColor(background)
+        } else {
+            canvas.drawBitmap(b, 0f, 0f, null)
+        }
+    }
+
+    // --- Animation timer ------------------------------------------------
+
+    private var timerRunning = false
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!timerRunning) return
+            val e = liveEngine()
+            if (e == null) {
+                timerRunning = false
+                return
+            }
+            e.timerTick()
+            flush()
+            if (timerRunning) Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun startTimer() {
+        if (timerRunning || !isAttachedToWindow) return
+        timerRunning = true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun stopTimer() {
+        timerRunning = false
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        resumeTimer()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopTimer()
+        cancelTouch()
+        super.onDetachedFromWindow()
+    }
+
+    /** Stops animation callbacks while the app is in the background. */
+    fun pauseTimer() = stopTimer()
+
+    fun resumeTimer() {
+        val e = liveEngine() ?: return
+        if (e.timerActive) {
+            e.resetTimerBaseline()
+            startTimer()
+        }
+    }
+
+    // --- Input ----------------------------------------------------------
+
+    /** Sends a key (from the on-screen controls or a keyboard) to the game. */
+    fun sendKey(button: Int) {
+        val e = liveEngine() ?: return
+        e.key(0, 0, button)
+        flush()
+        if (button in Keys.CURSOR_UP..Keys.CURSOR_SELECT2 || button and Keys.MOD_NUM_KEYPAD != 0) followCursor()
+    }
+
+    private enum class TouchMode { Idle, Pending, Dragging, Gesture }
+
+    private var touchMode = TouchMode.Idle
+    private var downX = 0f
+    private var downY = 0f
+    private var activeButton = 0
+    private var lastFocusX = 0f
+    private var lastFocusY = 0f
+
+    private val longPress = Runnable {
+        if (touchMode == TouchMode.Pending) {
+            if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            beginDrag(if (swapButtons) Keys.LEFT_BUTTON else Keys.RIGHT_BUTTON)
+        }
+    }
+
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (touchMode != TouchMode.Gesture) return false
+                val factor = detector.scaleFactor
+                // Ignore jitter so that a two-finger pan doesn't wobble the zoom.
+                if (abs(factor - 1f) < 0.01f) return false
+                zoomBy(factor, detector.focusX, detector.focusY)
+                return true
+            }
+        },
+    ).apply { isQuickScaleEnabled = false }
+
+    private fun puzzleX(x: Float) = x.roundToInt() - originX
+    private fun puzzleY(y: Float) = y.roundToInt() - originY
+
+    private fun beginDrag(button: Int) {
+        val e = liveEngine() ?: return
+        activeButton = button
+        touchMode = TouchMode.Dragging
+        e.key(puzzleX(downX), puzzleY(downY), button)
+        flush()
+    }
+
+    private fun cancelTouch() {
+        handler.removeCallbacks(longPress)
+        if (touchMode == TouchMode.Dragging) {
+            // Release where the press started so that most games treat it as harmless.
+            liveEngine()?.let {
+                it.key(puzzleX(downX), puzzleY(downY), activeButton + Keys.RELEASE_OFFSET)
+                flush()
+            }
+        }
+        touchMode = TouchMode.Idle
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val e = liveEngine() ?: return false
+        scaleDetector.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                handler.removeCallbacks(longPress)
+                downX = event.x
+                downY = event.y
+                val secondaryMouse = event.buttonState and MotionEvent.BUTTON_SECONDARY != 0
+                val middleMouse = event.buttonState and MotionEvent.BUTTON_TERTIARY != 0
+                when {
+                    middleMouse -> beginDrag(Keys.MIDDLE_BUTTON)
+                    secondaryMouse -> beginDrag(Keys.RIGHT_BUTTON)
+                    else -> {
+                        touchMode = TouchMode.Pending
+                        handler.postDelayed(longPress, longPressMillis)
+                    }
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (touchMode == TouchMode.Pending || touchMode == TouchMode.Idle) {
+                    // A second finger before anything was sent: pan and zoom instead.
+                    handler.removeCallbacks(longPress)
+                    touchMode = TouchMode.Gesture
+                    lastFocusX = focusX(event)
+                    lastFocusY = focusY(event)
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> when (touchMode) {
+                TouchMode.Pending -> {
+                    if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
+                        handler.removeCallbacks(longPress)
+                        beginDrag(if (swapButtons) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON)
+                        e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.DRAG_OFFSET)
+                        flush()
+                    }
+                }
+
+                TouchMode.Dragging -> {
+                    e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.DRAG_OFFSET)
+                    flush()
+                }
+
+                TouchMode.Gesture -> {
+                    if (event.pointerCount >= 2) {
+                        val fx = focusX(event)
+                        val fy = focusY(event)
+                        val dx = (fx - lastFocusX).roundToInt()
+                        val dy = (fy - lastFocusY).roundToInt()
+                        if (dx != 0 || dy != 0) {
+                            panBy(dx, dy)
+                            lastFocusX += dx
+                            lastFocusY += dy
+                        }
+                    }
+                }
+
+                TouchMode.Idle -> {}
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (touchMode == TouchMode.Gesture) {
+                    // Recompute the focus without the finger that is leaving.
+                    lastFocusX = focusX(event, event.actionIndex)
+                    lastFocusY = focusY(event, event.actionIndex)
+                }
+            }
+
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPress)
+                when (touchMode) {
+                    TouchMode.Pending -> {
+                        // A simple tap: press and release in the same place.
+                        val button = if (swapButtons) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
+                        e.key(puzzleX(downX), puzzleY(downY), button)
+                        e.key(puzzleX(downX), puzzleY(downY), button + Keys.RELEASE_OFFSET)
+                        flush()
+                    }
+
+                    TouchMode.Dragging -> {
+                        e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.RELEASE_OFFSET)
+                        flush()
+                    }
+
+                    else -> {}
+                }
+                touchMode = TouchMode.Idle
+            }
+
+            MotionEvent.ACTION_CANCEL -> cancelTouch()
+        }
+        return true
+    }
+
+    private fun focusX(event: MotionEvent, skipIndex: Int = -1): Float {
+        var sum = 0f
+        var count = 0
+        for (i in 0 until event.pointerCount) {
+            if (i == skipIndex) continue
+            sum += event.getX(i)
+            count++
+        }
+        return if (count > 0) sum / count else event.x
+    }
+
+    private fun focusY(event: MotionEvent, skipIndex: Int = -1): Float {
+        var sum = 0f
+        var count = 0
+        for (i in 0 until event.pointerCount) {
+            if (i == skipIndex) continue
+            sum += event.getY(i)
+            count++
+        }
+        return if (count > 0) sum / count else event.y
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_SCROLL) {
+            val v = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (event.metaState and KeyEvent.META_CTRL_ON != 0) {
+                zoomBy(if (v > 0) 1.15f else 1f / 1.15f, event.x, event.y)
+            } else {
+                val h = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                panBy((-h * tileSize).roundToInt(), (v * tileSize).roundToInt())
+            }
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    /** Maps a hardware key to a puzzle key, or 0 if it isn't one. */
+    fun translateKey(event: KeyEvent): Int {
+        val shift = if (event.isShiftPressed) Keys.MOD_SHFT else 0
+        val ctrl = if (event.isCtrlPressed) Keys.MOD_CTRL else 0
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> Keys.CURSOR_UP or shift or ctrl
+            KeyEvent.KEYCODE_DPAD_DOWN -> Keys.CURSOR_DOWN or shift or ctrl
+            KeyEvent.KEYCODE_DPAD_LEFT -> Keys.CURSOR_LEFT or shift or ctrl
+            KeyEvent.KEYCODE_DPAD_RIGHT -> Keys.CURSOR_RIGHT or shift or ctrl
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> Keys.CURSOR_SELECT
+            KeyEvent.KEYCODE_SPACE -> Keys.CURSOR_SELECT2
+            KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> Keys.BACKSPACE
+            KeyEvent.KEYCODE_ESCAPE -> 27
+            else -> {
+                if (ctrl != 0 && event.keyCode == KeyEvent.KEYCODE_Z) {
+                    if (shift != 0) Keys.UI_REDO else Keys.UI_UNDO
+                } else if (ctrl != 0 && event.keyCode == KeyEvent.KEYCODE_Y) {
+                    Keys.UI_REDO
+                } else {
+                    val c = event.getUnicodeChar(event.metaState and (KeyEvent.META_CTRL_MASK.inv()))
+                    if (c in 0x20..0x7e) c else 0
+                }
+            }
+        }
+    }
+
+    fun release() {
+        stopTimer()
+        cancelTouch()
+        engine = null
+        replayer.release()
+    }
+
+    private companion object {
+        const val MAX_ZOOM = 12f
+    }
+}

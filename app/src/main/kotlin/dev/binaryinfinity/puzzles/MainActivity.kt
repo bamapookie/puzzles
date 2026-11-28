@@ -1,0 +1,134 @@
+package dev.binaryinfinity.puzzles
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableStateListOf
+import androidx.lifecycle.lifecycleScope
+import dev.binaryinfinity.puzzles.data.SaveStore
+import dev.binaryinfinity.puzzles.data.Settings
+import dev.binaryinfinity.puzzles.ui.about.AboutScreen
+import dev.binaryinfinity.puzzles.ui.chooser.ChooserScreen
+import dev.binaryinfinity.puzzles.ui.game.GameScreen
+import dev.binaryinfinity.puzzles.ui.game.GameSession
+import dev.binaryinfinity.puzzles.ui.help.HelpScreen
+import dev.binaryinfinity.puzzles.ui.settings.SettingsScreen
+import dev.binaryinfinity.puzzles.ui.theme.PuzzlesTheme
+import dev.binaryinfinity.puzzles.ui.theme.isDarkTheme
+
+private sealed interface Screen {
+    data object Chooser : Screen
+    data object Game : Screen
+    data object Settings : Screen
+    data object About : Screen
+    data class Help(val topic: String) : Screen
+}
+
+/**
+ * The app's only activity. Screens are a small in-memory back stack;
+ * configuration changes are handled in place (see the manifest) so a
+ * running puzzle is never torn down by a rotation.
+ */
+class MainActivity : ComponentActivity() {
+    internal lateinit var settings: Settings
+        private set
+    private lateinit var store: SaveStore
+    internal lateinit var session: GameSession
+        private set
+    private val stack = mutableStateListOf<Screen>(Screen.Chooser)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        settings = Settings(applicationContext)
+        store = SaveStore(applicationContext)
+        session = GameSession(applicationContext, settings, store, lifecycleScope)
+
+        if (savedInstanceState?.getBoolean(STATE_IN_GAME) == true) {
+            settings.lastPlayed?.let { openPuzzle(it) }
+        }
+        handleIntent(intent)
+
+        setContent {
+            PuzzlesTheme(settings.themeMode, settings.dynamicColour) {
+                val dark = isDarkTheme(settings.themeMode)
+                when (val screen = stack.last()) {
+                    Screen.Chooser -> ChooserScreen(
+                        settings = settings,
+                        store = store,
+                        dark = dark,
+                        onOpen = ::openPuzzle,
+                        onSettings = { stack.add(Screen.Settings) },
+                        onHelp = { stack.add(Screen.Help("index")) },
+                        onAbout = { stack.add(Screen.About) },
+                    )
+
+                    Screen.Game -> GameScreen(
+                        session = session,
+                        dark = dark,
+                        onBack = ::leaveGame,
+                        onHelp = { stack.add(Screen.Help(it)) },
+                        onSettings = { stack.add(Screen.Settings) },
+                    )
+
+                    Screen.Settings -> SettingsScreen(settings, onBack = ::pop)
+                    Screen.About -> AboutScreen(onBack = ::pop)
+                    is Screen.Help -> HelpScreen(screen.topic, dark, onBack = ::pop)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Opens a saved game shared with or opened in the app. */
+    private fun handleIntent(intent: Intent?) {
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
+        val text = runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull() ?: return
+        if (session.openSave(text)) {
+            stack.clear()
+            stack.add(Screen.Chooser)
+            stack.add(Screen.Game)
+        }
+    }
+
+    internal fun openPuzzle(id: String) {
+        session.open(id)
+        if (stack.last() != Screen.Game) stack.add(Screen.Game)
+    }
+
+    private fun leaveGame() {
+        session.close()
+        pop()
+    }
+
+    private fun pop() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_IN_GAME, stack.contains(Screen.Game))
+    }
+
+    override fun onStop() {
+        super.onStop()
+        session.save()
+    }
+
+    override fun onDestroy() {
+        session.close()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val STATE_IN_GAME = "in_game"
+    }
+}
