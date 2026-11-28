@@ -54,6 +54,10 @@ class EngineTest {
     fun inputMarksTheGameAsUnsaved() {
         val save = runBlocking { Generator.generate(context, "guess", GenerationRequest.Params(null)) }
         GameEngine.load(save).use { engine ->
+            // Guess takes no input until it has been given a size.
+            val size = engine.size(1080, 1600)
+            engine.setViewport(0, 0, size[0], size[1], true)
+            engine.redraw(true)
             assertFalse(engine.unsaved)
             val before = engine.serialise()
             // The first colour, into the first hole.
