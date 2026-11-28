@@ -61,6 +61,7 @@ mod reference {
         ("pattern.c", &["pattern"]),
         ("slant.c", &["slant"]),
         ("lightup.c", &["lightup"]),
+        ("signpost.c", &["signpost"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

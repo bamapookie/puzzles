@@ -18,6 +18,7 @@ pub mod pattern;
 pub mod pegs;
 pub mod range;
 pub mod samegame;
+pub mod signpost;
 pub mod singles;
 pub mod sixteen;
 pub mod slant;
