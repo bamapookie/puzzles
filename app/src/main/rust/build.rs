@@ -42,6 +42,10 @@ mod reference {
         ("guess.c", &["guess"]),
         ("samegame.c", &["samegame"]),
         ("cube.c", &["cube"]),
+        ("netslide.c", &["netslide"]),
+        ("mosaic.c", &["mosaic"]),
+        ("inertia.c", &["inertia"]),
+        ("untangle.c", &["untangle"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
@@ -58,6 +62,7 @@ mod reference {
             .define("SMALL_SCREEN", None)
             .define("STYLUS_BASED", None)
             .define("VIVID_COLOURS", None)
+            .define("HAVE_STDINT_H", "1")
             .warnings(false)
             .file("cref/harness.c");
         println!("cargo:rerun-if-changed=cref/harness.c");

@@ -260,6 +260,7 @@ extern "C" {
     pub fn unclip(dr: *mut drawing);
     pub fn draw_update(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int);
     pub fn status_bar(dr: *mut drawing, text: *const c_char);
+    pub fn inertia_follow(dr: *mut drawing, is_solved: bool);
     pub fn blitter_new(dr: *mut drawing, w: c_int, h: c_int) -> *mut blitter;
     pub fn blitter_free(dr: *mut drawing, bl: *mut blitter);
     pub fn blitter_save(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int);
@@ -284,5 +285,8 @@ extern "C" {
         visible: *mut bool,
     ) -> *mut c_char;
     pub fn getenv_bool(name: *const c_char, dflt: c_int) -> c_int;
+    pub fn c2pos(w: c_int, h: c_int, cx: c_int, cy: c_int) -> c_int;
+    pub fn c2diff(w: c_int, h: c_int, cx: c_int, cy: c_int, button: c_int) -> c_int;
+    pub fn pos2c(w: c_int, h: c_int, pos: c_int, cx: *mut c_int, cy: *mut c_int);
     pub fn obfuscate_bitmap(bmp: *mut u8, bits: c_int, decode: bool);
 }

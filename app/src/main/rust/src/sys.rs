@@ -15,11 +15,17 @@ extern "C" {
     // the results must be the ones the C code got.
     pub fn sqrt(x: f64) -> f64;
     pub fn ceil(x: f64) -> f64;
+    pub fn sin(x: f64) -> f64;
+    pub fn cos(x: f64) -> f64;
     pub fn cosf(x: f32) -> f32;
     pub fn sinf(x: f32) -> f32;
     pub fn acosf(x: f32) -> f32;
     pub fn floorf(x: f32) -> f32;
     pub fn atan2(y: f64, x: f64) -> f64;
+
+    // Number formatting and parsing exactly as the C did them.
+    pub fn snprintf(buf: *mut c_char, size: usize, format: *const c_char, ...) -> c_int;
+    pub fn strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
 }
 
 #[cfg(not(test))]

@@ -397,8 +397,17 @@ static bool cross(point a1, point a2, point b1, point b2)
 	 * the other two dot products both exceed this, the lines do
 	 * not cross. */
 	d3 = dotprod64(px, px, py, py);
+#if HAVE_STDINT_H
+	/* The three products are not over the same denominator when
+	 * the points' denominators differ (d1 is over b1.d*a1.d and
+	 * d3 over a1.d*a2.d, each times a1.d*a2.d), so bring them to
+	 * a common one before comparing. */
+	if (d1 * a2.d > d3 * b1.d && d2 * a2.d > d3 * b2.d)
+	    return false;
+#else
 	if (greater64(d1, d3) && greater64(d2, d3))
 	    return false;
+#endif
     }
 
     /*

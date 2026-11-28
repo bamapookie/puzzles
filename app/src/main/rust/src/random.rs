@@ -204,6 +204,16 @@ impl RandomState {
         }
     }
 
+    /// Shuffles a slice exactly as `shuffle` in `misc.c` does.
+    pub fn shuffle<T>(&mut self, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            let j = self.upto(i as c_ulong + 1) as usize;
+            if j != i {
+                items.swap(i, j);
+            }
+        }
+    }
+
     /// Encodes the state as hex, as stored in saved games.
     pub fn encode(&self) -> [u8; 122] {
         const HEX: &[u8; 16] = b"0123456789abcdef";

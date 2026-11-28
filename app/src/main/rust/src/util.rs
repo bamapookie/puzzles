@@ -49,6 +49,24 @@ pub fn scan_int(s: &[u8]) -> Option<(i32, &[u8])> {
     Some((atoi(&s[start..i + n]), &s[i + n..]))
 }
 
+/// Formats a number as `printf("%g")` does, by asking the C library.
+pub fn format_g(value: f64) -> alloc::string::String {
+    let mut buf = [0u8; 64];
+    let len = unsafe {
+        crate::sys::snprintf(buf.as_mut_ptr() as *mut core::ffi::c_char, buf.len(), c"%g".as_ptr(), value)
+    };
+    let len = (len.max(0) as usize).min(buf.len() - 1);
+    alloc::string::String::from_utf8_lossy(&buf[..len]).into_owned()
+}
+
+/// C's `strtod` (and so `atof`): the number at the start of `s`, or 0.
+pub fn strtod(s: &[u8]) -> f64 {
+    let mut text = alloc::vec::Vec::with_capacity(s.len() + 1);
+    text.extend(s.iter().take_while(|&&c| c != 0));
+    text.push(0);
+    unsafe { crate::sys::strtod(text.as_ptr() as *const core::ffi::c_char, core::ptr::null_mut()) }
+}
+
 /// Whether `perm`, a permutation of `0..perm.len()`, is odd.
 ///
 /// A permutation with `c` cycles (counting fixed points) on `n` elements
@@ -105,6 +123,30 @@ pub fn hex2bin(hex: &[u8], outlen: usize) -> alloc::vec::Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_are_formatted_and_parsed_as_in_c() {
+        for (value, text) in [
+            (0.0, "0"),
+            (1.0, "1"),
+            (0.5, "0.5"),
+            (0.25, "0.25"),
+            (0.1f32 as f64, "0.1"),
+            (0.123456789, "0.123457"),
+            (1e-5, "1e-05"),
+            (1234567.0, "1.23457e+06"),
+            (-2.5, "-2.5"),
+        ] {
+            assert_eq!(format_g(value), text);
+        }
+        assert_eq!(strtod(b"0.5"), 0.5);
+        assert_eq!(strtod(b"1"), 1.0);
+        assert_eq!(strtod(b".25m7"), 0.25);
+        assert_eq!(strtod(b"1e-3x"), 0.001);
+        assert_eq!(strtod(b"  -2.5"), -2.5);
+        assert_eq!(strtod(b"x"), 0.0);
+        assert_eq!(strtod(b""), 0.0);
+    }
 
     #[test]
     fn hex_matches_c_and_round_trips() {
