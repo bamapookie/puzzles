@@ -81,7 +81,7 @@ jobs:
             adb shell am instrument -w dev.binaryinfinity.puzzles.debug.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.log
             adb pull /sdcard/Android/data/dev.binaryinfinity.puzzles.debug/files/screenshots screenshots || true
             adb logcat -d > logcat.txt || true
-            grep -q "^OK (" instrument.log
+            grep -q "^OK (" instrument.log || { echo "::group::Crash log"; adb logcat -d -b crash | tail -n 200; grep -E "AndroidRuntime|JNI DETECTED|libc    :|DEBUG   :|TestRunner" logcat.txt | tail -n 200; echo "::endgroup::"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
