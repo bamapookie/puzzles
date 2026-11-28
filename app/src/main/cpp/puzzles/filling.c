@@ -1281,7 +1281,7 @@ static char *new_game_desc(const game_params *params, random_state *rs,
 static const char *validate_desc(const game_params *params, const char *desc)
 {
     const int sz = params->w * params->h;
-    const char m = '0' + max(max(params->w, params->h), 3);
+    const char m = '0' + min(max(max(params->w, params->h), 3), 9);
     int area;
 
     for (area = 0; *desc; ++desc) {
@@ -1447,7 +1447,7 @@ static const char *current_key_label(const game_ui *ui,
         }
         if (button == CURSOR_SELECT2 &&
             !state->shared->clues[w*ui->cur_y + ui->cur_x])
-	    return (ui->sel[w*ui->cur_y + ui->cur_x]) ? "Deselect" : "Select";
+	    return (ui->sel && ui->sel[w*ui->cur_y + ui->cur_x]) ? "Deselect" : "Select";
     }
     return "";
 }
