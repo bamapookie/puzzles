@@ -44,6 +44,7 @@ mod reference {
         ("cube.c", &["cube"]),
         ("netslide.c", &["netslide"]),
         ("mosaic.c", &["mosaic"]),
+        ("inertia.c", &["inertia"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

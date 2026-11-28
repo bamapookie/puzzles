@@ -163,6 +163,11 @@ impl Drawing {
     pub fn status_bar(&mut self, text: &str) {
         with_c_str(text, |p| unsafe { ffi::status_bar(self.0, p) })
     }
+    /// Tells the Android front end whether Inertia is showing a solver
+    /// hint, so that it can offer to follow it.
+    pub fn inertia_follow(&mut self, is_solved: bool) {
+        unsafe { ffi::inertia_follow(self.0, is_solved) }
+    }
     pub fn blitter_new(&mut self, w: i32, h: i32) -> Blitter {
         Blitter(unsafe { ffi::blitter_new(self.0, w, h) })
     }

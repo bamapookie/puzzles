@@ -260,6 +260,7 @@ extern "C" {
     pub fn unclip(dr: *mut drawing);
     pub fn draw_update(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int);
     pub fn status_bar(dr: *mut drawing, text: *const c_char);
+    pub fn inertia_follow(dr: *mut drawing, is_solved: bool);
     pub fn blitter_new(dr: *mut drawing, w: c_int, h: c_int) -> *mut blitter;
     pub fn blitter_free(dr: *mut drawing, bl: *mut blitter);
     pub fn blitter_save(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int);
