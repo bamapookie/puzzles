@@ -52,6 +52,7 @@ mod reference {
         ("net.c", &["net"]),
         ("palisade.c", &["palisade"]),
         ("unruly.c", &["unruly"]),
+        ("singles.c", &["singles"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
@@ -65,24 +66,33 @@ mod reference {
         "divvy.c",
         "dsf.c",
         "findloop.c",
+        "latin.c",
         "laydomino.c",
+        "matching.c",
         "sort.c",
     ];
 
     pub fn build() {
         let puzzles = Path::new("../cpp/puzzles");
-        let mut b = cc::Build::new();
-        b.include(puzzles)
-            .include("cref")
-            .define("ANDROID", None)
-            .define("COMBINED", None)
-            .define("NO_PRINTING", None)
-            .define("SMALL_SCREEN", None)
-            .define("STYLUS_BASED", None)
-            .define("VIVID_COLOURS", None)
-            .define("HAVE_STDINT_H", "1")
-            .warnings(false)
-            .file("cref/harness.c");
+        let base = || {
+            let mut b = cc::Build::new();
+            b.include(puzzles)
+                .include("cref")
+                .define("ANDROID", None)
+                .define("COMBINED", None)
+                .define("NO_PRINTING", None)
+                .define("SMALL_SCREEN", None)
+                .define("STYLUS_BASED", None)
+                .define("VIVID_COLOURS", None)
+                .define("HAVE_STDINT_H", "1")
+                .warnings(false);
+            b
+        };
+
+        // The puzzles, each with its game structure renamed out of the
+        // way of the Rust one.
+        let mut b = base();
+        b.file("cref/harness.c");
         println!("cargo:rerun-if-changed=cref/harness.c");
         println!("cargo:rerun-if-changed=../cpp/puzzles/puzzles.h");
         for (file, symbols) in PORTED {
@@ -92,11 +102,16 @@ mod reference {
                 b.define(s, Some(format!("cref_{s}").as_str()));
             }
         }
+        b.compile("puzzles_cref");
+
+        // The code they share, without the renaming: some of those names
+        // (`cube`, for one) mean other things in it.
+        let mut b = base();
         for file in SUPPORT {
             b.file(puzzles.join(file));
             println!("cargo:rerun-if-changed=../cpp/puzzles/{file}");
         }
-        b.compile("puzzles_cref");
+        b.compile("puzzles_cref_support");
         println!("cargo:rustc-link-lib=m");
     }
 }

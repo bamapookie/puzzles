@@ -23,7 +23,7 @@ set(PUZZLE_NAMES
 # Parts of the collection that have been ported to Rust and are built from
 # ../rust instead (see docs/RUST_PORT.md). Their C files stay in puzzles/ as
 # the reference the Rust tests compare against, but are not compiled here.
-set(RUST_PUZZLES fifteen sixteen twiddle flip flood pegs blackbox guess samegame cube netslide mosaic inertia untangle range dominosa mines net palisade unruly)
+set(RUST_PUZZLES fifteen sixteen twiddle flip flood pegs blackbox guess samegame cube netslide mosaic inertia untangle range dominosa mines net palisade unruly singles)
 
 set(P ${CMAKE_CURRENT_SOURCE_DIR}/puzzles)
 

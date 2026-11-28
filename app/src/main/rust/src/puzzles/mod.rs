@@ -14,6 +14,7 @@ pub mod palisade;
 pub mod pegs;
 pub mod range;
 pub mod samegame;
+pub mod singles;
 pub mod sixteen;
 pub mod twiddle;
 pub mod unruly;

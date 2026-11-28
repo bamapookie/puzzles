@@ -59,3 +59,4 @@ contributors named in the collection's licence, and is under the same MIT licenc
 Everything outside the directories listed above: the Kotlin and Jetpack Compose app, the drawing
 command buffer and JNI bridge in `app/src/main/cpp/frontend/`, the tests, and the documentation.
 Copyright (c) 2026 Shawn Kovalchick.
+- `singles.c`: a grid 62 squares wide or tall was accepted, but there is no character for the number 62, so the generated description was invalid. The limit is now 61.
