@@ -23,7 +23,7 @@ set(PUZZLE_NAMES
 # Parts of the collection that have been ported to Rust and are built from
 # ../rust instead (see docs/RUST_PORT.md). Their C files stay in puzzles/ as
 # the reference the Rust tests compare against, but are not compiled here.
-set(RUST_PUZZLES fifteen sixteen twiddle flip flood pegs blackbox guess samegame cube netslide mosaic inertia)
+set(RUST_PUZZLES fifteen sixteen twiddle flip flood pegs blackbox guess samegame cube netslide mosaic inertia untangle)
 
 set(P ${CMAKE_CURRENT_SOURCE_DIR}/puzzles)
 
@@ -59,7 +59,7 @@ target_include_directories(puzzles_core PUBLIC ${P} ${GENERATED_INCLUDE_DIR}
 # ANDROID enables Chris Boyle's touch-friendly additions to the backends,
 # which we want on every platform this code is built for.
 target_compile_definitions(puzzles_core PUBLIC ANDROID COMBINED SMALL_SCREEN
-  STYLUS_BASED NO_PRINTING VIVID_COLOURS)
+  STYLUS_BASED NO_PRINTING VIVID_COLOURS HAVE_STDINT_H=1)
 if(NOT HAVE_TGMATH_H)
   target_compile_definitions(puzzles_core PUBLIC NO_TGMATH_H)
 endif()

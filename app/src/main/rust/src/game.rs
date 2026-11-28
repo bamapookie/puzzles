@@ -103,6 +103,13 @@ impl Frontend {
         }
     }
 
+    /// As [`Frontend::mkhighlight`], but takes the C indices unchanged, so
+    /// a highlight or lowlight of -1 (not wanted) can be passed.
+    pub fn mkhighlight_raw(&self, colours: &mut [f32], background: i32, highlight: i32, lowlight: i32) {
+        debug_assert!(colours.len() >= 3 * (background.max(highlight).max(lowlight) + 1) as usize);
+        unsafe { ffi::game_mkhighlight(self.0, colours.as_mut_ptr(), background, highlight, lowlight) }
+    }
+
     /// The front end's default background colour.
     pub fn default_colour(&self) -> [f32; 3] {
         let mut out = [0.0; 3];

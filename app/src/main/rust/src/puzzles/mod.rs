@@ -11,3 +11,4 @@ pub mod pegs;
 pub mod samegame;
 pub mod sixteen;
 pub mod twiddle;
+pub mod untangle;
