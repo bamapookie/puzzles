@@ -23,6 +23,7 @@ pub mod signpost;
 pub mod singles;
 pub mod sixteen;
 pub mod slant;
+pub mod tents;
 pub mod towers;
 pub mod twiddle;
 pub mod unequal;
