@@ -30,6 +30,7 @@ pub mod game;
 pub mod puzzles;
 pub mod random;
 mod sys;
+pub mod tree234;
 pub mod util;
 
 #[cfg(all(test, not(feature = "c-reference")))]

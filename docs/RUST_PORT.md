@@ -11,6 +11,8 @@ shippable after every step. This document describes how a port is done and what 
 | `fifteen.c` | `src/puzzles/fifteen.rs` | Solvability check is now linear instead of quadratic. |
 | `sixteen.c` | `src/puzzles/sixteen.rs` | Same faster solvability check. |
 | `twiddle.c` | `src/puzzles/twiddle.rs` | |
+| `flip.c` | `src/puzzles/flip.rs` | 1x2 with a random matrix never finishes generating, as in the C |
+| `tree234.c` (as used by Flip) | `src/tree234.rs` | sorted set with the same operations; the C stays for puzzles not yet ported |
 
 Everything else is still the C in `app/src/main/cpp/puzzles/`.
 

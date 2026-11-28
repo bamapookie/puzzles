@@ -35,10 +35,11 @@ mod reference {
         ("fifteen.c", &["fifteen"]),
         ("sixteen.c", &["sixteen"]),
         ("twiddle.c", &["twiddle"]),
+        ("flip.c", &["flip"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
-    const SUPPORT: &[&str] = &["malloc.c", "misc.c", "midend.c", "drawing.c", "version.c"];
+    const SUPPORT: &[&str] = &["malloc.c", "misc.c", "midend.c", "drawing.c", "version.c", "tree234.c"];
 
     pub fn build() {
         let puzzles = Path::new("../cpp/puzzles");
