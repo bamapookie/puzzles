@@ -1,13 +1,17 @@
 pub mod blackbox;
 pub mod cube;
+pub mod dominosa;
 pub mod fifteen;
 pub mod flip;
 pub mod flood;
 pub mod guess;
 pub mod inertia;
+pub mod mines;
 pub mod mosaic;
+pub mod net;
 pub mod netslide;
 pub mod pegs;
+pub mod range;
 pub mod samegame;
 pub mod sixteen;
 pub mod twiddle;

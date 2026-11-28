@@ -128,6 +128,40 @@ impl Drawing {
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
         unsafe { ffi::draw_rect(self.0, x, y, w, h, colour) }
     }
+    /// Corner marks of a square of radius `r` about a point, as
+    /// `draw_rect_corners` in `misc.c`: a keyboard cursor.
+    pub fn rect_corners(&mut self, cx: i32, cy: i32, r: i32, colour: i32) {
+        self.line(cx - r, cy - r, cx - r, cy - r / 2, colour);
+        self.line(cx - r, cy - r, cx - r / 2, cy - r, colour);
+        self.line(cx - r, cy + r, cx - r, cy + r / 2, colour);
+        self.line(cx - r, cy + r, cx - r / 2, cy + r, colour);
+        self.line(cx + r, cy - r, cx + r, cy - r / 2, colour);
+        self.line(cx + r, cy - r, cx + r / 2, cy - r, colour);
+        self.line(cx + r, cy + r, cx + r, cy + r / 2, colour);
+        self.line(cx + r, cy + r, cx + r / 2, cy + r, colour);
+    }
+    /// Text with an outline in another colour (or none, if that is
+    /// negative), as `draw_text_outline` in `misc.c`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_outline(
+        &mut self,
+        x: i32,
+        y: i32,
+        fonttype: i32,
+        size: i32,
+        align: i32,
+        colour: i32,
+        outline: i32,
+        text: &str,
+    ) {
+        if outline > -1 {
+            self.text(x - 1, y, fonttype, size, align, outline, text);
+            self.text(x + 1, y, fonttype, size, align, outline, text);
+            self.text(x, y - 1, fonttype, size, align, outline, text);
+            self.text(x, y + 1, fonttype, size, align, outline, text);
+        }
+        self.text(x, y, fonttype, size, align, colour, text);
+    }
     /// The outline of a rectangle, as `draw_rect_outline` in `misc.c`.
     pub fn rect_outline(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
         let (x0, x1, y0, y1) = (x, x + w - 1, y, y + h - 1);
@@ -349,6 +383,7 @@ pub trait Game: 'static {
     const FLAGS: i32 = 0;
     /// Whether the puzzle has preferences (`get_prefs`/`set_prefs`).
     const HAS_PREFS: bool = false;
+    const HAS_PUBLIC_DESC: bool = false;
     /// Whether the UI state is saved (`encode_ui`/`decode_ui`).
     const HAS_UI_ENCODING: bool = false;
     /// Whether the puzzle names its buttons itself (`current_key_label`).
@@ -368,6 +403,15 @@ pub trait Game: 'static {
     fn new_desc(params: &Self::Params, rs: &mut RandomState, interactive: bool) -> NewDesc;
     fn validate_desc(params: &Self::Params, desc: &[u8]) -> Option<&'static CStr>;
     fn new_game(params: &Self::Params, desc: &[u8]) -> Self::State;
+    /// As `new_game`, for the one puzzle (Mines) that needs the midend
+    /// its game belongs to, so as to give it a new description once the
+    /// layout has been made. The pointer is null in unit tests.
+    fn new_game_in_midend(_me: *mut ffi::midend, params: &Self::Params, desc: &[u8]) -> Self::State {
+        Self::new_game(params, desc)
+    }
+    /// Told the public description of a game loaded from a save file,
+    /// when `HAS_PUBLIC_DESC` is set.
+    fn set_public_desc(_state: &mut Self::State, _desc: &[u8]) {}
     fn solve(_orig: &Self::State, _curr: &Self::State, _aux: Option<&[u8]>) -> Result<String, &'static CStr> {
         unreachable!()
     }
@@ -574,11 +618,16 @@ mod shims {
     }
 
     pub unsafe extern "C" fn new_game<G: Game>(
-        _me: *mut ffi::midend,
+        me: *mut ffi::midend,
         p: *const ffi::game_params,
         desc: *const c_char,
     ) -> *mut ffi::game_state {
-        Box::into_raw(Box::new(G::new_game(&*(p as *const G::Params), bytes(desc)))) as *mut ffi::game_state
+        Box::into_raw(Box::new(G::new_game_in_midend(me, &*(p as *const G::Params), bytes(desc))))
+            as *mut ffi::game_state
+    }
+
+    pub unsafe extern "C" fn set_public_desc<G: Game>(s: *mut ffi::game_state, desc: *const c_char) {
+        G::set_public_desc(&mut *(s as *mut G::State), bytes(desc))
     }
 
     pub unsafe extern "C" fn dup_game<G: Game>(s: *const ffi::game_state) -> *mut ffi::game_state {
@@ -862,7 +911,7 @@ pub const fn table<G: Game>() -> GameTable {
         new_desc: Some(shims::new_desc::<G>),
         validate_desc: Some(shims::validate_desc::<G>),
         new_game: Some(shims::new_game::<G>),
-        set_public_desc: None,
+        set_public_desc: if G::HAS_PUBLIC_DESC { Some(shims::set_public_desc::<G>) } else { None },
         dup_game: Some(shims::dup_game::<G>),
         free_game: Some(shims::free_game::<G>),
         can_solve: G::CAN_SOLVE,
