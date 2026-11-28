@@ -950,6 +950,238 @@ fn minimize_clue_set(board: &mut [i32], w: usize, h: usize, rs: &mut RandomState
     }
 }
 
+/// How far round the clues being taken away `minimize_large` works the
+/// board out afresh, and how many it takes away between checks of the
+/// whole board.
+const WINDOW_MARGIN: usize = 10;
+const WINDOW_BATCH: usize = 128;
+
+/// Takes numbers off a large board, as `minimize_clue_set` does and in
+/// the same order, without solving the whole board for every one.
+///
+/// Taking a clue away only matters to the solver nearby. So each try
+/// solves a window of the board round the clues in question, with the
+/// rest taken as already worked out; and after every few dozen the
+/// whole board is solved, to be sure. If that fails, those few dozen
+/// are put back and tried again one at a time against the whole board.
+/// The puzzle that comes out is one the solver can solve, as always.
+fn minimize_large(board: &mut [i32], w: usize, h: usize, rs: &mut RandomState) {
+    let sz = w * h;
+    let full = board.to_vec();
+    let mut shuf: Vec<usize> = (0..sz).collect();
+    rs.shuffle(&mut shuf);
+
+    let mut dsf = Dsf::new_min(sz);
+    make_dsf(&mut dsf, board, w, h);
+    let root: Vec<usize> = (0..sz).map(|i| dsf.minimal(i)).collect();
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); sz];
+    // The box each region lies in: left, right, top, bottom.
+    let mut extent = vec![(usize::MAX, 0usize, usize::MAX, 0usize); sz];
+    for i in 0..sz {
+        members[root[i]].push(i);
+        let e = &mut extent[root[i]];
+        *e = (e.0.min(i % w), e.1.max(i % w), e.2.min(i / w), e.3.max(i / w));
+    }
+
+    // Whole regions first, then single squares.
+    let mut tries: Vec<Vec<usize>> = Vec::with_capacity(2 * sz);
+    let mut tried = vec![false; sz];
+    for &s in &shuf {
+        if !core::mem::replace(&mut tried[root[s]], true) {
+            tries.push(members[root[s]].clone());
+        }
+    }
+    tries.extend(shuf.iter().map(|&s| vec![s]));
+
+    let mut solver = Solver::new(w, h);
+    let mut window = Window { w, h, full: &full, root: &root, extent: &extent, sub: Vec::new() };
+    let mut taken: Vec<&[usize]> = Vec::new();
+
+    for batch in tries.chunks(WINDOW_BATCH) {
+        taken.clear();
+        for cells in batch {
+            if cells.iter().all(|&k| board[k] == EMPTY) {
+                continue;
+            }
+            let saved: Vec<i32> = cells.iter().map(|&k| board[k]).collect();
+            for &k in cells {
+                board[k] = EMPTY;
+            }
+            let yes = window.solvable(board, cells, WINDOW_MARGIN);
+            if yes {
+                taken.push(cells);
+            } else {
+                for (&k, &v) in cells.iter().zip(&saved) {
+                    board[k] = v;
+                }
+            }
+        }
+        if taken.is_empty() {
+            continue;
+        }
+        if solver.solve(board) {
+            continue;
+        }
+        // Somewhere a window said yes where the whole board says no.
+        // Put this batch back and find which.
+        for cells in &taken {
+            for &k in cells.iter() {
+                board[k] = full[k];
+            }
+        }
+        take_checked(board, &full, &taken, &mut solver, &mut window);
+    }
+}
+
+/// Takes the clues of each of `sets` off the board, leaving out those
+/// that may be why the whole board cannot then be solved: the ones
+/// near a square the solver could not fill.
+fn take_checked(
+    board: &mut [i32],
+    full: &[i32],
+    sets: &[&[usize]],
+    solver: &mut Solver,
+    window: &mut Window,
+) {
+    let (w, h) = (solver.w, solver.h);
+    let mut left: Vec<&[usize]> = sets.to_vec();
+    loop {
+        for cells in &left {
+            for &k in cells.iter() {
+                board[k] = EMPTY;
+            }
+        }
+        if left.is_empty() || solver.solve(board) {
+            break;
+        }
+        for cells in &left {
+            for &k in cells.iter() {
+                board[k] = full[k];
+            }
+        }
+        let before = left.len();
+        left.retain(|cells| {
+            let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);
+            for &k in cells.iter() {
+                x0 = x0.min(k % w);
+                x1 = x1.max(k % w);
+                y0 = y0.min(k / w);
+                y1 = y1.max(k / w);
+            }
+            let (x0, y0) = (x0.saturating_sub(WINDOW_MARGIN), y0.saturating_sub(WINDOW_MARGIN));
+            let (x1, y1) = ((x1 + WINDOW_MARGIN).min(w - 1), (y1 + WINDOW_MARGIN).min(h - 1));
+            !(y0..=y1).any(|y| solver.board[y * w + x0..=y * w + x1].contains(&EMPTY))
+        });
+        if left.len() == before {
+            // (It cannot be: the squares left empty include some of
+            // these, or are near them. But rather than go round again.)
+            left.clear();
+        }
+    }
+
+    // Most of those put back were not at fault. Try them once more with
+    // twice the window; if the whole board does not bear that out, they
+    // stay.
+    let mut again: Vec<&[usize]> = Vec::new();
+    for cells in sets {
+        if cells.iter().any(|&k| board[k] != EMPTY) {
+            for &k in cells.iter() {
+                board[k] = EMPTY;
+            }
+            if window.solvable(board, cells, 2 * WINDOW_MARGIN) {
+                again.push(cells);
+            } else {
+                for &k in cells.iter() {
+                    board[k] = full[k];
+                }
+            }
+        }
+    }
+    if !again.is_empty() && !solver.solve(board) {
+        for cells in &again {
+            for &k in cells.iter() {
+                board[k] = full[k];
+            }
+        }
+    }
+}
+
+/// A piece of a large board cut out to be solved by itself.
+struct Window<'a> {
+    w: usize,
+    h: usize,
+    /// The board filled in, its regions, and the box each lies in.
+    full: &'a [i32],
+    root: &'a [usize],
+    extent: &'a [(usize, usize, usize, usize)],
+    sub: Vec<i32>,
+}
+
+impl Window<'_> {
+    /// Whether the board can still be solved round `cells`, which have
+    /// just been emptied, taking the squares further off as known.
+    fn solvable(&mut self, board: &[i32], cells: &[usize], margin: usize) -> bool {
+        let (w, h) = (self.w, self.h);
+
+        // The window: the box of the cells and a margin, where the
+        // board is taken as it stands.
+        let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);
+        for &k in cells {
+            x0 = x0.min(k % w);
+            x1 = x1.max(k % w);
+            y0 = y0.min(k / w);
+            y1 = y1.max(k / w);
+        }
+        let (x0, y0) = (x0.saturating_sub(margin), y0.saturating_sub(margin));
+        let (x1, y1) = ((x1 + margin).min(w - 1), (y1 + margin).min(h - 1));
+
+        // What is cut out: the window, a ring of one square round it,
+        // and the whole of every region that reaches into either, so
+        // that the numbers next to the window mean what they say.
+        let (rx0, ry0) = (x0.saturating_sub(1), y0.saturating_sub(1));
+        let (rx1, ry1) = ((x1 + 1).min(w - 1), (y1 + 1).min(h - 1));
+        let (mut sx0, mut sx1, mut sy0, mut sy1) = (rx0, rx1, ry0, ry1);
+        for y in ry0..=ry1 {
+            for x in rx0..=rx1 {
+                let e = self.extent[self.root[y * w + x]];
+                sx0 = sx0.min(e.0);
+                sx1 = sx1.max(e.1);
+                sy0 = sy0.min(e.2);
+                sy1 = sy1.max(e.3);
+            }
+        }
+        let (sw, sh) = (sx1 - sx0 + 1, sy1 - sy0 + 1);
+        if sw == w && sh == h {
+            // (As well solve the whole board.)
+            return Solver::new(w, h).solve(board);
+        }
+
+        self.sub.clear();
+        self.sub.resize(sw * sh, EMPTY);
+        let inside = |e: (usize, usize, usize, usize)| e.0 >= sx0 && e.1 <= sx1 && e.2 >= sy0 && e.3 <= sy1;
+        // What is left of a region cut by the edge would look like a
+        // region still to be finished, and the solver would try to
+        // finish it. Its squares are made 1s instead: a group of 1s too
+        // many, or a single one, which the solver leaves alone, as it
+        // does whatever such a group runs into. (None of them is next
+        // to the window, nor to any square next to it.)
+        for y in sy0..=sy1 {
+            for x in sx0..=sx1 {
+                let i = y * w + x;
+                self.sub[(y - sy0) * sw + (x - sx0)] = if (x0..=x1).contains(&x) && (y0..=y1).contains(&y) {
+                    board[i]
+                } else if inside(self.extent[self.root[i]]) {
+                    self.full[i]
+                } else {
+                    1
+                };
+            }
+        }
+
+        Solver::new(sw, sh).solve(&self.sub)
+    }
+}
+
 fn encode_run(out: &mut String, mut run: usize) {
     while run > 26 {
         out.push('z');
@@ -1099,7 +1331,11 @@ impl Game for Filling {
         let mut board = vec![0i32; w * h];
 
         make_board(&mut board, w, h, params.legacy, rs);
-        minimize_clue_set(&mut board, w, h, rs);
+        if w * h > SAME_AS_C_UP_TO && !params.legacy {
+            minimize_large(&mut board, w, h, rs);
+        } else {
+            minimize_clue_set(&mut board, w, h, rs);
+        }
 
         let mut desc = String::new();
         let mut run = 0;
@@ -2929,5 +3165,91 @@ mod tests {
             board
         };
         assert_eq!(make(), make());
+    }
+
+    #[test]
+    fn clues_come_off_a_large_board_as_well_by_windows_as_the_long_way() {
+        for (w, h, seed) in [(24, 20, "a"), (30, 30, "b"), (9, 60, "c")] {
+            let mut rs = RandomState::new(seed.as_bytes());
+            let mut board = vec![0; w * h];
+            make_board(&mut board, w, h, false, &mut rs);
+            let full = board.clone();
+            let mut long_way = board.clone();
+            let mut rs2 = rs.clone();
+            minimize_large(&mut board, w, h, &mut rs);
+            minimize_clue_set(&mut long_way, w, h, &mut rs2);
+
+            // What is left is part of the board, and enough to solve it.
+            assert!((0..w * h).all(|i| board[i] == 0 || board[i] == full[i]));
+            let mut solver = Solver::new(w, h);
+            assert!(solver.solve(&board), "{w}x{h}");
+            assert_eq!(solver.board, full);
+
+            // And about as little as the long way leaves.
+            let count = |b: &[i32]| b.iter().filter(|&&n| n != 0).count();
+            let (ours, theirs) = (count(&board), count(&long_way));
+            assert!(ours * 100 <= theirs * 105, "{w}x{h}: {ours} against {theirs}");
+            assert!(ours * 2 < w * h, "{w}x{h}: {ours}");
+        }
+    }
+
+    #[test]
+    fn a_window_is_the_board_round_the_clues_with_the_rest_filled_in() {
+        let (w, h) = (40, 30);
+        let mut rs = RandomState::new(b"window");
+        let mut full = vec![0; w * h];
+        make_board(&mut full, w, h, false, &mut rs);
+        let mut dsf = Dsf::new_min(w * h);
+        make_dsf(&mut dsf, &full, w, h);
+        let root: Vec<usize> = (0..w * h).map(|i| dsf.minimal(i)).collect();
+        let mut extent = vec![(usize::MAX, 0usize, usize::MAX, 0usize); w * h];
+        for i in 0..w * h {
+            let e = &mut extent[root[i]];
+            *e = (e.0.min(i % w), e.1.max(i % w), e.2.min(i / w), e.3.max(i / w));
+        }
+        let mut window = Window { w, h, full: &full, root: &root, extent: &extent, sub: Vec::new() };
+
+        // With the whole board given, taking any one square away can be
+        // made good (its neighbours of the same region say what it is,
+        // or it is a 1 shut in).
+        let mut board = full.clone();
+        for at in [0, 17, w * h / 2 + 3, w * h - 1, 5 * w + 39] {
+            board[at] = EMPTY;
+            assert!(window.solvable(&board, &[at], 3), "{at}");
+            // The piece cut out is smaller than the board, holds the
+            // square, and the one empty square in it is that one.
+            assert!(window.sub.len() < w * h);
+            assert_eq!(window.sub.iter().filter(|&&n| n == EMPTY).count(), 1);
+            board[at] = full[at];
+        }
+
+        // With nothing given inside the window, it cannot be solved,
+        // however much is known outside.
+        let mut board = full.clone();
+        let cells: Vec<usize> = (10..20).flat_map(|y| (10..20).map(move |x| y * w + x)).collect();
+        for &k in &cells {
+            board[k] = EMPTY;
+        }
+        assert!(!window.solvable(&board, &cells, 4));
+        // A window as large as the board is the board.
+        let mut board = full.clone();
+        board[w + 1] = EMPTY;
+        assert!(window.solvable(&board, &[w + 1], 100));
+    }
+
+    #[test]
+    fn large_puzzles_are_made_whole_and_can_be_solved() {
+        for p in ["30x25", "21x20", "2x250"] {
+            let par = params(p);
+            let (w, h) = (par.w as usize, par.h as usize);
+            let desc = rust_desc(p, "large puzzle");
+            let state = game_of(p, &desc);
+            let mut solver = Solver::new(w, h);
+            assert!(solver.solve(&state.board), "{p}");
+            assert!(valid(&solver.board, w, h));
+            // Solve finishes it.
+            let done = played(&state, &Filling::solve(&state, &state, None).unwrap());
+            assert!(done.completed);
+        }
     }
 }
