@@ -343,12 +343,15 @@ static jstring n_getConfig(JNIEnv *env, jclass cls, jlong h, jint which)
     sb_add(&b, RS);
     sfree(title);
     for (config_item *i = cfg; i->type != C_END; i++) {
+        /* Only preferences have keywords. The puzzles leave the field
+         * uninitialised in every other kind of dialog. */
+        const char *kw = (which == CFG_PREFS) ? i->kw : "";
         switch (i->type) {
           case C_STRING:
             sb_add(&b, "s" US);
             sb_add(&b, i->name);
             sb_add(&b, US);
-            sb_add(&b, i->kw);
+            sb_add(&b, kw);
             sb_add(&b, US);
             sb_add(&b, i->u.string.sval);
             sb_add(&b, US);
@@ -357,7 +360,7 @@ static jstring n_getConfig(JNIEnv *env, jclass cls, jlong h, jint which)
             sb_add(&b, "c" US);
             sb_add(&b, i->name);
             sb_add(&b, US);
-            sb_add(&b, i->kw);
+            sb_add(&b, kw);
             sb_add(&b, US);
             sb_addi(&b, i->u.choices.selected);
             sb_add(&b, US);
@@ -367,7 +370,7 @@ static jstring n_getConfig(JNIEnv *env, jclass cls, jlong h, jint which)
             sb_add(&b, "b" US);
             sb_add(&b, i->name);
             sb_add(&b, US);
-            sb_add(&b, i->kw);
+            sb_add(&b, kw);
             sb_add(&b, US);
             sb_add(&b, i->u.boolean.bval ? "1" : "0");
             sb_add(&b, US);
