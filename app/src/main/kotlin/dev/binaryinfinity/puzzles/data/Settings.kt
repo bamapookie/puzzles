@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.binaryinfinity.puzzles.engine.Generator
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,10 +37,16 @@ class Settings(context: Context) {
         private set
     var showControlHints by mutableStateOf(prefs.getBoolean("control_hints", true))
         private set
+    var originalGenerators by mutableStateOf(prefs.getBoolean("original_generators", false))
+        private set
     var favourites by mutableStateOf(prefs.getStringSet("favourites", emptySet())!!.toSet())
         private set
     var lastPlayed by mutableStateOf(prefs.getString("last_played", null))
         private set
+
+    init {
+        Generator.originalGenerators = originalGenerators
+    }
 
     fun updateThemeMode(v: ThemeMode) { themeMode = v; prefs.edit().putString("theme", v.name).apply() }
     fun updateDynamicColour(v: Boolean) { dynamicColour = v; prefs.edit().putBoolean("dynamic_colour", v).apply() }
@@ -49,6 +56,11 @@ class Settings(context: Context) {
     fun updateHaptics(v: Boolean) { haptics = v; prefs.edit().putBoolean("haptics", v).apply() }
     fun updateLongPressMillis(v: Int) { longPressMillis = v; prefs.edit().putInt("long_press_ms", v).apply() }
     fun updateShowControlHints(v: Boolean) { showControlHints = v; prefs.edit().putBoolean("control_hints", v).apply() }
+    fun updateOriginalGenerators(v: Boolean) {
+        originalGenerators = v
+        Generator.originalGenerators = v
+        prefs.edit().putBoolean("original_generators", v).apply()
+    }
     fun updateLastPlayed(v: String?) { lastPlayed = v; prefs.edit().putString("last_played", v).apply() }
 
     fun toggleFavourite(puzzleId: String) {

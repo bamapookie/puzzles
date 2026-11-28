@@ -8,7 +8,7 @@ use crate::dsf::Dsf;
 use crate::ffi;
 use crate::game::{move_cursor, ConfigItem, ConfigValues, Drawing, Frontend, Game, KeyLabel, Move, NewDesc};
 use crate::random::RandomState;
-use crate::util::{atoi, digits};
+use crate::util::{atoi, digits, original_generators};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -22,16 +22,9 @@ use core::fmt::Write;
 pub struct Params {
     w: i32,
     h: i32,
-    /// Make every board the way the C does, whatever its size. (See
-    /// `make_board`: above 20x20 that soon takes minutes.)
-    legacy: bool,
 }
 
-const PRESETS: [Params; 3] = [
-    Params { w: 9, h: 7, legacy: false },
-    Params { w: 13, h: 9, legacy: false },
-    Params { w: 17, h: 13, legacy: false },
-];
+const PRESETS: [Params; 3] = [Params { w: 9, h: 7 }, Params { w: 13, h: 9 }, Params { w: 17, h: 13 }];
 
 const EMPTY: i32 = 0;
 
@@ -1284,33 +1277,25 @@ impl Game for Filling {
 
     fn decode_params(params: &mut Params, string: &[u8]) {
         params.w = atoi(string);
-        params.h = params.w;
-        let mut rest = &string[digits(string)..];
-        if let Some(height) = rest.strip_prefix(b"x") {
-            params.h = atoi(height);
-            rest = &height[digits(height)..];
-        }
-        params.legacy = rest.first() == Some(&b'l');
+        params.h = match string[digits(string)..].strip_prefix(b"x") {
+            Some(height) => atoi(height),
+            None => params.w,
+        };
     }
 
-    fn encode_params(params: &Params, full: bool) -> String {
-        format!("{}x{}{}", params.w, params.h, if full && params.legacy { "l" } else { "" })
+    fn encode_params(params: &Params, _full: bool) -> String {
+        format!("{}x{}", params.w, params.h)
     }
 
     fn configure(params: &Params) -> Vec<ConfigItem> {
         vec![
             ConfigItem::String { name: c"Width", kw: None, value: format!("{}", params.w) },
             ConfigItem::String { name: c"Height", kw: None, value: format!("{}", params.h) },
-            ConfigItem::Boolean {
-                name: c"Original generator (same boards as other versions, but very slow above 20x20)",
-                kw: None,
-                value: params.legacy,
-            },
         ]
     }
 
     fn custom_params(cfg: &ConfigValues) -> Params {
-        Params { w: atoi(cfg.string(0)), h: atoi(cfg.string(1)), legacy: cfg.boolean(2) }
+        Params { w: atoi(cfg.string(0)), h: atoi(cfg.string(1)) }
     }
 
     fn validate_params(params: &Params, _full: bool) -> Option<&'static CStr> {
@@ -1330,8 +1315,11 @@ impl Game for Filling {
         let (w, h) = (params.w as usize, params.h as usize);
         let mut board = vec![0i32; w * h];
 
-        make_board(&mut board, w, h, params.legacy, rs);
-        if w * h > SAME_AS_C_UP_TO && !params.legacy {
+        // Above a certain size the C's way of making a board takes too
+        // long, and another is used unless the original is asked for.
+        let legacy = original_generators();
+        make_board(&mut board, w, h, legacy, rs);
+        if w * h > SAME_AS_C_UP_TO && !legacy {
             minimize_large(&mut board, w, h, rs);
         } else {
             minimize_clue_set(&mut board, w, h, rs);
@@ -2166,8 +2154,8 @@ mod tests {
                 assert_eq!(ours, c_validate_params(p, full), "{p} full={full}");
             }
         }
-        assert_eq!(params("7"), Params { w: 7, h: 7, legacy: false });
-        assert_eq!(params("7x"), Params { w: 7, h: 0, legacy: false });
+        assert_eq!(params("7"), Params { w: 7, h: 7 });
+        assert_eq!(params("7x"), Params { w: 7, h: 0 });
         assert_eq!(Filling::encode_params(&params("12x5"), true), "12x5");
         assert_eq!(Filling::encode_params(&params("12x5"), false), "12x5");
     }
@@ -2321,7 +2309,7 @@ mod tests {
 
     #[test]
     fn presets_and_configuration() {
-        assert_eq!(Filling::default_params(), Params { w: 13, h: 9, legacy: false });
+        assert_eq!(Filling::default_params(), Params { w: 13, h: 9 });
         let names: Vec<String> = (0..).map_while(Filling::fetch_preset).map(|(n, _)| n).collect();
         assert_eq!(names, ["9x7", "13x9", "17x13"]);
         assert!(Filling::fetch_preset(-1).is_none());
@@ -3091,55 +3079,23 @@ mod tests {
     // ---- Large grids ----
 
     #[test]
-    fn the_original_generator_can_be_asked_for() {
-        // In the parameters, after the size; only where they are given
-        // in full, as it bears on making a puzzle and not on playing it.
-        let p = params("30x25l");
-        assert_eq!(p, Params { w: 30, h: 25, legacy: true });
-        assert_eq!(Filling::encode_params(&p, true), "30x25l");
-        assert_eq!(Filling::encode_params(&p, false), "30x25");
-        assert!(params("7l").legacy);
-        assert_eq!(params("7l").h, 7);
-        assert!(!params("30x25").legacy);
-        // Reading parameters without it turns it off.
-        let mut p = params("30x25l");
-        Filling::decode_params(&mut p, b"9x7");
-        assert!(!p.legacy);
-
-        // And on the screen for a custom size.
-        let cfg = Filling::configure(&p);
-        assert_eq!(cfg.len(), 3);
-        assert!(matches!(&cfg[2], ConfigItem::Boolean { name, value: false, .. }
-            if name.to_str().unwrap().starts_with("Original generator")));
-        assert!(matches!(&Filling::configure(&params("5x5l"))[2], ConfigItem::Boolean { value: true, .. }));
-
-        // The C carries the setting too (and takes no notice of it).
-        for p in ["9x7l", "30x25l", "7l", "5x5lx", "5lx5", "5x5 l"] {
-            for full in [false, true] {
-                let ours = Filling::encode_params(&params(p), full);
-                let theirs = with_c_params(p, |cp| unsafe {
-                    let enc = c().0.encode_params.unwrap()(cp, full);
-                    let out: String = CStr::from_ptr(enc).to_str().unwrap().into();
-                    free(enc as *mut c_void);
-                    out
-                });
-                assert_eq!(ours, theirs, "{p} {full}");
-            }
-        }
-        for seed in 0..2 {
-            compare(c(), &filling, Some("6x5l"), &format!("legacy{seed}"), seed, 150, KEYS);
-        }
-    }
-
-    #[test]
     fn the_original_generator_makes_the_c_puzzle_on_a_large_grid() {
+        use crate::util::with_original_generators;
         // 420 squares: past where the new way takes over.
-        assert_eq!(rust_desc("21x20l", "large"), c_desc("21x20", "large"));
+        let original = with_original_generators(true, || rust_desc("21x20", "large"));
+        assert_eq!(original, c_desc("21x20", "large"));
         // Left to itself, another puzzle.
-        assert_ne!(rust_desc("21x20", "large"), c_desc("21x20", "large"));
+        let new = with_original_generators(false, || rust_desc("21x20", "large"));
+        assert_ne!(new, original);
+        assert_eq!(rust_desc("21x20", "large"), new);
         // At sizes the C's way is kept for, the setting changes nothing.
-        assert_eq!(rust_desc("20x20l", "x"), rust_desc("20x20", "x"));
-        assert_eq!(rust_desc("9x7l", "x"), rust_desc("9x7", "x"));
+        for p in ["20x20", "9x7"] {
+            let original = with_original_generators(true, || rust_desc(p, "x"));
+            assert_eq!(original, with_original_generators(false, || rust_desc(p, "x")));
+        }
+        // It is no part of a game's parameters.
+        assert_eq!(Filling::configure(&params("30x25")).len(), 2);
+        assert_eq!(Filling::encode_params(&params("30x25"), true), "30x25");
     }
 
     #[test]

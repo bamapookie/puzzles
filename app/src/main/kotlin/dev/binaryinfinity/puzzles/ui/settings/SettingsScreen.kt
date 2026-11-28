@@ -111,6 +111,16 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                 )
             }
 
+            Header("New games")
+            SwitchRow(
+                "Original generators",
+                "Make every board the way other versions of the collection do, so that a random seed " +
+                    "gives the same board there and here. Large boards can then take minutes to make, " +
+                    "or never finish: Filling above 20x20, Pattern above about 40x40.",
+                settings.originalGenerators,
+                settings::updateOriginalGenerators,
+            )
+
             Header("Display")
             SwitchRow(
                 "Keep screen on",

@@ -236,3 +236,34 @@ mod tests {
         assert_eq!(scan_int(b",1"), None);
     }
 }
+
+/// Whether every board is to be made the way the original C makes it,
+/// whatever its size: the app's "Original generators" setting, which it
+/// passes down as the environment variable `PUZZLES_ORIGINAL_GENERATORS`.
+///
+/// A few puzzles have a quicker method of their own for sizes where the
+/// original takes minutes or never finishes. Their boards are then not
+/// the ones other versions of the collection make from the same seed,
+/// so the original method is kept and can be asked for.
+pub fn original_generators() -> bool {
+    #[cfg(test)]
+    if let Some(forced) = FORCED.with(|f| f.get()) {
+        return forced;
+    }
+    unsafe { crate::ffi::getenv_bool(c"PUZZLES_ORIGINAL_GENERATORS".as_ptr(), 0) != 0 }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static FORCED: core::cell::Cell<Option<bool>> = const { core::cell::Cell::new(None) };
+}
+
+/// Runs `f` with the "Original generators" setting on or off for the
+/// calling thread, whatever the environment says.
+#[cfg(test)]
+pub fn with_original_generators<T>(on: bool, f: impl FnOnce() -> T) -> T {
+    let before = FORCED.with(|c| c.replace(Some(on)));
+    let out = f();
+    FORCED.with(|c| c.set(before));
+    out
+}
