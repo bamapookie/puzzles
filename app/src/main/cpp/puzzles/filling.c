@@ -84,6 +84,10 @@ static bool verbose;
 
 struct game_params {
     int w, h;
+    /* Not used by this file: the Rust port makes grids of more than 400
+     * squares another way unless this is set. Carried here so that the
+     * two can be compared. */
+    bool legacy;
 };
 
 struct shared_state {
@@ -99,7 +103,7 @@ struct game_state {
 };
 
 static const struct game_params filling_defaults[3] = {
-    {9, 7}, {13, 9}, {17, 13}
+    {9, 7, false}, {13, 9, false}, {17, 13, false}
 };
 
 static game_params *default_params(void)
@@ -140,13 +144,18 @@ static void decode_params(game_params *ret, char const *string)
 {
     ret->w = ret->h = atoi(string);
     while (*string && isdigit((unsigned char) *string)) ++string;
-    if (*string == 'x') ret->h = atoi(++string);
+    if (*string == 'x') {
+	ret->h = atoi(++string);
+	while (*string && isdigit((unsigned char) *string)) ++string;
+    }
+    ret->legacy = (*string == 'l');
 }
 
 static char *encode_params(const game_params *params, bool full)
 {
     char buf[64];
-    sprintf(buf, "%dx%d", params->w, params->h);
+    sprintf(buf, "%dx%d%s", params->w, params->h,
+	    full && params->legacy ? "l" : "");
     return dupstr(buf);
 }
 
@@ -155,7 +164,7 @@ static config_item *game_configure(const game_params *params)
     config_item *ret;
     char buf[64];
 
-    ret = snewn(3, config_item);
+    ret = snewn(4, config_item);
 
     ret[0].name = _("Width");
     ret[0].type = C_STRING;
@@ -167,8 +176,11 @@ static config_item *game_configure(const game_params *params)
     sprintf(buf, "%d", params->h);
     ret[1].u.string.sval = dupstr(buf);
 
-    ret[2].name = NULL;
-    ret[2].type = C_END;
+    ret[2].name = _("Original generator (same boards as other versions, but very slow above 20x20)");
+    ret[2].type = C_BOOLEAN;
+    ret[2].u.boolean.bval = params->legacy;
+    ret[3].name = NULL;
+    ret[3].type = C_END;
 
     return ret;
 }
@@ -179,6 +191,7 @@ static game_params *custom_params(const config_item *cfg)
 
     ret->w = atoi(cfg[0].u.string.sval);
     ret->h = atoi(cfg[1].u.string.sval);
+    ret->legacy = cfg[2].u.boolean.bval;
 
     return ret;
 }

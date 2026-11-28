@@ -22,9 +22,16 @@ use core::fmt::Write;
 pub struct Params {
     w: i32,
     h: i32,
+    /// Make every board the way the C does, whatever its size. (See
+    /// `make_board`: above 20x20 that soon takes minutes.)
+    legacy: bool,
 }
 
-const PRESETS: [Params; 3] = [Params { w: 9, h: 7 }, Params { w: 13, h: 9 }, Params { w: 17, h: 13 }];
+const PRESETS: [Params; 3] = [
+    Params { w: 9, h: 7, legacy: false },
+    Params { w: 13, h: 9, legacy: false },
+    Params { w: 17, h: 13, legacy: false },
+];
 
 const EMPTY: i32 = 0;
 
@@ -238,6 +245,96 @@ fn merge_ones(board: &mut [i32], w: usize, h: usize) {
     }
 }
 
+/// The most squares a grid may have and still be made by the C's
+/// method, giving the C's puzzles. (20x20.)
+const SAME_AS_C_UP_TO: usize = 400;
+
+/// A random grid filled in validly, for grids too large for the C's
+/// method (see `make_board`). It goes the same way about it, joining
+/// squares into regions until no two of a size touch, but at a dead end
+/// it breaks up the one region in the way and carries on where the C
+/// starts the whole board again.
+fn make_large_board(board: &mut [i32], w: usize, h: usize, rs: &mut RandomState) {
+    let sz = w * h;
+    let maxsize = maxsize(w as i32, h as i32) as usize;
+
+    // Each square's region, named by one of its squares, and the
+    // squares of each region under its name.
+    let mut reg: Vec<usize> = (0..sz).collect();
+    let mut members: Vec<Vec<usize>> = (0..sz).map(|i| vec![i]).collect();
+    let mut order: Vec<usize> = (0..sz).collect();
+    rs.shuffle(&mut order);
+
+    loop {
+        let mut change = false;
+        for &at in &order {
+            let square = reg[at];
+            let size = members[square].len();
+            let mut error = false;
+            // The smallest neighbour there is room to join, and the same
+            // passing over a tenth of them at random, for variety.
+            let mut any: Option<usize> = None;
+            let mut merge: Option<usize> = None;
+
+            let mut directions = [0usize, 1, 2, 3];
+            rs.shuffle(&mut directions);
+            for &d in &directions {
+                let Some(n) = neighbour(w, h, at, d) else { continue };
+                let nb = reg[n];
+                if nb == square {
+                    continue;
+                }
+                let nb_size = members[nb].len();
+                if nb_size == size {
+                    error = true;
+                }
+                if size + nb_size > maxsize {
+                    continue;
+                }
+                if any.is_none_or(|a| nb_size < members[a].len()) {
+                    any = Some(nb);
+                }
+                if merge.is_none_or(|m| nb_size < members[m].len()) && rs.upto(10) != 0 {
+                    merge = Some(nb);
+                }
+            }
+
+            if !error {
+                continue;
+            }
+            change = true;
+            match merge.or(any) {
+                Some(other) => {
+                    // The smaller goes into the larger.
+                    let (from, to) =
+                        if members[other].len() > size { (square, other) } else { (other, square) };
+                    let moved = core::mem::take(&mut members[from]);
+                    for &m in &moved {
+                        reg[m] = to;
+                    }
+                    members[to].extend(moved);
+                }
+                None => {
+                    // Nothing it can join: back to single squares.
+                    let freed = core::mem::take(&mut members[square]);
+                    for m in freed {
+                        reg[m] = m;
+                        members[m] = vec![m];
+                    }
+                }
+            }
+        }
+        if !change {
+            break;
+        }
+    }
+
+    for (i, b) in board.iter_mut().enumerate() {
+        *b = members[reg[i]].len() as i32;
+    }
+    merge_ones(board, w, h);
+}
+
 /// A random grid filled in validly.
 ///
 /// Squares are joined into regions at random until no two regions of
@@ -248,9 +345,14 @@ fn merge_ones(board: &mut [i32], w: usize, h: usize) {
 /// fraction of a second at 20x20, several seconds at 25x25, minutes at
 /// 30x30. The C is the same, and every try draws random numbers, so
 /// there is no making the same boards any quicker than by a small
-/// factor.
-fn make_board(board: &mut [i32], w: usize, h: usize, rs: &mut RandomState) {
+/// factor. So above `SAME_AS_C_UP_TO` squares the boards are made
+/// another way, and are not the C's.
+fn make_board(board: &mut [i32], w: usize, h: usize, legacy: bool, rs: &mut RandomState) {
     let sz = w * h;
+    if sz > SAME_AS_C_UP_TO && !legacy {
+        make_large_board(board, w, h, rs);
+        return;
+    }
     let maxsize = maxsize(w as i32, h as i32) as usize;
 
     // The board is used at first for the squares in a random order.
@@ -951,24 +1053,32 @@ impl Game for Filling {
     fn decode_params(params: &mut Params, string: &[u8]) {
         params.w = atoi(string);
         params.h = params.w;
-        if let Some(rest) = string[digits(string)..].strip_prefix(b"x") {
-            params.h = atoi(rest);
+        let mut rest = &string[digits(string)..];
+        if let Some(height) = rest.strip_prefix(b"x") {
+            params.h = atoi(height);
+            rest = &height[digits(height)..];
         }
+        params.legacy = rest.first() == Some(&b'l');
     }
 
-    fn encode_params(params: &Params, _full: bool) -> String {
-        format!("{}x{}", params.w, params.h)
+    fn encode_params(params: &Params, full: bool) -> String {
+        format!("{}x{}{}", params.w, params.h, if full && params.legacy { "l" } else { "" })
     }
 
     fn configure(params: &Params) -> Vec<ConfigItem> {
         vec![
             ConfigItem::String { name: c"Width", kw: None, value: format!("{}", params.w) },
             ConfigItem::String { name: c"Height", kw: None, value: format!("{}", params.h) },
+            ConfigItem::Boolean {
+                name: c"Original generator (same boards as other versions, but very slow above 20x20)",
+                kw: None,
+                value: params.legacy,
+            },
         ]
     }
 
     fn custom_params(cfg: &ConfigValues) -> Params {
-        Params { w: atoi(cfg.string(0)), h: atoi(cfg.string(1)) }
+        Params { w: atoi(cfg.string(0)), h: atoi(cfg.string(1)), legacy: cfg.boolean(2) }
     }
 
     fn validate_params(params: &Params, _full: bool) -> Option<&'static CStr> {
@@ -988,7 +1098,7 @@ impl Game for Filling {
         let (w, h) = (params.w as usize, params.h as usize);
         let mut board = vec![0i32; w * h];
 
-        make_board(&mut board, w, h, rs);
+        make_board(&mut board, w, h, params.legacy, rs);
         minimize_clue_set(&mut board, w, h, rs);
 
         let mut desc = String::new();
@@ -1804,6 +1914,10 @@ mod tests {
             "x",
             "x5",
             "46341x46341",
+            "5x5l",
+            "30x30l",
+            "7l",
+            "0l",
             "65536x65536",
             "2147483647x1",
             "2147483647x2",
@@ -1816,8 +1930,8 @@ mod tests {
                 assert_eq!(ours, c_validate_params(p, full), "{p} full={full}");
             }
         }
-        assert_eq!(params("7"), Params { w: 7, h: 7 });
-        assert_eq!(params("7x"), Params { w: 7, h: 0 });
+        assert_eq!(params("7"), Params { w: 7, h: 7, legacy: false });
+        assert_eq!(params("7x"), Params { w: 7, h: 0, legacy: false });
         assert_eq!(Filling::encode_params(&params("12x5"), true), "12x5");
         assert_eq!(Filling::encode_params(&params("12x5"), false), "12x5");
     }
@@ -1971,7 +2085,7 @@ mod tests {
 
     #[test]
     fn presets_and_configuration() {
-        assert_eq!(Filling::default_params(), Params { w: 13, h: 9 });
+        assert_eq!(Filling::default_params(), Params { w: 13, h: 9, legacy: false });
         let names: Vec<String> = (0..).map_while(Filling::fetch_preset).map(|(n, _)| n).collect();
         assert_eq!(names, ["9x7", "13x9", "17x13"]);
         assert!(Filling::fetch_preset(-1).is_none());
@@ -2046,7 +2160,7 @@ mod tests {
         {
             for _ in 0..8 {
                 let mut board = vec![0; w * h];
-                make_board(&mut board, w, h, &mut rs);
+                make_board(&mut board, w, h, false, &mut rs);
                 assert!(valid(&board, w, h), "{w}x{h} {board:?}");
                 assert!(board.iter().all(|&n| n <= maxsize(w as i32, h as i32)));
             }
@@ -2139,8 +2253,7 @@ mod tests {
 
     #[test]
     fn large_grids_are_made_and_solved() {
-        // (Not much larger than this: see the note on `make_board`.)
-        for p in ["20x20", "24x16"] {
+        for p in ["20x20", "24x16", "26x20"] {
             let desc = rust_desc(p, "large");
             let par = params(p);
             let answer = solved(p, &desc).unwrap();
@@ -2227,7 +2340,7 @@ mod tests {
     /// A valid board with some of its squares emptied.
     fn holed(w: usize, h: usize, rs: &mut RandomState, keep_in: u32) -> Vec<i32> {
         let mut b = vec![0; w * h];
-        make_board(&mut b, w, h, rs);
+        make_board(&mut b, w, h, false, rs);
         for n in b.iter_mut() {
             if rs.upto(keep_in as _) != 0 {
                 *n = 0;
@@ -2737,5 +2850,84 @@ mod tests {
         // Corners where a line ends at a square it does not run along.
         assert!(f[2] & BORDER_DL != 0);
         assert!(f[5] & BORDER_UL != 0);
+    }
+
+    // ---- Large grids ----
+
+    #[test]
+    fn the_original_generator_can_be_asked_for() {
+        // In the parameters, after the size; only where they are given
+        // in full, as it bears on making a puzzle and not on playing it.
+        let p = params("30x25l");
+        assert_eq!(p, Params { w: 30, h: 25, legacy: true });
+        assert_eq!(Filling::encode_params(&p, true), "30x25l");
+        assert_eq!(Filling::encode_params(&p, false), "30x25");
+        assert!(params("7l").legacy);
+        assert_eq!(params("7l").h, 7);
+        assert!(!params("30x25").legacy);
+        // Reading parameters without it turns it off.
+        let mut p = params("30x25l");
+        Filling::decode_params(&mut p, b"9x7");
+        assert!(!p.legacy);
+
+        // And on the screen for a custom size.
+        let cfg = Filling::configure(&p);
+        assert_eq!(cfg.len(), 3);
+        assert!(matches!(&cfg[2], ConfigItem::Boolean { name, value: false, .. }
+            if name.to_str().unwrap().starts_with("Original generator")));
+        assert!(matches!(&Filling::configure(&params("5x5l"))[2], ConfigItem::Boolean { value: true, .. }));
+
+        // The C carries the setting too (and takes no notice of it).
+        for p in ["9x7l", "30x25l", "7l", "5x5lx", "5lx5", "5x5 l"] {
+            for full in [false, true] {
+                let ours = Filling::encode_params(&params(p), full);
+                let theirs = with_c_params(p, |cp| unsafe {
+                    let enc = c().0.encode_params.unwrap()(cp, full);
+                    let out: String = CStr::from_ptr(enc).to_str().unwrap().into();
+                    free(enc as *mut c_void);
+                    out
+                });
+                assert_eq!(ours, theirs, "{p} {full}");
+            }
+        }
+        for seed in 0..2 {
+            compare(c(), &filling, Some("6x5l"), &format!("legacy{seed}"), seed, 150, KEYS);
+        }
+    }
+
+    #[test]
+    fn the_original_generator_makes_the_c_puzzle_on_a_large_grid() {
+        // 420 squares: past where the new way takes over.
+        assert_eq!(rust_desc("21x20l", "large"), c_desc("21x20", "large"));
+        // Left to itself, another puzzle.
+        assert_ne!(rust_desc("21x20", "large"), c_desc("21x20", "large"));
+        // At sizes the C's way is kept for, the setting changes nothing.
+        assert_eq!(rust_desc("20x20l", "x"), rust_desc("20x20", "x"));
+        assert_eq!(rust_desc("9x7l", "x"), rust_desc("9x7", "x"));
+    }
+
+    #[test]
+    fn large_boards_are_valid_and_much_like_small_ones() {
+        let mut rs = RandomState::new(b"large boards");
+        for (w, h) in [(21, 20), (30, 30), (50, 40), (3, 200), (100, 100)] {
+            let mut board = vec![0; w * h];
+            make_board(&mut board, w, h, false, &mut rs);
+            assert!(valid(&board, w, h), "{w}x{h}");
+            assert!(board.iter().all(|&n| (1..=9).contains(&n)));
+            // Every size of region turns up, and single squares are few.
+            for n in 1..=9 {
+                assert!(board.contains(&n), "{w}x{h}: no {n}");
+            }
+            let ones = board.iter().filter(|&&n| n == 1).count();
+            assert!(ones * 20 < w * h, "{w}x{h}: {ones} ones");
+        }
+        // The same seed gives the same board.
+        let make = || {
+            let mut rs = RandomState::new(b"again");
+            let mut board = vec![0; 900];
+            make_board(&mut board, 30, 30, false, &mut rs);
+            board
+        };
+        assert_eq!(make(), make());
     }
 }
