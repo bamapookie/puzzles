@@ -10,6 +10,12 @@ extern "C" {
     pub fn free(ptr: *mut c_void);
     pub fn posix_memalign(out: *mut *mut c_void, align: usize, size: usize) -> c_int;
     pub fn abort() -> !;
+
+    // The C library's maths functions: `core` has none of its own, and
+    // the results must be the ones the C code got.
+    pub fn sqrt(x: f64) -> f64;
+    pub fn cosf(x: f32) -> f32;
+    pub fn sinf(x: f32) -> f32;
 }
 
 #[cfg(not(test))]

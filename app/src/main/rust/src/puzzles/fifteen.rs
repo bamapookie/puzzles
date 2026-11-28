@@ -5,7 +5,7 @@
 use crate::ffi;
 use crate::game::{ConfigItem, ConfigValues, Drawing, Frontend, Game, KeyLabel, Move, NewDesc};
 use crate::random::RandomState;
-use crate::util::{atoi, digits, scan_int};
+use crate::util::{atoi, digits, permutation_is_odd, scan_int};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -92,30 +92,6 @@ fn required_parity(w: i32, h: i32, gap: i32) -> bool {
     (((gap % w - (w - 1)) ^ (gap / w - (h - 1)) ^ (w * h + 1)) & 1) != 0
 }
 
-/// Whether `perm`, a permutation of `0..perm.len()`, is odd.
-///
-/// A permutation with `c` cycles (counting fixed points) on `n` elements
-/// is a product of `n - c` transpositions, which takes linear time to
-/// count; the original counted inversions, which is quadratic and far too
-/// slow for very large boards.
-fn perm_parity(perm: &[i32]) -> bool {
-    let n = perm.len();
-    let mut seen = vec![false; n];
-    let mut cycles = 0;
-    for start in 0..n {
-        if seen[start] {
-            continue;
-        }
-        cycles += 1;
-        let mut i = start;
-        while !seen[i] {
-            seen[i] = true;
-            i = perm[i] as usize;
-        }
-    }
-    (n - cycles) % 2 == 1
-}
-
 fn is_completed(tiles: &[i32]) -> bool {
     let n = tiles.len();
     tiles.iter().enumerate().all(|(p, &t)| t == if p < n - 1 { p as i32 + 1 } else { 0 })
@@ -183,8 +159,6 @@ fn next_move_3x2(ax: i32, ay: i32, bx: i32, by: i32, gx: i32, gy: i32) -> (i32, 
 /// and belongs at (tx, ty); the one after it is at (ox, oy); the gap is at
 /// (gx, gy); the board is `w` wide. Returns the direction (dx, dy) in which
 /// to move the gap.
-// The branches are kept as in the original, which the comments refer to.
-#[allow(clippy::too_many_arguments, clippy::collapsible_else_if, clippy::if_same_then_else)]
 fn next_move(nx: i32, ny: i32, ox: i32, oy: i32, gx: i32, gy: i32, tx: i32, ty: i32, w: i32) -> (i32, i32) {
     let to_tile_x = if gx < nx { 1 } else { -1 };
     let to_goal_x = if gx < tx { 1 } else { -1 };
@@ -482,10 +456,10 @@ impl Game for Fifteen {
             let parity = required_parity(params.w, params.h, gap as i32);
             tiles[x1] = p1 as i32;
             tiles[x2] = p2 as i32;
-            if perm_parity(&tiles) != parity {
+            if permutation_is_odd(&tiles) != parity {
                 tiles[x1] = p2 as i32;
                 tiles[x2] = p1 as i32;
-                debug_assert!(perm_parity(&tiles) == parity);
+                debug_assert!(permutation_is_odd(&tiles) == parity);
             }
 
             if !is_completed(&tiles) {
@@ -638,7 +612,7 @@ impl Game for Fifteen {
             if ui.invert_cursor {
                 button = flip_cursor(button);
             }
-            crate::game::move_cursor(button, &mut nx, &mut ny, state.w, state.h, false);
+            crate::game::move_cursor(button, &mut nx, &mut ny, state.w, state.h, false, None);
         } else if (button == 'h' as i32 || button == 'H' as i32) && state.completed == 0 {
             match compute_hint(state) {
                 Some((hx, hy)) => {
@@ -899,17 +873,6 @@ mod tests {
         unsafe { &*core::ptr::addr_of!(cref_fifteen) }
     }
 
-    /// Counts inversions, as the C does.
-    fn perm_parity_by_inversions(perm: &[i32]) -> bool {
-        let mut odd = false;
-        for i in 0..perm.len() {
-            for j in i + 1..perm.len() {
-                odd ^= perm[i] > perm[j];
-            }
-        }
-        odd
-    }
-
     #[test]
     fn matches_c_on_presets_and_odd_sizes() {
         for params in [
@@ -969,20 +932,6 @@ mod tests {
     }
 
     #[test]
-    fn parity_by_cycles_agrees_with_counting_inversions() {
-        let mut rs = RandomState::new(b"parity");
-        for n in 1..40usize {
-            for _ in 0..20 {
-                let mut perm: Vec<i32> = (0..n as i32).collect();
-                for i in (1..n).rev() {
-                    perm.swap(i, rs.upto(i as u64 + 1) as usize);
-                }
-                assert_eq!(perm_parity(&perm), perm_parity_by_inversions(&perm), "{perm:?}");
-            }
-        }
-    }
-
-    #[test]
     fn generated_games_are_valid_solvable_and_unsolved() {
         let mut rs = RandomState::new(b"generate");
         for (w, h) in [(2, 2), (3, 2), (2, 5), (4, 4), (7, 6), (25, 31)] {
@@ -993,7 +942,7 @@ mod tests {
                 let state = Fifteen::new_game(&params, desc.as_bytes());
                 assert_eq!(state.completed, 0);
                 assert!(!is_completed(&state.tiles));
-                assert_eq!(perm_parity(&state.tiles), required_parity(w, h, state.gap_pos), "{desc}");
+                assert_eq!(permutation_is_odd(&state.tiles), required_parity(w, h, state.gap_pos), "{desc}");
             }
         }
     }

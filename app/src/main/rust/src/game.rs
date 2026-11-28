@@ -67,6 +67,7 @@ pub struct KeyLabel {
 }
 
 /// What `interpret_move` made of an input event.
+#[derive(Debug, PartialEq, Eq)]
 pub enum Move {
     /// The puzzle has no use for this input.
     Unused,
@@ -133,7 +134,6 @@ impl Drawing {
     pub fn thick_line(&mut self, thickness: f32, x1: f32, y1: f32, x2: f32, y2: f32, colour: i32) {
         unsafe { ffi::draw_thick_line(self.0, thickness, x1, y1, x2, y2, colour) }
     }
-    #[allow(clippy::too_many_arguments)]
     pub fn text(
         &mut self,
         x: i32,
@@ -186,10 +186,43 @@ fn with_c_str<R>(s: &str, f: impl FnOnce(*const c_char) -> R) -> R {
     }
 }
 
-/// Moves the keyboard cursor as `move_cursor` in `misc.c` does.
-pub fn move_cursor(button: i32, x: &mut i32, y: &mut i32, maxw: i32, maxh: i32, wrap: bool) {
-    unsafe {
-        ffi::move_cursor(button, x, y, maxw, maxh, wrap, ptr::null_mut());
+/// Moves a keyboard cursor in response to an arrow key, as `move_cursor`
+/// in `misc.c` does: the position is clamped to the grid, or wraps round.
+/// If `visible` is given and false, the cursor is made visible.
+pub fn move_cursor(
+    button: i32,
+    x: &mut i32,
+    y: &mut i32,
+    maxw: i32,
+    maxh: i32,
+    wrap: bool,
+    visible: Option<&mut bool>,
+) -> Move {
+    let (ox, oy) = (*x, *y);
+    let (dx, dy) = match button {
+        ffi::CURSOR_UP => (0, -1),
+        ffi::CURSOR_DOWN => (0, 1),
+        ffi::CURSOR_RIGHT => (1, 0),
+        ffi::CURSOR_LEFT => (-1, 0),
+        _ => return Move::Unused,
+    };
+    if wrap {
+        *x = (*x + dx + maxw) % maxw;
+        *y = (*y + dy + maxh) % maxh;
+    } else {
+        *x = (*x + dx).max(0).min(maxw - 1);
+        *y = (*y + dy).max(0).min(maxh - 1);
+    }
+    if let Some(visible) = visible {
+        if !*visible {
+            *visible = true;
+            return Move::UiUpdate;
+        }
+    }
+    if *x != ox || *y != oy {
+        Move::UiUpdate
+    } else {
+        Move::NoEffect
     }
 }
 
@@ -217,6 +250,8 @@ pub trait Game: 'static {
     const HAS_UI_ENCODING: bool = false;
     /// Whether the puzzle names its buttons itself (`current_key_label`).
     const HAS_KEY_LABELS: bool = false;
+    /// Whether the puzzle says which buttons it wants (`request_keys`).
+    const HAS_REQUEST_KEYS: bool = true;
     /// Whether the cursor can be shown and hidden by the front end.
     const HAS_CURSOR_VISIBILITY: bool = false;
 
@@ -249,7 +284,9 @@ pub trait Game: 'static {
     }
     fn decode_ui(_ui: &mut Self::Ui, _encoding: &[u8], _state: Option<&Self::State>) {}
     /// The buttons to offer, and one of the `ANDROID_ARROWS_*` modes.
-    fn request_keys(params: &Self::Params) -> (Vec<KeyLabel>, i32);
+    fn request_keys(_params: &Self::Params) -> (Vec<KeyLabel>, i32) {
+        unreachable!()
+    }
     fn set_cursor_visibility(_ui: &mut Self::Ui, _visible: bool) {}
     /// Called when the current state changes; returns whether the puzzle
     /// has just been completed by the player.
@@ -272,7 +309,6 @@ pub trait Game: 'static {
     fn colours(fe: &Frontend) -> Vec<f32>;
     fn new_drawstate(dr: &mut Drawing, state: &Self::State) -> Self::DrawState;
     fn free_drawstate(_dr: &mut Drawing, _ds: Self::DrawState) {}
-    #[allow(clippy::too_many_arguments)]
     fn redraw(
         dr: &mut Drawing,
         ds: &mut Self::DrawState,
@@ -741,7 +777,7 @@ pub const fn table<G: Game>() -> GameTable {
         free_ui: Some(shims::free_ui::<G>),
         encode_ui: if G::HAS_UI_ENCODING { Some(shims::encode_ui::<G>) } else { None },
         decode_ui: if G::HAS_UI_ENCODING { Some(shims::decode_ui::<G>) } else { None },
-        request_keys: Some(shims::request_keys::<G>),
+        request_keys: if G::HAS_REQUEST_KEYS { Some(shims::request_keys::<G>) } else { None },
         android_cursor_visibility: if G::HAS_CURSOR_VISIBILITY {
             Some(shims::android_cursor_visibility::<G>)
         } else {
@@ -767,4 +803,61 @@ pub const fn table<G: Game>() -> GameTable {
         timing_state: if G::IS_TIMED { Some(shims::timing_state::<G>) } else { None },
         flags: G::FLAGS,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_cursor_matches_c() {
+        let buttons = [
+            ffi::CURSOR_UP,
+            ffi::CURSOR_DOWN,
+            ffi::CURSOR_LEFT,
+            ffi::CURSOR_RIGHT,
+            ffi::CURSOR_SELECT,
+            'x' as i32,
+        ];
+        for (maxw, maxh) in [(1, 1), (2, 3), (5, 4)] {
+            for x0 in -1..=maxw {
+                for y0 in -1..=maxh {
+                    for button in buttons {
+                        for wrap in [false, true] {
+                            for visible in [None, Some(false), Some(true)] {
+                                let (mut cx, mut cy, mut cv) = (x0, y0, visible.unwrap_or(false));
+                                let c = unsafe {
+                                    let v = if visible.is_some() {
+                                        &mut cv as *mut bool
+                                    } else {
+                                        ptr::null_mut()
+                                    };
+                                    ffi::move_cursor(button, &mut cx, &mut cy, maxw, maxh, wrap, v)
+                                };
+                                let c = if c == ptr::addr_of_mut!(ffi::MOVE_UNUSED) as *mut c_char {
+                                    Move::Unused
+                                } else if c == ptr::addr_of_mut!(ffi::MOVE_NO_EFFECT) as *mut c_char {
+                                    Move::NoEffect
+                                } else {
+                                    assert!(c == ptr::addr_of_mut!(ffi::MOVE_UI_UPDATE) as *mut c_char);
+                                    Move::UiUpdate
+                                };
+                                let (mut rx, mut ry, mut rv) = (x0, y0, visible.unwrap_or(false));
+                                let r = move_cursor(
+                                    button,
+                                    &mut rx,
+                                    &mut ry,
+                                    maxw,
+                                    maxh,
+                                    wrap,
+                                    visible.map(|_| &mut rv),
+                                );
+                                assert_eq!((c, cx, cy, cv), (r, rx, ry, rv));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

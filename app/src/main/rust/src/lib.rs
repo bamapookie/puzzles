@@ -11,6 +11,17 @@
 //! allocates and the other way round.
 
 #![cfg_attr(not(test), no_std)]
+// The ports are meant to be read side by side with the C they replace, so
+// these purely stylistic lints give way to keeping the same shape.
+#![allow(
+    clippy::collapsible_else_if,
+    clippy::collapsible_if,
+    clippy::if_same_then_else,
+    clippy::int_plus_one,
+    clippy::manual_range_contains,
+    clippy::needless_range_loop,
+    clippy::too_many_arguments
+)]
 
 extern crate alloc;
 

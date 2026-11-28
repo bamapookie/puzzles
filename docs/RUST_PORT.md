@@ -9,6 +9,8 @@ shippable after every step. This document describes how a port is done and what 
 | --- | --- | --- |
 | `random.c` (SHA-1 and the random number generator) | `src/random.rs` | Bit for bit identical. |
 | `fifteen.c` | `src/puzzles/fifteen.rs` | Solvability check is now linear instead of quadratic. |
+| `sixteen.c` | `src/puzzles/sixteen.rs` | Same faster solvability check. |
+| `twiddle.c` | `src/puzzles/twiddle.rs` | |
 
 Everything else is still the C in `app/src/main/cpp/puzzles/`.
 
@@ -56,6 +58,11 @@ through it swaps their saved games so that each has to load the other's.
 Each puzzle is compared this way across its presets, awkward small sizes and large custom sizes,
 with many seeds each. On top of that each port has ordinary unit tests for its own logic (that
 generated puzzles are valid and solvable, that bad input is rejected, and so on).
+
+Drawing that goes through floating point (rotation animations, for example) is identical on the
+platform the tests run on. On other processors the C compiler was free to fuse a multiply and an
+add into one instruction, which Rust never does, so a frame of an animation may round a coordinate
+a pixel differently there. Game logic uses integers and is not affected.
 
 A deliberate improvement over the C, such as a faster algorithm, is allowed only where the results
 stay identical, and it needs a test that shows they do.
