@@ -1,4 +1,5 @@
 pub mod blackbox;
+pub mod bridges;
 pub mod cube;
 pub mod dominosa;
 pub mod fifteen;

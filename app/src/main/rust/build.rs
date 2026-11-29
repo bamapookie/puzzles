@@ -68,6 +68,7 @@ mod reference {
         ("rect.c", &["rect"]),
         ("tracks.c", &["tracks"]),
         ("pearl.c", &["pearl"]),
+        ("bridges.c", &["bridges"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

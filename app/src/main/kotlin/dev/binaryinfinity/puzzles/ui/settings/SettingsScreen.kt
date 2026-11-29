@@ -117,7 +117,9 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                 "Make every board the way other versions of the collection do, so that a random seed " +
                     "gives the same board there and here. Large boards can then take minutes to make, " +
                     "or never finish: Undead above 54 squares, Magnets above about 15x15, Filling above " +
-                    "20x20, Tents above about 22x22, Signpost above about 25x25, Pattern above about 40x40.",
+                    "20x20, Pearl above 100 squares, Tents above about 22x22, Signpost above about 25x25, " +
+                    "Tracks above 30x30 (20x20 at Hard), Pattern above about 40x40. Bridges above 40x40 " +
+                    "comes out nearly empty.",
                 settings.originalGenerators,
                 settings::updateOriginalGenerators,
             )
