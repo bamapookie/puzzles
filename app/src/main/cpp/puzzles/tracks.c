@@ -1692,6 +1692,18 @@ static bool game_can_format_as_text_now(const game_params *params)
     return true;
 }
 
+/*
+ * The character for a clue: a digit, then letters and whatever follows
+ * them. (A clue over 71, as on a large board, used to come out as a
+ * byte that is not a character at all: it is a question mark now.)
+ */
+static char clue_char(int n)
+{
+    if (n < -16 || n > 71)
+        return '?';
+    return (char)(n < 10 ? '0' + n : 'A' + n - 10);
+}
+
 static char *game_text_format(const game_state *state)
 {
     char *ret, *p;
@@ -1705,9 +1717,7 @@ static char *game_text_format(const game_state *state)
     *p++ = ' ';
     *p++ = ' ';
     for (x = 0; x < w; x++) {
-        *p++ = (state->numbers->numbers[x] < 10 ?
-                '0' + state->numbers->numbers[x] :
-                'A' + state->numbers->numbers[x] - 10);
+        *p++ = clue_char(state->numbers->numbers[x]);
         *p++ = ' ';
     }
     *p++ = '\n';
@@ -1741,9 +1751,7 @@ static char *game_text_format(const game_state *state)
             } else
                 *p++ = '|';
         }
-        *p++ = (state->numbers->numbers[w+y] < 10 ?
-                '0' + state->numbers->numbers[w+y] :
-                'A' + state->numbers->numbers[w+y] - 10);
+        *p++ = clue_char(state->numbers->numbers[w+y]);
         *p++ = '\n';
 
         if (y == h-1) continue;
@@ -2022,6 +2030,9 @@ static game_ui *new_ui(const game_state *state)
     ui->notrack = false;
     ui->dragging = false;
     ui->drag_sx = ui->drag_sy = ui->drag_ex = ui->drag_ey = -1;
+    /* (These were left unset, and read by a button release that no
+     * press on the grid came before.) */
+    ui->clickx = ui->clicky = -1;
     ui->cursor_active = getenv_bool("PUZZLES_SHOW_CURSOR", false);
     ui->curx = ui->cury = 1;
 
@@ -2058,7 +2069,9 @@ static bool game_changed_state(game_ui *ui, const game_state *oldstate,
 
 #define COORD(x) ( (x+1) * TILE_SIZE + BORDER )
 #define CENTERED_COORD(x) ( COORD(x) + TILE_SIZE/2 )
-#define FROMCOORD(x) ( ((x) < BORDER) ? -1 : ( ((x) - BORDER) / TILE_SIZE) - 1 )
+/* (Squares under six pixels have a TILE_SIZE of zero, which this used
+ * to divide by: nothing is on the grid then.) */
+#define FROMCOORD(x) ( ((x) < BORDER || TILE_SIZE == 0) ? -1 : ( ((x) - BORDER) / TILE_SIZE) - 1 )
 
 #define DS_DSHIFT 4     /* R/U/L/D shift, for drag-in-progress flags */
 

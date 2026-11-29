@@ -1166,6 +1166,13 @@ static char *new_game_desc(const game_params *params_in, random_state *rs,
         if (params2->w < 2 && params->w >= 2) params2->w = 2;
         params2->h = (int)((float)params->h / (1.0F + params->expandfactor));
         if (params2->h < 2 && params->h >= 2) params2->h = 2;
+        /*
+         * A side of 1 stays 1. With any expansion factor it came out
+         * as 0, and the expansion below then asked for an array of -1
+         * entries.
+         */
+        if (params2->w < 1) params2->w = 1;
+        if (params2->h < 1) params2->h = 1;
 
         grid = snewn(params2->w * params2->h, int);
 
@@ -2225,6 +2232,15 @@ static void free_ui(game_ui *ui)
 
 static void android_cursor_visibility(game_ui *ui, int visible)
 {
+    /*
+     * A drag begun with the keyboard ends when the cursor is hidden:
+     * left going, the next press of Enter or Backspace failed an
+     * assertion in interpret_move.
+     */
+    if (!visible && ui->cur_dragging) {
+        reset_ui(ui);
+        ui->cur_dragging = false;
+    }
     ui->cur_visible = visible;
 }
 

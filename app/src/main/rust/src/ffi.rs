@@ -267,6 +267,15 @@ extern "C" {
         y2: f32,
         colour: c_int,
     );
+    pub fn draw_thick_circle(
+        dr: *mut drawing,
+        thickness: f32,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        fillcolour: c_int,
+        outlinecolour: c_int,
+    );
     pub fn clip(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int);
     pub fn unclip(dr: *mut drawing);
     pub fn draw_update(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int);

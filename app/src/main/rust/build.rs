@@ -64,6 +64,10 @@ mod reference {
         ("signpost.c", &["signpost"]),
         ("magnets.c", &["magnets"]),
         ("tents.c", &["tents"]),
+        ("undead.c", &["undead"]),
+        ("rect.c", &["rect"]),
+        ("tracks.c", &["tracks"]),
+        ("pearl.c", &["pearl"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
@@ -82,6 +86,13 @@ mod reference {
         "matching.c",
         "sort.c",
         "combi.c",
+        "loopgen.c",
+        "grid.c",
+        "tdq.c",
+        "penrose.c",
+        "penrose-legacy.c",
+        "hat.c",
+        "spectre.c",
     ];
 
     pub fn build() {

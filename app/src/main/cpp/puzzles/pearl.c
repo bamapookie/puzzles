@@ -1936,7 +1936,14 @@ static game_ui *new_ui(const game_state *state)
     game_ui *ui = snew(game_ui);
 
     ui->ndragcoords = -1;
-    ui->dragcoords = state ? snewn(state->shared->sz, int) : NULL;
+    /*
+     * Two more than the squares of the board: a drag that goes
+     * through every square and back to its start has one more entry
+     * than there are squares, and update_ui_drag writes one beyond
+     * the end to try a loop out. (This array was sz long, and both of
+     * those wrote past it.)
+     */
+    ui->dragcoords = state ? snewn(state->shared->sz + 2, int) : NULL;
     ui->cursor_active = getenv_bool("PUZZLES_SHOW_CURSOR", false);
     ui->curx = ui->cury = 0;
 
@@ -2084,7 +2091,7 @@ static void interpret_ui_drag(const game_state *state, const game_ui *ui,
 static void update_ui_drag(const game_state *state, game_ui *ui,
                            int gx, int gy)
 {
-    int /* sz = state->shared->sz, */ w = state->shared->w;
+    int sz = state->shared->sz, w = state->shared->w;
     int i, ox, oy, pos;
     int lastpos;
 
@@ -2162,6 +2169,14 @@ static void update_ui_drag(const game_state *state, game_ui *ui,
              * over those marks.
              */
             if (state->marks[oy*w+ox] & dir)
+                break;
+            /*
+             * Nor go on once the list is full. A move of several
+             * squares is not checked against the squares it passes
+             * over, so a path can cross itself and grow longer than
+             * the board; this used to run off the end of dragcoords.
+             */
+            if (ui->ndragcoords >= sz + 1)
                 break;
             ox += dx;
             oy += dy;
