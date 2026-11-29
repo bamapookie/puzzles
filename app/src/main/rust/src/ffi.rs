@@ -312,6 +312,9 @@ extern "C" {
         visible: *mut bool,
     ) -> *mut c_char;
     pub fn getenv_bool(name: *const c_char, dflt: c_int) -> c_int;
+    pub fn preset_menu_new() -> *mut preset_menu;
+    pub fn preset_menu_add_submenu(parent: *mut preset_menu, title: *mut c_char) -> *mut preset_menu;
+    pub fn preset_menu_add_preset(menu: *mut preset_menu, title: *mut c_char, params: *mut game_params);
     /// Supplied by the front end: a block of unpredictable bytes, which the
     /// caller frees.
     pub fn get_random_seed(randseed: *mut *mut c_void, randseedsize: *mut c_int);

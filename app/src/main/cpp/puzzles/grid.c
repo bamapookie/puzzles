@@ -3685,8 +3685,15 @@ static const char *grid_desc_to_spectre_params(
 {
     size_t i;
 
+    /* (Set before anything is returned: the caller frees it. And a
+     * description of one character has no coordinates to take two
+     * from.) */
+    sp->coords = NULL;
+
     if (!*desc)
         return "empty grid description";
+    if (!desc[1])
+        return "expected at least one numeric coordinate";
 
     sp->ncoords = strlen(desc) - 2;
     sp->coords = snewn(sp->ncoords, unsigned char);

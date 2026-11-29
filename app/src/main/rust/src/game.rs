@@ -79,6 +79,12 @@ pub enum Move {
     Make(String),
 }
 
+/// An entry of a puzzle's own menu of presets (`Game::preset_menu`).
+pub enum PresetEntry<P> {
+    Preset(String, P),
+    Submenu(String, Vec<PresetEntry<P>>),
+}
+
 /// A generated puzzle: its description and any extra data for the solver.
 pub struct NewDesc {
     pub desc: String,
@@ -432,8 +438,15 @@ pub trait Game: 'static {
     /// Whether the cursor can be shown and hidden by the front end.
     const HAS_CURSOR_VISIBILITY: bool = false;
 
+    /// Whether the presets are a menu with submenus (`preset_menu`) and
+    /// not a plain list (`fetch_preset`).
+    const HAS_PRESET_MENU: bool = false;
+
     fn default_params() -> Self::Params;
     fn fetch_preset(i: i32) -> Option<(String, Self::Params)>;
+    fn preset_menu() -> Vec<PresetEntry<Self::Params>> {
+        unreachable!()
+    }
     fn decode_params(params: &mut Self::Params, string: &[u8]);
     fn encode_params(params: &Self::Params, full: bool) -> String;
     fn configure(params: &Self::Params) -> Vec<ConfigItem>;
@@ -609,6 +622,28 @@ mod shims {
         }
     }
 
+    unsafe fn fill_preset_menu<G: Game>(menu: *mut ffi::preset_menu, entries: Vec<PresetEntry<G::Params>>) {
+        for entry in entries {
+            match entry {
+                PresetEntry::Preset(name, p) => ffi::preset_menu_add_preset(
+                    menu,
+                    sys::c_string(name.as_bytes()),
+                    Box::into_raw(Box::new(p)) as *mut ffi::game_params,
+                ),
+                PresetEntry::Submenu(name, entries) => {
+                    let sub = ffi::preset_menu_add_submenu(menu, sys::c_string(name.as_bytes()));
+                    fill_preset_menu::<G>(sub, entries);
+                }
+            }
+        }
+    }
+
+    pub unsafe extern "C" fn preset_menu<G: Game>() -> *mut ffi::preset_menu {
+        let menu = ffi::preset_menu_new();
+        fill_preset_menu::<G>(menu, G::preset_menu());
+        menu
+    }
+
     pub unsafe extern "C" fn decode_params<G: Game>(p: *mut ffi::game_params, s: *const c_char) {
         G::decode_params(&mut *(p as *mut G::Params), bytes(s))
     }
@@ -692,7 +727,11 @@ mod shims {
         match G::solve(&*(orig as *const G::State), &*(curr as *const G::State), aux) {
             Ok(mv) => sys::c_string(mv.as_bytes()),
             Err(e) => {
-                *error = e.as_ptr();
+                // An empty message stands for the C returning NULL without
+                // setting an error, which the midend reports in its own words.
+                if !e.is_empty() {
+                    *error = e.as_ptr();
+                }
                 ptr::null_mut()
             }
         }
@@ -942,8 +981,8 @@ pub const fn table<G: Game>() -> GameTable {
         winhelp_topic: G::WINHELP_TOPIC.as_ptr(),
         htmlhelp_topic: G::HTMLHELP_TOPIC.as_ptr(),
         default_params: Some(shims::default_params::<G>),
-        fetch_preset: Some(shims::fetch_preset::<G>),
-        preset_menu: None,
+        fetch_preset: if G::HAS_PRESET_MENU { None } else { Some(shims::fetch_preset::<G>) },
+        preset_menu: if G::HAS_PRESET_MENU { Some(shims::preset_menu::<G>) } else { None },
         decode_params: Some(shims::decode_params::<G>),
         encode_params: Some(shims::encode_params::<G>),
         free_params: Some(shims::free_params::<G>),
