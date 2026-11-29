@@ -6,6 +6,7 @@ pub mod fifteen;
 pub mod filling;
 pub mod flip;
 pub mod flood;
+pub mod galaxies;
 pub mod guess;
 pub mod inertia;
 pub mod keen;

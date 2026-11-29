@@ -692,7 +692,11 @@ mod shims {
         match G::solve(&*(orig as *const G::State), &*(curr as *const G::State), aux) {
             Ok(mv) => sys::c_string(mv.as_bytes()),
             Err(e) => {
-                *error = e.as_ptr();
+                // An empty message stands for the C returning NULL without
+                // setting an error, which the midend reports in its own words.
+                if !e.is_empty() {
+                    *error = e.as_ptr();
+                }
                 ptr::null_mut()
             }
         }
