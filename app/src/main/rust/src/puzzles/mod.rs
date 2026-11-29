@@ -16,6 +16,7 @@ pub mod net;
 pub mod netslide;
 pub mod palisade;
 pub mod pattern;
+pub mod pearl;
 pub mod pegs;
 pub mod range;
 pub mod rect;
