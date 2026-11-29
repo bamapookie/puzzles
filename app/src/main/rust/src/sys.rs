@@ -15,6 +15,7 @@ extern "C" {
     // the results must be the ones the C code got.
     pub fn sqrt(x: f64) -> f64;
     pub fn ceil(x: f64) -> f64;
+    pub fn floor(x: f64) -> f64;
     pub fn sin(x: f64) -> f64;
     pub fn cos(x: f64) -> f64;
     pub fn cosf(x: f32) -> f32;

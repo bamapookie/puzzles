@@ -2805,6 +2805,20 @@ mod tests {
     }
 
     #[test]
+    fn the_smallest_penrose_grids_can_be_made() {
+        // Where the C has no grid at all much of the time (bug 96).
+        // (Easy only: nothing this small is ever hard enough for the
+        // other levels.)
+        for shape in ["3x3t11", "3x3t12", "4x4t12", "3x5t11"] {
+            for seed in 0..8 {
+                let p = format!("{shape}de");
+                let desc = rust_desc(&p, &format!("tiny{seed}"));
+                assert!(desc.contains('_'), "{p} {desc}");
+            }
+        }
+    }
+
+    #[test]
     fn larger_descriptions_match_c() {
         for (p, seed) in [
             ("12x10t0de", "a"),
