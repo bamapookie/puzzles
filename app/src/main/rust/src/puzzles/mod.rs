@@ -26,6 +26,7 @@ pub mod sixteen;
 pub mod slant;
 pub mod tents;
 pub mod towers;
+pub mod tracks;
 pub mod twiddle;
 pub mod undead;
 pub mod unequal;

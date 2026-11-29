@@ -66,6 +66,7 @@ mod reference {
         ("tents.c", &["tents"]),
         ("undead.c", &["undead"]),
         ("rect.c", &["rect"]),
+        ("tracks.c", &["tracks"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.

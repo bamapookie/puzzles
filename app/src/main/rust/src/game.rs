@@ -213,6 +213,12 @@ impl Drawing {
     pub fn thick_line(&mut self, thickness: f32, x1: f32, y1: f32, x2: f32, y2: f32, colour: i32) {
         unsafe { ffi::draw_thick_line(self.0, thickness, x1, y1, x2, y2, colour) }
     }
+    /// A circle with an outline of the given thickness (the Android
+    /// port's addition to the drawing API). A fill of -1 leaves the inside
+    /// alone.
+    pub fn thick_circle(&mut self, thickness: f32, cx: f32, cy: f32, radius: f32, fill: i32, outline: i32) {
+        unsafe { ffi::draw_thick_circle(self.0, thickness, cx, cy, radius, fill, outline) }
+    }
     pub fn text(
         &mut self,
         x: i32,
