@@ -1081,7 +1081,10 @@ fn generate_loop(fw: i32, fh: i32, rs: &mut RandomState) -> Vec<u8> {
 
     // Each face has a random number that stays with it, to put the
     // faces of equal score in a random order that does not change.
-    let random: Vec<u64> = (0..n).map(|_| rs.bits(31)).collect();
+    // (A C `unsigned long`, which is 32 bits on some of the app's
+    // processors and 64 on others.)
+    #[allow(clippy::unnecessary_cast)]
+    let random: Vec<u64> = (0..n).map(|_| rs.bits(31) as u64).collect();
 
     // One face, picked at random, is white, and the outside is black:
     // the two colours grow from those.
