@@ -11,6 +11,7 @@ pub mod guess;
 pub mod inertia;
 pub mod keen;
 pub mod lightup;
+pub mod loopy;
 pub mod magnets;
 pub mod map;
 pub mod mines;

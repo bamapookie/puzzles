@@ -56,6 +56,7 @@ tests (with the ones left as they are, and how to reproduce each, in
 - `midend.c`: Restart read the current game's description with the parameters set for the next new game. If those were for a different size of grid (after choosing a new type and before starting a game, or from a save file that says so) the board was built wrongly and drawing it wrote past the end of memory sized for the game in play. Restart now uses the parameters of the game in play.
 - `singles.c`: a grid 62 squares wide or tall was accepted, but there is no character for the number 62, so the generated description was invalid. The limit is now 61.
 - `keen.c`: in a description, `z` is written for 25 squares in a row joined with more to follow, but it was read as 26 followed by a boundary, so a description with a block that large (only ever one written by hand, or by the game for such a one) could not be read back. It is now read as it is written.
+- `grid.c`: the description of a spectres grid, as Loopy reads it from a typed game ID, crashed the program if it was empty (a pointer was freed that had never been set) and asked for all the memory there is if it was one character long. Both are refused now.
 
 ## Rust ports
 

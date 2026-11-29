@@ -404,6 +404,20 @@ static void dump_game(session *s)
     if (keys) free_keys(keys, nkeys);
 }
 
+/* The presets, with those of any submenu after its title. */
+static void dump_presets(session *s, struct preset_menu *menu, int depth)
+{
+    for (int i = 0; i < menu->n_entries; i++) {
+        struct preset_menu_entry *e = &menu->entries[i];
+        char *enc = e->params ? s->g->encode_params(e->params, true) : NULL;
+        sb_printf(&s->out, "preset %*s%d: %s = %s\n", depth * 2, "", e->id,
+                  e->title, enc ? enc : "(submenu)");
+        sfree(enc);
+        if (e->submenu)
+            dump_presets(s, e->submenu, depth + 1);
+    }
+}
+
 session *harness_new(const game *g, const char *params, const char *seed)
 {
     session *s = calloc(1, sizeof *s);
@@ -429,14 +443,7 @@ session *harness_new(const game *g, const char *params, const char *seed)
               g->current_key_label != NULL, g->timing_state != NULL);
 
     int id_limit = 0;
-    struct preset_menu *menu = midend_get_presets(s->me, &id_limit);
-    for (int i = 0; i < menu->n_entries; i++) {
-        struct preset_menu_entry *e = &menu->entries[i];
-        char *enc = e->params ? g->encode_params(e->params, true) : NULL;
-        sb_printf(&s->out, "preset %d: %s = %s\n", e->id, e->title,
-                  enc ? enc : "(submenu)");
-        sfree(enc);
-    }
+    dump_presets(s, midend_get_presets(s->me, &id_limit), 0);
 
     if (params) {
         game_params *p = g->default_params();
