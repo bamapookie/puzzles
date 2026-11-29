@@ -57,6 +57,7 @@ tests (with the ones left as they are, and how to reproduce each, in
 - `singles.c`: a grid 62 squares wide or tall was accepted, but there is no character for the number 62, so the generated description was invalid. The limit is now 61.
 - `keen.c`: in a description, `z` is written for 25 squares in a row joined with more to follow, but it was read as 26 followed by a boundary, so a description with a block that large (only ever one written by hand, or by the game for such a one) could not be read back. It is now read as it is written.
 - `grid.c`: the description of a spectres grid, as Loopy reads it from a typed game ID, crashed the program if it was empty (a pointer was freed that had never been set) and asked for all the memory there is if it was one character long. Both are refused now.
+- `solo.c`: a second dimension of zero or less was not refused and overran a buffer. A Killer description was not required to give each cage a sum, and one that did not stopped the program. The solver read cages it had never worked out when the Killer level was below the hardest. And in the description of a jigsaw's blocks `z` was read as one place more than it is written for, so blocks with a long enough run could not be read back.
 
 ## Rust ports
 

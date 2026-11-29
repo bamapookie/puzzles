@@ -120,6 +120,7 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                     "20x20, Pearl above 100 squares, Tents above about 22x22, Signpost above about 25x25, " +
                     "Galaxies above 25x25 (20x20 at Unreasonable), Map above about 300 regions, " +
                     "Tracks above 30x30 (20x20 at Hard), " +
+                    "Solo jigsaws above 12, " +
                     "Pattern above about 40x40. Bridges above 40x40 comes out nearly empty.",
                 settings.originalGenerators,
                 settings::updateOriginalGenerators,

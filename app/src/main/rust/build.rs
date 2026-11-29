@@ -72,6 +72,7 @@ mod reference {
         ("galaxies.c", &["galaxies"]),
         ("map.c", &["map"]),
         ("loopy.c", &["loopy"]),
+        ("solo.c", &["solo"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
