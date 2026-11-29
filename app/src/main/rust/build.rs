@@ -70,6 +70,7 @@ mod reference {
         ("pearl.c", &["pearl"]),
         ("bridges.c", &["bridges"]),
         ("galaxies.c", &["galaxies"]),
+        ("map.c", &["map"]),
     ];
 
     /// C files with no Rust replacement yet that the tests need.
