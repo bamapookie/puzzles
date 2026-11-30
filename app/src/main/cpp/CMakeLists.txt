@@ -27,11 +27,11 @@ set(RUST_PUZZLES fifteen sixteen twiddle flip flood pegs blackbox guess samegame
 
 set(P ${CMAKE_CURRENT_SOURCE_DIR}/puzzles)
 
+# The C that is left: the midend, the drawing layer and what they lean on.
+# The helpers the puzzles used (dsf, tree234, latin and the rest) are in
+# Rust as well, and their C files are only the tests' reference now.
 set(CORE_SOURCES
-  ${P}/combi.c ${P}/divvy.c ${P}/draw-poly.c ${P}/drawing.c ${P}/dsf.c
-  ${P}/findloop.c ${P}/latin.c ${P}/laydomino.c ${P}/loopgen.c
-  ${P}/malloc.c ${P}/matching.c ${P}/midend.c ${P}/misc.c ${P}/sort.c
-  ${P}/tdq.c ${P}/tree234.c ${P}/version.c ${P}/list.c
+  ${P}/drawing.c ${P}/malloc.c ${P}/midend.c ${P}/misc.c ${P}/list.c
   ${CMAKE_CURRENT_SOURCE_DIR}/frontend/pfe.c)
 
 set(PUZZLE_SOURCES)
