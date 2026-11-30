@@ -92,10 +92,9 @@ pub fn permutation_is_odd(perm: &[i32]) -> bool {
 }
 
 /// Scrambles (or unscrambles) a bitmap so that a game description does
-/// not give the solution away at a glance. This is `obfuscate_bitmap` in
-/// `misc.c`, which is still C.
+/// not give the solution away at a glance (see `misc::obfuscate`).
 pub fn obfuscate_bitmap(bmp: &mut [u8], decode: bool) {
-    unsafe { crate::ffi::obfuscate_bitmap(bmp.as_mut_ptr(), (bmp.len() * 8) as _, decode) }
+    crate::misc::obfuscate(bmp, bmp.len() * 8, decode)
 }
 
 /// Bytes as lower-case hex, two digits each.
@@ -152,7 +151,9 @@ mod tests {
     fn hex_matches_c_and_round_trips() {
         use core::ffi::{c_char, c_int};
         extern "C" {
+            #[link_name = "cref_bin2hex"]
             fn bin2hex(input: *const u8, inlen: c_int) -> *mut c_char;
+            #[link_name = "cref_hex2bin"]
             fn hex2bin(input: *const c_char, outlen: c_int) -> *mut u8;
         }
         let bytes: alloc::vec::Vec<u8> = (0..=255u8).rev().collect();

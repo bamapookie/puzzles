@@ -3076,7 +3076,7 @@ mod tests {
     #[test]
     fn root_multiples_match_c() {
         extern "C" {
-            #[link_name = "n_times_root_k"]
+            #[link_name = "cref_n_times_root_k"]
             fn c_n_times_root_k(n: c_int, k: c_int) -> c_int;
         }
         let mut rs = RandomState::new(b"roots");

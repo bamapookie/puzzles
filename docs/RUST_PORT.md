@@ -1,7 +1,7 @@
 # Moving the puzzle engines to Rust
 
-The puzzle collection is being moved from C to Rust gradually: one module at a time, with the app
-shippable after every step. This document describes how a port is done and what it has to pass.
+The puzzle collection has been moved from C to Rust gradually: one module at a time, with the app
+shippable after every step. All forty puzzles, the code they share and the mid-end are now Rust. This document describes how a port is done and what it has to pass.
 
 ## Status
 
@@ -62,10 +62,16 @@ shippable after every step. This document describes how a port is done and what 
 | `penrose-legacy.c` | `src/penrose_legacy.rs` | The older Penrose generator, which old saved games and game IDs (descriptions starting `G`) still need: the same tiles in the same order and the same size of patch. |
 | `hat.c` | `src/hat/` | The hat tiling: the walk from kite to kite across a patch, with the tables of `hat-tables.h` copied by script into `tables.rs`. Same random numbers, descriptions, tiles and order as the C. The uneven choice of the first hat is kept (see `docs/UPSTREAM_BUGS.md`), since it decides the descriptions. |
 | `spectre.c` | `src/spectre/` | The spectre tiling, with the tables of `spectre-tables-auto.h` and `spectre-tables-manual.h` copied by script into `tables.rs`. Same random numbers, descriptions, tiles and order as the C. |
+| `midend.c` | `src/midend.rs` | The mid-end: everything between a front end and a puzzle, function for function under the same names. Game IDs, presets, the configuration boxes, undo and redo (of New Game too), animation and flash timing, sizing, saving and loading, preferences. Tested by playing all forty puzzles on both mid-ends at once and comparing everything they report. The pixel ratio a chosen size was made at is kept as a fraction, where the C rounds it down to a whole number (see `docs/UPSTREAM_BUGS.md`); a saved game claiming an enormous number of states is read as far as it goes rather than allocated for at once; and a few small leaks are closed. |
+| `drawing.c` | `src/drawing.rs` | The drawing layer the puzzles call, passing each call to the front end's table of functions, with the fallbacks for text and the status bar that is only sent when it changes. |
+| `misc.c`, `malloc.c` | `src/misc.rs` | What is left of the helpers once the puzzles need none of them: memory, string copies, freeing configuration and key lists, the obfuscation of Mines' saved grids, highlight colours and key labels. |
+| `list.c` | `src/list.rs` | The list of games. |
 
-With every puzzle in Rust, none of the helper C above is built into the app any more, nor `combi.c`, `tdq.c`, `draw-poly.c` and `version.c`, which nothing left uses. What the app still compiles of the C is `midend.c`, `drawing.c`, `misc.c`, `malloc.c` and `list.c`, with the front end in `frontend/`. The other files stay in `puzzles/` as the reference the tests compare against.
-
-Everything else is still the C in `app/src/main/cpp/puzzles/`.
+Nothing under `app/src/main/cpp/puzzles/` is built into the app any more. All of it stays there as
+the reference the tests compare against, including `combi.c`, `tdq.c`, `draw-poly.c` and
+`version.c`, which nothing uses. The C the app does compile is its own front end in
+`app/src/main/cpp/frontend/`, which talks to the Rust mid-end through the same functions it called
+in the C one.
 
 ## How the two languages fit together
 
@@ -81,11 +87,12 @@ that file. Nothing else can tell the difference:
   `#[no_mangle] extern "C"`.
 - A puzzle implements the `Game` trait in `src/game.rs` with ordinary Rust types, and
   `export_game!(fifteen, Fifteen)` publishes the `struct game` table the mid-end looks up. The
-  adapters in `game.rs` own the conversion between C pointers and Rust values, so a puzzle contains
-  no `unsafe` code of its own beyond calls into C helpers that have not been ported yet.
+  adapters in `game.rs` own the conversion between C pointers and Rust values, so most of a puzzle
+  is ordinary safe Rust.
 
-The mid-end, the drawing layer and the Android front end stay in C until the puzzles above them
-have moved.
+The mid-end and the drawing layer are ported the same way and reach a puzzle only through that
+table, so they would drive a puzzle written in C just as well. The Android front end
+(`frontend/pfe.c` and the JNI bridge) is still C.
 
 ## The rule: the C is the specification
 
@@ -107,6 +114,13 @@ After every step it writes down everything observable: the game id, the saved ga
 format, status bar, cursor position, key labels and every drawing call. `harness::compare` runs the
 same script on the C puzzle and the Rust puzzle and requires identical transcripts, and half way
 through it swaps their saved games so that each has to load the other's.
+
+The test program holds two complete stacks side by side. The C puzzles run on the C mid-end,
+drawing layer and helpers, all renamed to `cref_*`, and the Rust puzzles run on the Rust ones;
+`harness.c` is compiled once for each. So every comparison of a puzzle is a comparison of the
+mid-ends as well. The mid-end's own tests (`midend.rs`) add a second script aimed at it rather than
+at the puzzle: game IDs good and bad, the configuration boxes, presets, preferences files, saved
+games that have been tampered with, undo and redo of New Game, and sizing at several pixel ratios.
 
 Each puzzle is compared this way across its presets, awkward small sizes and large custom sizes,
 with many seeds each. On top of that each port has ordinary unit tests for its own logic (that
@@ -148,10 +162,10 @@ when Pattern needed it too: one switch for all, rather than one in each puzzle.
 1. Write `src/<module>.rs` or `src/puzzles/<name>.rs`, following the C closely enough that the two
    can be read side by side. Keep the C's comments where they explain the logic.
 2. Add the file and its public symbols to `PORTED` in `build.rs`, so that the tests build the
-   original under `cref_*` names.
+   original under `cref_*` names. (For the mid-end and its helpers the list is `STACK`.)
 3. Add comparison tests and unit tests.
-4. Add the puzzle to `RUST_PUZZLES` in `app/src/main/cpp/CMakeLists.txt` (or remove a helper's C
-   file from `CORE_SOURCES`) so the app uses the Rust version.
+4. Take the C file out of the sources in `app/src/main/cpp/CMakeLists.txt` so the app uses the
+   Rust version. (None is left there now.)
 5. Run `cargo test --features c-reference`, `cargo clippy` and the host tests
    (`puzzles-hosttest`), which exercise the Rust code through the app's own front end under
    AddressSanitizer.

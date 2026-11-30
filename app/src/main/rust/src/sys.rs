@@ -10,6 +10,7 @@ extern "C" {
     pub fn free(ptr: *mut c_void);
     pub fn posix_memalign(out: *mut *mut c_void, align: usize, size: usize) -> c_int;
     pub fn abort() -> !;
+    pub fn getenv(name: *const c_char) -> *const c_char;
 
     // The C library's maths functions: `core` has none of its own, and
     // the results must be the ones the C code got.

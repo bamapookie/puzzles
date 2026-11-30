@@ -20,26 +20,18 @@ set(PUZZLE_NAMES
   pattern pearl pegs range rect samegame signpost singles sixteen slant solo
   tents towers tracks twiddle undead unequal unruly untangle)
 
-# Parts of the collection that have been ported to Rust and are built from
-# ../rust instead (see docs/RUST_PORT.md). Their C files stay in puzzles/ as
-# the reference the Rust tests compare against, but are not compiled here.
-set(RUST_PUZZLES fifteen sixteen twiddle flip flood pegs blackbox guess samegame cube netslide mosaic inertia untangle range dominosa mines net palisade unruly singles towers unequal keen filling pattern slant lightup signpost magnets tents undead rect tracks pearl bridges galaxies map loopy solo)
-
 set(P ${CMAKE_CURRENT_SOURCE_DIR}/puzzles)
 
-# The C that is left: the midend, the drawing layer and what they lean on.
-# The helpers the puzzles used (dsf, tree234, latin and the rest) are in
-# Rust as well, and their C files are only the tests' reference now.
+# All of the collection itself is in Rust now (../rust, see
+# docs/RUST_PORT.md): the C files in puzzles/ are the reference its tests
+# compare against, and only the headers are used here. What is compiled
+# is the front end.
 set(CORE_SOURCES
-  ${P}/drawing.c ${P}/malloc.c ${P}/midend.c ${P}/misc.c ${P}/list.c
   ${CMAKE_CURRENT_SOURCE_DIR}/frontend/pfe.c)
 
-set(PUZZLE_SOURCES)
+# puzzles.h declares every puzzle from this list.
 set(GAMES_HEADER_CONTENT "")
 foreach(name ${PUZZLE_NAMES})
-  if(NOT name IN_LIST RUST_PUZZLES)
-    list(APPEND PUZZLE_SOURCES ${P}/${name}.c)
-  endif()
   string(APPEND GAMES_HEADER_CONTENT "GAME(${name})\n")
 endforeach()
 
@@ -52,7 +44,7 @@ configure_file(${GENERATED_INCLUDE_DIR}/generated-games.h.pre
 include(CheckIncludeFile)
 check_include_file(tgmath.h HAVE_TGMATH_H)
 
-add_library(puzzles_core STATIC ${CORE_SOURCES} ${PUZZLE_SOURCES})
+add_library(puzzles_core STATIC ${CORE_SOURCES})
 target_include_directories(puzzles_core PUBLIC ${P} ${GENERATED_INCLUDE_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
 # ANDROID enables Chris Boyle's touch-friendly additions to the backends,
@@ -70,16 +62,15 @@ if(MATH_LIB)
   target_link_libraries(puzzles_core PUBLIC ${MATH_LIB})
 endif()
 
-# The Rust part: a static library built by Cargo for the same target. It
-# and puzzles_core call each other, which CMake allows between static
-# libraries.
+# The puzzles and the mid-end: a static library built by Cargo for the
+# same target. It and puzzles_core (the front end) call each other, which
+# CMake allows between static libraries.
 #
 # Rust's runtime support library carries its own copies of the maths
 # functions whose results IEEE 754 fixes exactly (sqrt, floor, fmod and
-# the like), and the linker may pick those over the system's for the C
-# code as well. That cannot change any result. Functions that are allowed
-# to differ between implementations (sin, pow, ...) always come from the
-# system.
+# the like), and the linker may pick those over the system's. That cannot
+# change any result. Functions that are allowed to differ between
+# implementations (sin, pow, ...) always come from the system.
 find_program(CARGO cargo REQUIRED)
 set(RUST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../rust)
 set(RUST_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/rust)

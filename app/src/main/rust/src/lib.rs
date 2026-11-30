@@ -1,10 +1,10 @@
-//! Rust port, in progress, of Simon Tatham's Portable Puzzle Collection.
+//! Rust port of Simon Tatham's Portable Puzzle Collection.
 //!
-//! The collection is being moved from C to Rust one module at a time. Each
-//! ported module exports the same C symbols as the file it replaces, so the
-//! remaining C code (and the app) cannot tell the difference, and the build
-//! simply leaves the C file out. Every port is checked against the original:
-//! see `docs/RUST_PORT.md`.
+//! The collection was moved from C to Rust one module at a time. Each ported
+//! module exports the same C symbols as the file it replaced, so whatever C
+//! is left (now only the app's front end) cannot tell the difference, and
+//! the build simply leaves the C file out. Every port is checked against the
+//! original: see `docs/RUST_PORT.md`.
 //!
 //! The library is `no_std` so that it adds nothing to the app but the code
 //! itself; memory comes from the C allocator, which lets C free what Rust
@@ -26,6 +26,7 @@
 extern crate alloc;
 
 pub mod divvy;
+pub mod drawing;
 pub mod dsf;
 pub mod ffi;
 pub mod findloop;
@@ -34,8 +35,11 @@ pub mod grid;
 pub mod hat;
 pub mod latin;
 pub mod laydomino;
+pub mod list;
 pub mod loopgen;
 pub mod matching;
+pub mod midend;
+pub mod misc;
 pub mod penrose;
 pub mod penrose_legacy;
 pub mod puzzles;
