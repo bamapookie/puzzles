@@ -30,9 +30,8 @@ set(P ${CMAKE_CURRENT_SOURCE_DIR}/puzzles)
 set(CORE_SOURCES
   ${P}/combi.c ${P}/divvy.c ${P}/draw-poly.c ${P}/drawing.c ${P}/dsf.c
   ${P}/findloop.c ${P}/latin.c ${P}/laydomino.c ${P}/loopgen.c
-  ${P}/malloc.c ${P}/matching.c ${P}/midend.c ${P}/misc.c ${P}/penrose.c
-  ${P}/penrose-legacy.c ${P}/sort.c ${P}/tdq.c ${P}/tree234.c
-  ${P}/version.c ${P}/hat.c ${P}/spectre.c ${P}/list.c
+  ${P}/malloc.c ${P}/matching.c ${P}/midend.c ${P}/misc.c ${P}/sort.c
+  ${P}/tdq.c ${P}/tree234.c ${P}/version.c ${P}/list.c
   ${CMAKE_CURRENT_SOURCE_DIR}/frontend/pfe.c)
 
 set(PUZZLE_SOURCES)

@@ -8,19 +8,23 @@
 //! round the faces, the lists round a dot starting from the last face
 //! that names it) is the C's, because the puzzles number things by it.
 //!
-//! The Penrose, hat and spectre tilings themselves are still the C's
-//! (`penrose.c`, `penrose-legacy.c`, `hat.c`, `spectre.c`); this module
-//! asks them for tiles and builds the grid from what they hand over.
+//! The Penrose, hat and spectre tilings themselves are in `penrose`,
+//! `penrose_legacy`, `hat` and `spectre`; this module asks them for
+//! tiles and builds the grid from what they hand over.
 
 use crate::dsf::Dsf;
+use crate::hat;
+use crate::penrose::{self, PENROSE_P2, PENROSE_P3};
+use crate::penrose_legacy;
 use crate::random::RandomState;
+use crate::spectre;
 use crate::sys;
 use crate::util;
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use core::ffi::CStr;
 
 /// The shapes, numbered as `grid_type` in `grid.h`.
 pub const GRID_SQUARE: i32 = 0;
@@ -2149,122 +2153,43 @@ fn new_compassdodecagonal(width: i32, height: i32) -> Grid {
 
 // ----------------------------------------------------------------------
 // The aperiodic tilings: Penrose (in two generations of code), hats and
-// spectres. The tiling code is the C's; here are the descriptions and
-// the building of a grid from the tiles.
+// spectres. The tilings are in their own modules; here are the
+// descriptions and the building of a grid from the tiles.
 
-mod c {
-    use super::*;
-
-    pub const PENROSE_P2: c_int = 0;
-    pub const PENROSE_P3: c_int = 1;
-
-    #[repr(C)]
-    pub struct PenrosePatchParams {
-        pub start_vertex: c_uint,
-        pub orientation: c_int,
-        pub ncoords: usize,
-        pub coords: *mut c_char,
+/// `n` times the square root of `k`, rounded to the nearest, in whole
+/// numbers only (`n_times_root_k` in `misc.c`): the tilings give their
+/// corners as a + b sqrt k, and every platform must put them in the
+/// same place.
+///
+/// `n` is brought in a bit at a time from the top, as m, keeping x the
+/// whole part of m sqrt k and r = k m^2 - x^2.
+pub(crate) fn n_times_root_k(n_signed: i32, k: i32) -> i32 {
+    let sign = if n_signed < 0 { -1 } else { 1 };
+    let n = n_signed.wrapping_mul(sign) as u32;
+    let k = k as u32;
+    let (mut x, mut r, mut m) = (0u32, 0u32, 0u32);
+    let mut bitpos = 1u32 << 31;
+    while bitpos != 0 {
+        let b = u32::from(n & bitpos != 0);
+        // The largest a with (2x + a)^2 no more than k (2m + b)^2.
+        let pos =
+            r.wrapping_mul(4).wrapping_add(k.wrapping_mul(b).wrapping_mul(m.wrapping_mul(4).wrapping_add(1)));
+        let neg = |a: u32| a.wrapping_mul(4).wrapping_mul(x).wrapping_add(a.wrapping_mul(a));
+        let mut a = 0u32;
+        while pos >= neg(a) {
+            a += 1;
+        }
+        a -= 1;
+        r = pos.wrapping_sub(neg(a));
+        m = 2 * m + b;
+        x = x.wrapping_mul(2).wrapping_add(a);
+        bitpos >>= 1;
     }
-
-    /// A point of the old Penrose code, opaque here.
-    #[repr(C)]
-    pub struct Vector {
-        _private: [u8; 0],
+    // Round to the nearest: up if (x + 1/2)^2 < k n^2, which is r > x.
+    if r > x {
+        x += 1;
     }
-
-    #[repr(C)]
-    pub struct PenroseLegacyState {
-        pub start_size: c_int,
-        pub max_depth: c_int,
-        pub new_tile: extern "C" fn(*mut PenroseLegacyState, *mut Vector, c_int, c_int) -> c_int,
-        pub ctx: *mut c_void,
-    }
-
-    #[repr(C)]
-    pub struct HatPatchParams {
-        pub ncoords: usize,
-        pub coords: *mut u8,
-        pub final_metatile: c_char,
-    }
-
-    #[repr(C)]
-    pub struct SpectrePatchParams {
-        pub orientation: c_int,
-        pub ncoords: usize,
-        pub coords: *mut u8,
-        pub final_hex: c_char,
-    }
-
-    extern "C" {
-        pub fn n_times_root_k(n: c_int, k: c_int) -> c_int;
-
-        pub fn penrose_valid_letter(c: c_char, which: c_int) -> bool;
-        pub fn penrose_tiling_randomise(
-            params: *mut PenrosePatchParams,
-            which: c_int,
-            w: c_int,
-            h: c_int,
-            rs: *mut RandomState,
-        );
-        pub fn penrose_tiling_params_invalid(
-            params: *const PenrosePatchParams,
-            which: c_int,
-        ) -> *const c_char;
-        pub fn penrose_tiling_generate(
-            params: *const PenrosePatchParams,
-            w: c_int,
-            h: c_int,
-            cb: extern "C" fn(*mut c_void, *const c_int),
-            cbctx: *mut c_void,
-        );
-
-        pub fn penrose_legacy_vx(vs: *mut Vector, i: c_int) -> f64;
-        pub fn penrose_legacy_vy(vs: *mut Vector, i: c_int) -> f64;
-        pub fn penrose_legacy(state: *mut PenroseLegacyState, which: c_int, angle: c_int) -> c_int;
-        pub fn penrose_legacy_calculate_size(
-            which: c_int,
-            tilesize: c_int,
-            w: c_int,
-            h: c_int,
-            required_radius: *mut f64,
-            start_size: *mut c_int,
-            depth: *mut c_int,
-        );
-
-        pub fn hat_tiling_randomise(params: *mut HatPatchParams, w: c_int, h: c_int, rs: *mut RandomState);
-        pub fn hat_tiling_params_invalid(params: *const HatPatchParams) -> *const c_char;
-        pub fn hat_tiling_generate(
-            params: *const HatPatchParams,
-            w: c_int,
-            h: c_int,
-            cb: extern "C" fn(*mut c_void, usize, *mut c_int),
-            cbctx: *mut c_void,
-        );
-
-        pub fn spectre_tiling_randomise(
-            params: *mut SpectrePatchParams,
-            w: c_int,
-            h: c_int,
-            rs: *mut RandomState,
-        );
-        pub fn spectre_tiling_params_invalid(params: *const SpectrePatchParams) -> *const c_char;
-        pub fn spectre_tiling_generate(
-            params: *const SpectrePatchParams,
-            w: c_int,
-            h: c_int,
-            cb: extern "C" fn(*mut c_void, *const c_int),
-            cbctx: *mut c_void,
-        );
-    }
-}
-
-/// A message the C handed back: a string constant, or null for none.
-unsafe fn message(p: *const c_char) -> Option<&'static CStr> {
-    if p.is_null() {
-        None
-    } else {
-        Some(CStr::from_ptr(p))
-    }
+    (x as i32).wrapping_mul(sign)
 }
 
 const PENROSE_TILESIZE: i32 = 100;
@@ -2286,11 +2211,11 @@ fn size_penrose(width: i32, height: i32) -> (i32, i32, i32) {
     (l, l * width, l * height)
 }
 
-fn penrose_which(kind: i32) -> c_int {
+fn penrose_which(kind: i32) -> i32 {
     if kind == GRID_PENROSE_P2 {
-        c::PENROSE_P2
+        PENROSE_P2
     } else {
-        c::PENROSE_P3
+        PENROSE_P3
     }
 }
 
@@ -2299,14 +2224,6 @@ fn penrose_which(kind: i32) -> c_int {
 // as "G" and the window's offset and rotation. Descriptions like that
 // are no longer made, but still load.
 
-struct PenroseLegacyCtx {
-    xmin: i32,
-    xmax: i32,
-    ymin: i32,
-    ymax: i32,
-    g: Builder,
-}
-
 fn round_int_nearest_away(r: f64) -> f64 {
     unsafe {
         if r > 0.0 {
@@ -2314,41 +2231,6 @@ fn round_int_nearest_away(r: f64) -> f64 {
         } else {
             sys::ceil(r - 0.5)
         }
-    }
-}
-
-extern "C" fn penrose_legacy_set_faces(
-    state: *mut c::PenroseLegacyState,
-    vs: *mut c::Vector,
-    n: c_int,
-    depth: c_int,
-) -> c_int {
-    unsafe {
-        let ctx = &mut *((*state).ctx as *mut PenroseLegacyCtx);
-        if depth < (*state).max_depth {
-            return 0;
-        }
-        let n = n as usize;
-        let mut xs = [0i32; 4];
-        let mut ys = [0i32; 4];
-        for i in 0..n {
-            let tx = c::penrose_legacy_vx(vs, i as c_int);
-            let ty = c::penrose_legacy_vy(vs, i as c_int);
-            xs[i] = round_int_nearest_away(tx) as i32;
-            ys[i] = round_int_nearest_away(ty) as i32;
-            if xs[i] < ctx.xmin || xs[i] > ctx.xmax {
-                return 0;
-            }
-            if ys[i] < ctx.ymin || ys[i] > ctx.ymax {
-                return 0;
-            }
-        }
-        ctx.g.add_face(n);
-        for i in 0..n {
-            let d = ctx.g.get_dot(xs[i], ys[i]);
-            ctx.g.set_dot(d, i);
-        }
-        0
     }
 }
 
@@ -2363,18 +2245,7 @@ fn scan_penrose_legacy(desc: &[u8]) -> Option<(i32, i32, i32)> {
 
 fn validate_desc_penrose_legacy(kind: i32, width: i32, height: i32, desc: &[u8]) -> Option<&'static CStr> {
     let which = penrose_which(kind);
-    let (mut outer_radius, mut startsz, mut depth) = (0.0f64, 0, 0);
-    unsafe {
-        c::penrose_legacy_calculate_size(
-            which,
-            PENROSE_TILESIZE,
-            width,
-            height,
-            &mut outer_radius,
-            &mut startsz,
-            &mut depth,
-        )
-    };
+    let (outer_radius, _, _) = penrose_legacy::calculate_size(which, PENROSE_TILESIZE, width, height);
     // (Integer sums, as in the C.)
     let squares = |a: i32, b: i32| a.wrapping_mul(a).wrapping_add(b.wrapping_mul(b)) as f64;
     let inner_radius = (outer_radius - unsafe { sys::sqrt(squares(width, height)) }) as i32;
@@ -2392,45 +2263,37 @@ fn validate_desc_penrose_legacy(kind: i32, width: i32, height: i32, desc: &[u8])
     // Test-generate to ensure these parameters don't end us up with no
     // grid at all.
     if new_penrose_legacy(width, height, which, desc).is_none() {
-        return Some(c"Patch coordinates do not identify a usable grid fragment");
+        return Some(EMPTY_PATCH);
     }
     None
 }
 
-fn new_penrose_legacy(width: i32, height: i32, which: c_int, desc: &[u8]) -> Option<Grid> {
+fn new_penrose_legacy(width: i32, height: i32, which: i32, desc: &[u8]) -> Option<Grid> {
     let tilesize = PENROSE_TILESIZE;
     let (xoff, yoff, aoff) = scan_penrose_legacy(desc).expect("Invalid grid description.");
-    let (mut rradius, mut start_size, mut max_depth) = (0.0f64, 0, 0);
-    unsafe {
-        c::penrose_legacy_calculate_size(
-            which,
-            tilesize,
-            width,
-            height,
-            &mut rradius,
-            &mut start_size,
-            &mut max_depth,
-        )
-    };
+    let (_, start_size, max_depth) = penrose_legacy::calculate_size(which, tilesize, width, height);
 
+    // The window: tiles wholly inside it are the grid.
     let xsz = width * tilesize;
     let ysz = height * tilesize;
-    let mut ctx = PenroseLegacyCtx {
-        xmin: xoff.wrapping_sub(xsz / 2),
-        xmax: xoff.wrapping_add(xsz / 2),
-        ymin: yoff.wrapping_sub(ysz / 2),
-        ymax: yoff.wrapping_add(ysz / 2),
-        g: Builder::new(),
-    };
-    ctx.g.tilesize = tilesize;
-    let mut ps = c::PenroseLegacyState {
-        start_size,
-        max_depth,
-        new_tile: penrose_legacy_set_faces,
-        ctx: &mut ctx as *mut PenroseLegacyCtx as *mut c_void,
-    };
-    unsafe { c::penrose_legacy(&mut ps, which, aoff) };
-    let PenroseLegacyCtx { xmin, xmax, ymin, ymax, mut g } = ctx;
+    let (xmin, xmax) = (xoff.wrapping_sub(xsz / 2), xoff.wrapping_add(xsz / 2));
+    let (ymin, ymax) = (yoff.wrapping_sub(ysz / 2), yoff.wrapping_add(ysz / 2));
+
+    let mut g = Builder::new();
+    g.tilesize = tilesize;
+    penrose_legacy::generate(which, start_size, max_depth, aoff, &mut |vs| {
+        let mut at = [(0, 0); 4];
+        for (v, p) in vs.iter().zip(at.iter_mut()) {
+            *p = (round_int_nearest_away(v.x()) as i32, round_int_nearest_away(v.y()) as i32);
+            if p.0 < xmin || p.0 > xmax || p.1 < ymin || p.1 > ymax {
+                return;
+            }
+        }
+        g.add_face(4);
+        for (i, (x, y)) in at.into_iter().enumerate() {
+            g.corner(i, x, y);
+        }
+    });
 
     // Return None if we ended up with an empty grid, either before or
     // after trimming.
@@ -2459,9 +2322,9 @@ const PENROSE_XUNIT_P3: i32 = 30;
 const PENROSE_YUNIT_P3: i32 = 35;
 
 /// The size to ask the tiling code for, as (w, h).
-fn api_size_penrose(width: i32, height: i32, which: c_int) -> (i32, i32) {
-    let xunit = if which == c::PENROSE_P2 { PENROSE_XUNIT_P2 } else { PENROSE_XUNIT_P3 };
-    let yunit = if which == c::PENROSE_P2 { PENROSE_YUNIT_P2 } else { PENROSE_YUNIT_P3 };
+fn api_size_penrose(width: i32, height: i32, which: i32) -> (i32, i32) {
+    let xunit = if which == PENROSE_P2 { PENROSE_XUNIT_P2 } else { PENROSE_XUNIT_P3 };
+    let yunit = if which == PENROSE_P2 { PENROSE_YUNIT_P2 } else { PENROSE_YUNIT_P3 };
     (width * PENROSE_TILESIZE / yunit, height * PENROSE_TILESIZE / xunit)
 }
 
@@ -2471,16 +2334,11 @@ fn new_desc_penrose(kind: i32, width: i32, height: i32, rs: &mut RandomState) ->
     let mut tries = 0;
     loop {
         tries += 1;
-        let buf = unsafe {
-            let mut params: c::PenrosePatchParams = core::mem::zeroed();
-            c::penrose_tiling_randomise(&mut params, which, h, w, rs);
-            let mut buf = Vec::with_capacity(params.ncoords + 2);
-            buf.push(b'0' + params.orientation as u8);
-            buf.push(b'0' + params.start_vertex as u8);
-            buf.extend_from_slice(core::slice::from_raw_parts(params.coords as *const u8, params.ncoords));
-            sys::free(params.coords as *mut c_void);
-            buf
-        };
+        let params = penrose::tiling_randomise(which, h, w, rs);
+        let mut buf = Vec::with_capacity(params.coords.len() + 2);
+        buf.push(b'0' + params.orientation as u8);
+        buf.push(b'0' + params.start_vertex as u8);
+        buf.extend_from_slice(&params.coords);
         if tries == DESC_TRIES || usable(|| penrose_patch(width, height, which, &buf)) {
             return buf;
         }
@@ -2489,7 +2347,7 @@ fn new_desc_penrose(kind: i32, width: i32, height: i32, rs: &mut RandomState) ->
 
 /// What a Penrose description says: the orientation, the starting
 /// vertex and the letters.
-fn desc_to_penrose_params(desc: &[u8], which: c_int) -> Result<(i32, u32, &[u8]), &'static CStr> {
+fn desc_to_penrose_params(desc: &[u8], which: i32) -> Result<penrose::PatchParams, &'static CStr> {
     if desc.is_empty() {
         return Err(c"empty grid description");
     }
@@ -2504,10 +2362,10 @@ fn desc_to_penrose_params(desc: &[u8], which: c_int) -> Result<(i32, u32, &[u8])
         _ => return Err(c"expected digit as second char of grid description"),
     };
     let coords = &desc[2..];
-    if coords.iter().any(|&c| !unsafe { c::penrose_valid_letter(c as c_char, which) }) {
+    if coords.iter().any(|&c| !penrose::valid_letter(c, which)) {
         return Err(c"expected tile letter in grid description");
     }
-    Ok((orientation, start_vertex, coords))
+    Ok(penrose::PatchParams { start_vertex, orientation, coords: coords.to_vec() })
 }
 
 fn validate_desc_penrose(kind: i32, width: i32, height: i32, desc: Option<&[u8]>) -> Option<&'static CStr> {
@@ -2520,41 +2378,14 @@ fn validate_desc_penrose(kind: i32, width: i32, height: i32, desc: Option<&[u8]>
     }
     match desc_to_penrose_params(desc, which) {
         Err(e) => Some(e),
-        Ok((orientation, start_vertex, coords)) => {
-            let params = c::PenrosePatchParams {
-                start_vertex,
-                orientation,
-                ncoords: coords.len(),
-                coords: coords.as_ptr() as *mut c_char,
-            };
-            if let Some(e) = unsafe { message(c::penrose_tiling_params_invalid(&params, which)) } {
+        Ok(params) => {
+            if let Some(e) = penrose::tiling_params_invalid(&params, which) {
                 return Some(e);
             }
             if !usable(|| penrose_patch(width, height, which, desc)) {
                 return Some(EMPTY_PATCH);
             }
             None
-        }
-    }
-}
-
-struct PenroseCtx {
-    g: Builder,
-    xunit: i32,
-    yunit: i32,
-}
-
-extern "C" fn penrose_callback(vctx: *mut c_void, coords: *const c_int) {
-    unsafe {
-        let ctx = &mut *(vctx as *mut PenroseCtx);
-        let coords = core::slice::from_raw_parts(coords, 16);
-        ctx.g.add_face(4);
-        for i in 0..4 {
-            // A coordinate is a + b sqrt 5; x and y change places.
-            let x = coords[4 * i + 2] * ctx.yunit + c::n_times_root_k(coords[4 * i + 3] * ctx.yunit, 5);
-            let y = coords[4 * i] * ctx.xunit + c::n_times_root_k(coords[4 * i + 1] * ctx.xunit, 5);
-            let d = ctx.g.get_dot(x, y);
-            ctx.g.set_dot(d, i);
         }
     }
 }
@@ -2591,32 +2422,22 @@ fn usable(patch: impl FnOnce() -> Builder) -> bool {
 const DESC_TRIES: usize = 1000;
 
 /// The tiles a Penrose description gives, trimmed.
-fn penrose_patch(width: i32, height: i32, which: c_int, desc: &[u8]) -> Builder {
-    let (orientation, start_vertex, coords) =
-        desc_to_penrose_params(desc, which).expect("validate_desc_penrose should have failed");
-    let mut ctx = PenroseCtx {
-        g: Builder::new(),
-        xunit: if which == c::PENROSE_P2 { PENROSE_XUNIT_P2 } else { PENROSE_XUNIT_P3 },
-        yunit: if which == c::PENROSE_P2 { PENROSE_YUNIT_P2 } else { PENROSE_YUNIT_P3 },
-    };
-    ctx.g.tilesize = PENROSE_TILESIZE;
+fn penrose_patch(width: i32, height: i32, which: i32, desc: &[u8]) -> Builder {
+    let params = desc_to_penrose_params(desc, which).expect("validate_desc_penrose should have failed");
+    let xunit = if which == PENROSE_P2 { PENROSE_XUNIT_P2 } else { PENROSE_XUNIT_P3 };
+    let yunit = if which == PENROSE_P2 { PENROSE_YUNIT_P2 } else { PENROSE_YUNIT_P3 };
+    let mut b = Builder::new();
+    b.tilesize = PENROSE_TILESIZE;
     let (w, h) = api_size_penrose(width, height, which);
-    unsafe {
-        let params = c::PenrosePatchParams {
-            start_vertex,
-            orientation,
-            ncoords: coords.len(),
-            coords: coords.as_ptr() as *mut c_char,
-        };
-        c::penrose_tiling_generate(
-            &params,
-            h,
-            w,
-            penrose_callback,
-            &mut ctx as *mut PenroseCtx as *mut c_void,
-        );
-    }
-    let mut b = ctx.g;
+    penrose::tiling_generate(&params, h, w, &mut |coords| {
+        b.add_face(penrose::NVERTICES);
+        for i in 0..penrose::NVERTICES {
+            // A coordinate is a + b sqrt 5; x and y change places.
+            let x = coords[4 * i + 2] * yunit + n_times_root_k(coords[4 * i + 3] * yunit, 5);
+            let y = coords[4 * i] * xunit + n_times_root_k(coords[4 * i + 1] * xunit, 5);
+            b.corner(i, x, y);
+        }
+    });
     b.trim_vigorously(true);
     b
 }
@@ -2669,18 +2490,13 @@ fn new_desc_hats(width: i32, height: i32, rs: &mut RandomState) -> Vec<u8> {
     let mut tries = 0;
     loop {
         tries += 1;
-        let buf = unsafe {
-            let mut hp: c::HatPatchParams = core::mem::zeroed();
-            c::hat_tiling_randomise(&mut hp, width, height, rs);
-            let mut buf = Vec::new();
-            for &coord in core::slice::from_raw_parts(hp.coords, hp.ncoords) {
-                push_decimal(&mut buf, coord as u32);
-                buf.push(b',');
-            }
-            buf.push(hp.final_metatile as u8);
-            sys::free(hp.coords as *mut c_void);
-            buf
-        };
+        let hp = hat::tiling_randomise(width, height, rs);
+        let mut buf = Vec::new();
+        for &coord in &hp.coords {
+            push_decimal(&mut buf, coord as u32);
+            buf.push(b',');
+        }
+        buf.push(hp.final_metatile);
         if tries == DESC_TRIES || usable(|| hats_patch(width, height, &buf)) {
             return buf;
         }
@@ -2688,7 +2504,7 @@ fn new_desc_hats(width: i32, height: i32, rs: &mut RandomState) -> Vec<u8> {
 }
 
 /// What a hat description says: the coordinates and the last metatile.
-fn desc_to_hat_params(desc: &[u8]) -> Result<(Vec<u8>, u8), &'static CStr> {
+fn desc_to_hat_params(desc: &[u8]) -> Result<hat::PatchParams, &'static CStr> {
     let mut coords = Vec::new();
     let mut p = desc;
     while p.first().is_some_and(|c| c.is_ascii_digit()) {
@@ -2704,7 +2520,7 @@ fn desc_to_hat_params(desc: &[u8]) -> Result<(Vec<u8>, u8), &'static CStr> {
         coords.push(n as u8);
     }
     match p.first() {
-        Some(&c @ (b'H' | b'T' | b'P' | b'F')) => Ok((coords, c)),
+        Some(&c @ (b'H' | b'T' | b'P' | b'F')) => Ok(hat::PatchParams { coords, final_metatile: c }),
         _ => Err(c"invalid character in grid description"),
     }
 }
@@ -2715,13 +2531,8 @@ fn validate_desc_hats(width: i32, height: i32, desc: Option<&[u8]>) -> Option<&'
     };
     match desc_to_hat_params(desc) {
         Err(e) => Some(e),
-        Ok((mut coords, final_metatile)) => {
-            let hp = c::HatPatchParams {
-                ncoords: coords.len(),
-                coords: coords.as_mut_ptr(),
-                final_metatile: final_metatile as c_char,
-            };
-            if let Some(e) = unsafe { message(c::hat_tiling_params_invalid(&hp)) } {
+        Ok(hp) => {
+            if let Some(e) = hat::tiling_params_invalid(&hp) {
                 return Some(e);
             }
             if !usable(|| hats_patch(width, height, desc)) {
@@ -2732,31 +2543,17 @@ fn validate_desc_hats(width: i32, height: i32, desc: Option<&[u8]>) -> Option<&'
     }
 }
 
-extern "C" fn hats_callback(vctx: *mut c_void, nvertices: usize, coords: *mut c_int) {
-    unsafe {
-        let g = &mut *(vctx as *mut Builder);
-        let coords = core::slice::from_raw_parts(coords, 2 * nvertices);
-        g.add_face(nvertices);
-        for i in 0..nvertices {
-            g.corner(i, coords[2 * i] * HATS_XUNIT, coords[2 * i + 1] * HATS_YUNIT);
-        }
-    }
-}
-
 /// The tiles a hat description gives, trimmed.
 fn hats_patch(width: i32, height: i32, desc: &[u8]) -> Builder {
-    let (mut coords, final_metatile) =
-        desc_to_hat_params(desc).expect("validate_desc_hats should have failed");
+    let hp = desc_to_hat_params(desc).expect("validate_desc_hats should have failed");
     let mut g = Builder::new();
     g.tilesize = HATS_TILESIZE;
-    unsafe {
-        let hp = c::HatPatchParams {
-            ncoords: coords.len(),
-            coords: coords.as_mut_ptr(),
-            final_metatile: final_metatile as c_char,
-        };
-        c::hat_tiling_generate(&hp, width, height, hats_callback, &mut g as *mut Builder as *mut c_void);
-    }
+    hat::tiling_generate(&hp, width, height, &mut |coords| {
+        g.add_face(hat::NVERTICES);
+        for i in 0..hat::NVERTICES {
+            g.corner(i, coords[2 * i] * HATS_XUNIT, coords[2 * i + 1] * HATS_YUNIT);
+        }
+    });
     g.trim_vigorously(true);
     g
 }
@@ -2772,7 +2569,6 @@ fn new_hats(width: i32, height: i32, desc: &[u8]) -> Grid {
 const SPECTRE_TILESIZE: i32 = 32;
 const SPECTRE_SQUARELEN: i32 = 7;
 const SPECTRE_UNIT: i32 = 8;
-const SPECTRE_NVERTICES: usize = 14;
 
 fn validate_params_spectres(width: i32, height: i32) -> Option<&'static CStr> {
     let l = SPECTRE_UNIT * SPECTRE_SQUARELEN;
@@ -2802,28 +2598,24 @@ fn new_desc_spectres(width: i32, height: i32, rs: &mut RandomState) -> Vec<u8> {
 }
 
 fn new_desc_spectres_once(width: i32, height: i32, rs: &mut RandomState) -> Vec<u8> {
-    unsafe {
-        let mut sp: c::SpectrePatchParams = core::mem::zeroed();
-        c::spectre_tiling_randomise(&mut sp, width * SPECTRE_SQUARELEN, height * SPECTRE_SQUARELEN, rs);
-        let mut buf = Vec::with_capacity(sp.ncoords + 2);
-        buf.push(if sp.orientation < 10 {
-            b'0' + sp.orientation as u8
-        } else {
-            b'A' + sp.orientation as u8 - 10
-        });
-        for &coord in core::slice::from_raw_parts(sp.coords, sp.ncoords) {
-            assert!(coord < 10);
-            buf.push(b'0' + coord);
-        }
-        buf.push(sp.final_hex as u8);
-        sys::free(sp.coords as *mut c_void);
-        buf
+    let sp = spectre::tiling_randomise(width * SPECTRE_SQUARELEN, height * SPECTRE_SQUARELEN, rs);
+    let mut buf = Vec::with_capacity(sp.coords.len() + 2);
+    buf.push(if sp.orientation < 10 {
+        b'0' + sp.orientation as u8
+    } else {
+        b'A' + sp.orientation as u8 - 10
+    });
+    for &coord in &sp.coords {
+        assert!(coord < 10);
+        buf.push(b'0' + coord);
     }
+    buf.push(sp.final_hex);
+    buf
 }
 
 /// What a spectre description says: the orientation, the coordinates
 /// and the last hexagon.
-fn desc_to_spectre_params(desc: &[u8]) -> Result<(i32, Vec<u8>, u8), &'static CStr> {
+fn desc_to_spectre_params(desc: &[u8]) -> Result<spectre::PatchParams, &'static CStr> {
     if desc.is_empty() {
         return Err(c"empty grid description");
     }
@@ -2839,7 +2631,11 @@ fn desc_to_spectre_params(desc: &[u8]) -> Result<(i32, Vec<u8>, u8), &'static CS
     if digits.iter().any(|c| !c.is_ascii_digit()) {
         return Err(c"expected digit in grid description");
     }
-    Ok((orientation, digits.iter().map(|c| c - b'0').collect(), desc[desc.len() - 1]))
+    Ok(spectre::PatchParams {
+        orientation,
+        coords: digits.iter().map(|c| c - b'0').collect(),
+        final_hex: desc[desc.len() - 1],
+    })
 }
 
 fn validate_desc_spectres(width: i32, height: i32, desc: Option<&[u8]>) -> Option<&'static CStr> {
@@ -2848,14 +2644,8 @@ fn validate_desc_spectres(width: i32, height: i32, desc: Option<&[u8]>) -> Optio
     };
     match desc_to_spectre_params(desc) {
         Err(e) => Some(e),
-        Ok((orientation, mut coords, final_hex)) => {
-            let sp = c::SpectrePatchParams {
-                orientation,
-                ncoords: coords.len(),
-                coords: coords.as_mut_ptr(),
-                final_hex: final_hex as c_char,
-            };
-            if let Some(e) = unsafe { message(c::spectre_tiling_params_invalid(&sp)) } {
+        Ok(sp) => {
+            if let Some(e) = spectre::tiling_params_invalid(&sp) {
                 return Some(e);
             }
             if !usable(|| spectres_patch(width, height, desc)) {
@@ -2866,43 +2656,22 @@ fn validate_desc_spectres(width: i32, height: i32, desc: Option<&[u8]>) -> Optio
     }
 }
 
-extern "C" fn spectres_callback(vctx: *mut c_void, coords: *const c_int) {
-    unsafe {
-        let g = &mut *(vctx as *mut Builder);
-        let coords = core::slice::from_raw_parts(coords, 4 * SPECTRE_NVERTICES);
-        g.add_face(SPECTRE_NVERTICES);
-        for i in 0..SPECTRE_NVERTICES {
-            // A coordinate is a + b sqrt 3.
-            let x = coords[4 * i] * SPECTRE_UNIT + c::n_times_root_k(coords[4 * i + 1] * SPECTRE_UNIT, 3);
-            let y = coords[4 * i + 2] * SPECTRE_UNIT + c::n_times_root_k(coords[4 * i + 3] * SPECTRE_UNIT, 3);
-            g.corner(i, x, y);
-        }
-    }
-}
-
 /// The tiles a spectre description gives, trimmed.
 fn spectres_patch(width: i32, height: i32, desc: &[u8]) -> Builder {
     let width2 = width * SPECTRE_SQUARELEN;
     let height2 = height * SPECTRE_SQUARELEN;
-    let (orientation, mut coords, final_hex) =
-        desc_to_spectre_params(desc).expect("validate_desc_spectres should have failed");
+    let sp = desc_to_spectre_params(desc).expect("validate_desc_spectres should have failed");
     let mut b = Builder::new();
     b.tilesize = SPECTRE_TILESIZE;
-    unsafe {
-        let sp = c::SpectrePatchParams {
-            orientation,
-            ncoords: coords.len(),
-            coords: coords.as_mut_ptr(),
-            final_hex: final_hex as c_char,
-        };
-        c::spectre_tiling_generate(
-            &sp,
-            width2,
-            height2,
-            spectres_callback,
-            &mut b as *mut Builder as *mut c_void,
-        );
-    }
+    spectre::tiling_generate(&sp, width2, height2, &mut |coords| {
+        b.add_face(spectre::NVERTICES);
+        for i in 0..spectre::NVERTICES {
+            // A coordinate is a + b sqrt 3.
+            let x = coords[4 * i] * SPECTRE_UNIT + n_times_root_k(coords[4 * i + 1] * SPECTRE_UNIT, 3);
+            let y = coords[4 * i + 2] * SPECTRE_UNIT + n_times_root_k(coords[4 * i + 3] * SPECTRE_UNIT, 3);
+            b.corner(i, x, y);
+        }
+    });
     b.trim_vigorously(true);
     b
 }
@@ -3031,9 +2800,19 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::ffi::{c_char, c_int, c_void};
     use std::ffi::CString;
     use std::format;
     use std::string::String;
+
+    /// A message the C handed back: a string constant, or null for none.
+    unsafe fn message(p: *const c_char) -> Option<&'static CStr> {
+        if p.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(p))
+        }
+    }
 
     /// The C's structures, to read its grids.
     mod cref {
@@ -3292,6 +3071,20 @@ mod tests {
         assert_eq!(rust.bounds, c.bounds, "{what}: bounds");
         assert_eq!(rust.tilesize, c.tilesize, "{what}: tilesize");
         assert_eq!(rust.nearest, c.nearest, "{what}: nearest edges");
+    }
+
+    #[test]
+    fn root_multiples_match_c() {
+        extern "C" {
+            #[link_name = "n_times_root_k"]
+            fn c_n_times_root_k(n: c_int, k: c_int) -> c_int;
+        }
+        let mut rs = RandomState::new(b"roots");
+        for k in [2, 3, 5] {
+            for n in (-3000..3000).chain((0..3000).map(|_| rs.upto(1 << 27) as i32 - (1 << 26))) {
+                assert_eq!(n_times_root_k(n, k), unsafe { c_n_times_root_k(n, k) }, "{n} root {k}");
+            }
+        }
     }
 
     #[test]
