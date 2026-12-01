@@ -15,19 +15,21 @@ which is how the puzzles play. So the app is in two parts:
 │   data         settings, saved games                         │
 │   engine       GameEngine, Generator (thin wrappers)         │
 ├────────────────────── JNI (flat, handle based) ──────────────┤
-│ C (app/src/main/cpp)                                         │
-│   frontend/pfe.c         drawing command buffer + culling    │
-│   frontend/jni_bridge.c  JNI entry points                    │
-│   frontend/gen_main.c    generator executable                │
-│   puzzles/               the puzzle collection (vendored)    │
 │ Rust (app/src/main/rust)                                     │
-│   puzzles ported so far; same C interface as the files       │
-│   they replace (see RUST_PORT.md)                            │
+│   src/jni.rs        JNI entry points                         │
+│   src/frontend.rs   drawing command buffer + culling         │
+│   src/generator.rs  generator executable                     │
+│   src/midend.rs, src/puzzles/, ...  the puzzle collection    │
+│ C (app/src/main/cpp/puzzles)                                 │
+│   the original collection: the reference the Rust is tested  │
+│   against, not built into the app (see RUST_PORT.md)         │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-The engines are now being moved to Rust one at a time, each port checked against the C it replaces
-for identical behaviour. [RUST_PORT.md](RUST_PORT.md) describes how.
+That was the decision the app started from. Since then the engines, and after them the front end
+under the JNI, have been moved to Rust one module at a time, each port checked against the C it
+replaces for identical behaviour. [RUST_PORT.md](RUST_PORT.md) describes how. No C is built into
+the app now.
 
 ## Drawing: a command buffer, not callbacks
 
@@ -36,17 +38,17 @@ The puzzles draw through a small API (rectangles, lines, polygons, circles, text
 tens of thousands of primitives per redraw, and each JNI call costs far more than the drawing it
 asks for.
 
-Here, `pfe.c` records primitives into one `int32` array. Kotlin fetches the array with a single
+Here, the front end (`frontend.rs`) records primitives into one `int32` array. Kotlin fetches the array with a single
 call (`takeDraw`) and `DrawReplayer` plays it onto a bitmap.
 
 ### Viewport culling
 
 `PuzzleView` lays the puzzle out at *fit size x zoom* but keeps a bitmap only the size of the view.
-It tells the native side which rectangle of the puzzle is visible, and `pfe.c` drops any primitive
+It tells the native side which rectangle of the puzzle is visible, and the front end drops any primitive
 that falls completely outside it before it is ever recorded. A clip rectangle that is off screen
 discards everything drawn inside it.
 
-Measured on a desktop build (`puzzles-hosttest --big`), with the board laid out about 6000 pixels
+Measured on a desktop build, with the board laid out about 6000 pixels
 square and a phone-sized viewport:
 
 | Puzzle | Full redraw | Visible part only |
@@ -97,10 +99,10 @@ where the secondary action is the common one. The choice is remembered per puzzl
 
 ## Testing
 
-- `app/src/test/native/hosttest.c` runs on a desktop under AddressSanitizer: for every puzzle it
+- `cargo test --features c-reference` in `app/src/main/rust` plays every puzzle side by side with
+  its C original and requires identical output.
+- The same run puts every puzzle through the app's front end (the tests in `src/frontend.rs`): it
   generates a game, checks the draw buffer parses, throws random input at it and round-trips a save.
-- `cargo test --features c-reference` in `app/src/main/rust` plays every ported puzzle side by side
-  with its C original and requires identical output.
 - `EngineTest` runs on a device: generator process, JNI bridge and thumbnails for every puzzle.
 - `ScreenshotTest` drives the real app on an emulator and saves screenshots, which CI uploads.
 
@@ -112,8 +114,9 @@ where the secondary action is the common one. The choice is remembered per puzzl
 3. If a puzzle gained or lost a colour, bring its list in `app/src/main/assets/palette_roles.json`
    into line (see "Colour themes" below), and its entry in `PuzzleCatalog.kt` if its name or
    controls changed.
-4. If a puzzle was added, add it to `PUZZLE_NAMES` in `app/src/main/cpp/CMakeLists.txt`.
-5. Run the host tests.
+4. If a puzzle was added, port it (see [RUST_PORT.md](RUST_PORT.md)) and add it to the list in
+   `app/src/main/rust/src/list.rs`.
+5. Run the tests.
 
 ## Colour themes
 

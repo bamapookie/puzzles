@@ -69,5 +69,5 @@ contributors named in the collection's licence, and is under the same MIT licenc
 ## New in this project
 
 Everything outside the directories listed above: the Kotlin and Jetpack Compose app, the drawing
-command buffer and JNI bridge in `app/src/main/cpp/frontend/`, the tests, and the documentation.
+command buffer and JNI bridge (`frontend.rs` and `jni.rs` in `app/src/main/rust/src/`), the tests, and the documentation.
 Copyright (c) 2026 Shawn Kovalchick.

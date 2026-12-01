@@ -3,7 +3,7 @@ name = "puzzles-rs"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Rust port, in progress, of parts of Simon Tatham's Portable Puzzle Collection"
+description = "Rust port of Simon Tatham's Portable Puzzle Collection, with the Android app's front end"
 publish = false
 
 [lib]

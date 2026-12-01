@@ -31,15 +31,12 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --features c-reference --all-targets -- -D warnings
-      - name: Build with sanitizers
+      - name: Build the generator for the host
         run: |
-          cmake -S app/src/main/cpp -B build-host -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          cmake -S app/src/main/cpp -B build-host
           cmake --build build-host -j4
-      - name: Exercise every puzzle
-        env:
-          ASAN_OPTIONS: detect_leaks=0
-        run: ./build-host/puzzles-hosttest
+      - name: Generate a game
+        run: ctest --test-dir build-host --output-on-failure
 
   build:
     name: Build app

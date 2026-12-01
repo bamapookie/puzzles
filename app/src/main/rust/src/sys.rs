@@ -2,7 +2,7 @@
 
 #![allow(dead_code)]
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_long, c_void};
 
 extern "C" {
     pub fn malloc(size: usize) -> *mut c_void;
@@ -31,11 +31,55 @@ extern "C" {
     pub fn strtod(s: *const c_char, end: *mut *mut c_char) -> f64;
 }
 
-#[cfg(not(test))]
+/// `struct timespec`, as it is wherever the app or its tests are built.
+#[repr(C)]
+pub struct Timespec {
+    pub tv_sec: c_long,
+    pub tv_nsec: c_long,
+}
+
+pub const CLOCK_REALTIME: c_int = 0;
+#[cfg(not(target_vendor = "apple"))]
+pub const CLOCK_MONOTONIC: c_int = 1;
+#[cfg(target_vendor = "apple")]
+pub const CLOCK_MONOTONIC: c_int = 6;
+
 extern "C" {
-    /// Supplied by the front end; reports the message and does not return
-    /// normally.
-    pub fn fatal(fmt: *const c_char, ...);
+    pub fn clock_gettime(clock: c_int, ts: *mut Timespec) -> c_int;
+    pub fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
+    pub fn exit(status: c_int) -> !;
+}
+
+#[cfg(all(target_os = "android", not(test)))]
+extern "C" {
+    fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+}
+
+/// Writes all of `bytes` to a file descriptor. Returns whether it could.
+pub fn write_all(fd: c_int, mut bytes: &[u8]) -> bool {
+    while !bytes.is_empty() {
+        let n = unsafe { write(fd, bytes.as_ptr() as *const c_void, bytes.len()) };
+        if n <= 0 {
+            return false;
+        }
+        bytes = &bytes[n as usize..];
+    }
+    true
+}
+
+/// Reports why the program cannot go on, where it will be found: on the
+/// standard error stream and, in the app, in the system log. The caller
+/// then aborts.
+#[cfg(not(test))]
+pub fn report_fatal(message: &core::ffi::CStr) {
+    #[cfg(target_os = "android")]
+    unsafe {
+        // 7 is ANDROID_LOG_FATAL.
+        __android_log_write(7, c"puzzles".as_ptr(), message.as_ptr());
+    }
+    write_all(2, b"fatal error: ");
+    write_all(2, message.to_bytes());
+    write_all(2, b"\n");
 }
 
 /// Allocates `size` bytes that C code may release with `sfree`, aborting if

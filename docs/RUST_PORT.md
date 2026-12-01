@@ -66,22 +66,25 @@ shippable after every step. All forty puzzles, the code they share and the mid-e
 | `drawing.c` | `src/drawing.rs` | The drawing layer the puzzles call, passing each call to the front end's table of functions, with the fallbacks for text and the status bar that is only sent when it changes. For the app only (`APP_GLYPHS`, an accessibility setting), text can be drawn another way, in `src/glyphs.rs`: the digits of a number as dots laid out as on dice, and a symbol a puzzle has said is only a label (`Drawing::label`: Solo, Singles, Black Box, Guess, Undead) as one of thirty-six icons. |
 | `misc.c`, `malloc.c` | `src/misc.rs` | What is left of the helpers once the puzzles need none of them: memory, string copies, freeing configuration and key lists, the obfuscation of Mines' saved grids, highlight colours and key labels. |
 | `list.c` | `src/list.rs` | The list of games. |
+| `frontend/pfe.c` (this app's own) | `src/frontend.rs` | The app's front end: the buffer of drawing commands with its viewport culling, timers, events, saving and loading, and the text forms of presets, configuration boxes and keys. Before the C was removed, the two were given the same games and the same input for all forty puzzles, and wrote the same buffers word for word. The tests the C had in `hosttest.c` are tests of this module now. |
+| `frontend/jni_bridge.c` (this app's own) | `src/jni.rs` | The JNI entry points, calling the JVM through its table of functions directly. |
+| `frontend/gen_main.c` (this app's own) | `src/generator.rs` | The generator process. Given the same seed it writes the same save file as the C did. |
 
 Nothing under `app/src/main/cpp/puzzles/` is built into the app any more. All of it stays there as
 the reference the tests compare against, including `combi.c`, `tdq.c`, `draw-poly.c` and
-`version.c`, which nothing uses. The C the app does compile is its own front end in
-`app/src/main/cpp/frontend/`, which talks to the Rust mid-end through the same functions it called
-in the C one.
+`version.c`, which nothing uses. The app's own front end, which was C in
+`app/src/main/cpp/frontend/`, is Rust too, so no C at all is compiled into the app.
 
 ## How the two languages fit together
 
 The Rust code is the crate in `app/src/main/rust`. Cargo builds it as a static library, and CMake
-links that into the same `libpuzzles.so` (and generator executable) as the C. The library is
-`no_std`: it allocates from the C heap and reports a panic through the same `fatal()` the C uses,
-so it adds little more to the app than the ported code itself.
+links that, and nothing else, into `libpuzzles.so` and into the generator executable. The library
+is `no_std`: it allocates from the C heap and reports a panic to the system log and the standard
+error stream before aborting, so it adds little more to the app than the ported code itself.
 
-A ported module exports exactly the C symbols of the file it replaces, and CMake stops compiling
-that file. Nothing else can tell the difference:
+While C and Rust were built together, a ported module exported exactly the C symbols of the file
+it replaced, and CMake stopped compiling that file. Nothing else could tell the difference, and
+the tests still rely on it:
 
 - A helper module such as `random.rs` exports its functions (`random_upto` and so on) with
   `#[no_mangle] extern "C"`.
@@ -91,8 +94,9 @@ that file. Nothing else can tell the difference:
   is ordinary safe Rust.
 
 The mid-end and the drawing layer are ported the same way and reach a puzzle only through that
-table, so they would drive a puzzle written in C just as well. The Android front end
-(`frontend/pfe.c` and the JNI bridge) is still C.
+table, so they drive a puzzle written in C just as well, which is how the tests play the originals.
+The tests have a front end of their own in C (`cref/harness.c`) that writes down everything it is
+asked to draw; the app's front end is tested on the same mid-end beside it.
 
 ## The rule: the C is the specification
 
@@ -164,15 +168,13 @@ when Pattern needed it too: one switch for all, rather than one in each puzzle.
 2. Add the file and its public symbols to `PORTED` in `build.rs`, so that the tests build the
    original under `cref_*` names. (For the mid-end and its helpers the list is `STACK`.)
 3. Add comparison tests and unit tests.
-4. Take the C file out of the sources in `app/src/main/cpp/CMakeLists.txt` so the app uses the
-   Rust version. (None is left there now.)
-5. Run `cargo test --features c-reference`, `cargo clippy` and the host tests
-   (`puzzles-hosttest`), which exercise the Rust code through the app's own front end under
-   AddressSanitizer.
-6. Update the table above.
+4. Run `cargo test --features c-reference`, which also puts every puzzle through the app's own
+   front end, and `cargo clippy`.
+5. Update the table above.
 
 ## Toolchain
 
 `rust-toolchain.toml` at the top of the repository pins the Rust version and lists the four Android
 targets; [rustup](https://rustup.rs) installs them the first time Cargo runs. Only a static library
-is built for Android, so Rust needs no NDK linker configuration.
+is built for Android, and CMake does the linking with the NDK's toolchain, so Rust needs no NDK
+linker configuration.
