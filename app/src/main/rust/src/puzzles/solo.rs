@@ -1902,206 +1902,171 @@ fn gridgen(
 /// 14 can take a quarter of a minute, and it gets worse fast. Above
 /// this size `fill_jigsaw` is used instead (unless the original
 /// generators are asked for), so the puzzles made are not the C's.
-/// (That is quick up to 16 or so, and takes a few seconds at 18 and
-/// the better part of a minute at 20: few sets of blocks that large
-/// can be filled at all, or not without a search too long to wait
-/// for, and it is the drawing of new ones that takes the time.)
 const JIGSAW_AS_THE_C: usize = 12;
 
-/// A grid being filled by `fill_jigsaw`: the digits each square could
-/// still have, as bits (digit `n` is bit `n - 1`).
-struct Filler {
-    cr: usize,
-    /// The squares of each row, column, block and diagonal,
-    units: Vec<Vec<usize>>,
-    /// and which of those each square is in.
-    units_of: Vec<Vec<usize>>,
-    /// A random number for each square, to choose among equals.
-    prio: Vec<u32>,
-    /// The regions to look at again, and whether each is among them.
-    queue: Vec<usize>,
-    queued: Vec<bool>,
-}
-
-impl Filler {
-    /// Takes from the squares of one region every digit that square
-    /// could not have in any way of giving the region's squares a digit
-    /// each (see `Usage::set_by_matching`), and puts the regions of the
-    /// squares that lost one on the list. False if there is no such
-    /// way.
-    fn filter(&mut self, u: usize, left: &mut [u32]) -> bool {
-        let n = self.cr;
-        let mut adj = [0u32; 32];
-        for (i, &sq) in self.units[u].iter().enumerate() {
-            adj[i] = left[sq];
-        }
-
-        fn give(i: usize, adj: &[u32; 32], row_of: &mut [u8; 32], seen: &mut u32) -> bool {
-            loop {
-                let free = adj[i] & !*seen;
-                if free == 0 {
-                    return false;
-                }
-                let j = free.trailing_zeros() as usize;
-                *seen |= 1 << j;
-                if row_of[j] == u8::MAX || give(row_of[j] as usize, adj, row_of, seen) {
-                    row_of[j] = i as u8;
-                    return true;
-                }
-            }
-        }
-        let mut row_of = [u8::MAX; 32];
-        // (The squares with one digit left first: they have no choice.)
-        for single in [true, false] {
-            for i in 0..n {
-                if (adj[i].count_ones() == 1) == single {
-                    let mut seen = 0;
-                    if !give(i, &adj, &mut row_of, &mut seen) {
-                        return false;
-                    }
-                }
-            }
-        }
-
-        let mut reach = [0u32; 32];
-        for i in 0..n {
-            let mut m = adj[i];
-            while m != 0 {
-                reach[i] |= 1 << row_of[m.trailing_zeros() as usize];
-                m &= m - 1;
-            }
-        }
-        for k in 0..n {
-            for i in 0..n {
-                if reach[i] >> k & 1 != 0 {
-                    reach[i] |= reach[k];
-                }
-            }
-        }
-
-        for i in 0..n {
-            let mut gone = 0;
-            let mut m = adj[i];
-            while m != 0 {
-                let j = m.trailing_zeros() as usize;
-                m &= m - 1;
-                if reach[row_of[j] as usize] >> i & 1 == 0 {
-                    gone |= 1 << j;
-                }
-            }
-            if gone != 0 {
-                let sq = self.units[u][i];
-                left[sq] &= !gone;
-                self.changed(sq, u);
-            }
-        }
-        true
-    }
-
-    /// Puts the regions of a square on the list, but for one.
-    fn changed(&mut self, sq: usize, but: usize) {
-        for k in 0..self.units_of[sq].len() {
-            let u = self.units_of[sq][k];
-            if u != but && !self.queued[u] {
-                self.queued[u] = true;
-                self.queue.push(u);
-            }
-        }
-    }
-
-    /// Fills the rest of the grid, if it can within `steps` choices.
-    fn search(&mut self, mut left: Vec<u32>, rs: &mut RandomState, steps: &mut i32) -> Option<Vec<u32>> {
-        while let Some(u) = self.queue.pop() {
-            self.queued[u] = false;
-            if !self.filter(u, &mut left) {
-                for &u in &self.queue {
-                    self.queued[u] = false;
-                }
-                self.queue.clear();
-                return None;
-            }
-        }
-
-        // The square with the fewest digits left, more than one.
-        let mut best: Option<(u32, u32, usize)> = None;
-        for (sq, &l) in left.iter().enumerate() {
-            let m = l.count_ones();
-            if m > 1 && best.is_none_or(|(bm, bp, _)| (m, self.prio[sq]) < (bm, bp)) {
-                best = Some((m, self.prio[sq], sq));
-            }
-        }
-        let Some((_, _, sq)) = best else {
-            return Some(left);
-        };
-        if *steps <= 0 {
-            return None;
-        }
-        *steps -= 1;
-
-        let mut digits: Vec<u32> = (0..self.cr as u32).filter(|&d| left[sq] >> d & 1 != 0).collect();
-        rs.shuffle(&mut digits);
-        for d in digits {
-            let mut next = left.clone();
-            next[sq] = 1 << d;
-            self.changed(sq, usize::MAX);
-            if let Some(done) = self.search(next, rs, steps) {
-                return Some(done);
-            }
-            if *steps <= 0 {
-                break;
-            }
-        }
-        None
-    }
-}
-
 /// Fills `grid` with a random solution for a large jigsaw, or gives up
-/// (so that other blocks are drawn). Unlike `gridgen`, after every
-/// digit it puts in, it works out what that leaves possible in each
-/// row, column and block, as thoroughly as the solver's sets do, so it
-/// seldom goes far down a way with no end; and when it has, it gives
-/// up at once, since blocks that can be filled are filled in fewer
-/// steps than there are squares.
+/// (so that other blocks are drawn), which it seldom has to.
+///
+/// No search that puts digits in one at a time gets far with large
+/// crooked blocks: what a digit here rules out over there is settled by
+/// whole groups of blocks and rows together, which no rule about one
+/// row, column or block sees, so a search is led a long way down ways
+/// with no end. This works the other way round. Every block is given
+/// each digit once, anywhere, and then two squares of a block change
+/// places, over and over, whenever that leaves no more digits repeated
+/// in the rows and columns than before, and now and then when it leaves
+/// one or two more, so as not to stick. The square moved is always one
+/// that repeats a digit of its row or column. Blocks that large have
+/// solutions in plenty, and this walks into one.
 fn fill_jigsaw(cr: usize, blocks: &Blocks, xtype: bool, grid: &mut [u8], rs: &mut RandomState) -> bool {
+    fill_jigsaw_with(cr, blocks, xtype, grid, rs, fill_odds(cr), FILL_MOVES * cr * cr)
+}
+
+/// How seldom `fill_jigsaw` takes a step that adds a repeated digit: one
+/// time in this many, and one in this many squared for a step that adds
+/// two. Too often and it never settles, too seldom and it sticks; the
+/// larger the grid, the seldomer does best.
+fn fill_odds(cr: usize) -> usize {
+    cr * cr / 8
+}
+
+/// How many steps `fill_jigsaw` takes for each square of the grid before
+/// it asks for other blocks.
+const FILL_MOVES: usize = 20000;
+
+fn fill_jigsaw_with(
+    cr: usize,
+    blocks: &Blocks,
+    xtype: bool,
+    grid: &mut [u8],
+    rs: &mut RandomState,
+    odds: usize,
+    max_moves: usize,
+) -> bool {
     let area = cr * cr;
-    let mut units: Vec<Vec<usize>> = Vec::new();
+    let stride = cr + 1;
+
+    // The lines no digit may repeat in: rows, columns, and the diagonals
+    // of an X puzzle.
+    let mut lines: Vec<Vec<usize>> = Vec::new();
     for y in 0..cr {
-        units.push((0..cr).map(|x| y * cr + x).collect());
+        lines.push((0..cr).map(|x| y * cr + x).collect());
     }
     for x in 0..cr {
-        units.push((0..cr).map(|y| y * cr + x).collect());
+        lines.push((0..cr).map(|y| y * cr + x).collect());
     }
-    units.extend(blocks.blocks.iter().cloned());
     if xtype {
-        units.push((0..cr).map(|i| diag0(cr, i)).collect());
-        units.push((0..cr).map(|i| diag1(cr, i)).collect());
+        lines.push((0..cr).map(|i| diag0(cr, i)).collect());
+        lines.push((0..cr).map(|i| diag1(cr, i)).collect());
     }
-    let mut units_of = vec![Vec::new(); area];
-    for (u, squares) in units.iter().enumerate() {
+    let mut lines_of = vec![Vec::new(); area];
+    for (l, squares) in lines.iter().enumerate() {
         for &sq in squares {
-            units_of[sq].push(u);
+            lines_of[sq].push(l);
         }
     }
-    let mut filler =
-        Filler { cr, queued: vec![false; units.len()], units, units_of, prio: Vec::new(), queue: Vec::new() };
 
-    for _ in 0..FILL_TRIES {
-        filler.prio = (0..area).map(|_| rs.bits(31) as u32).collect();
-        let mut steps = area as i32;
-        let all = ((1u64 << cr) - 1) as u32;
-        let done = filler.search(vec![all; area], rs, &mut steps);
-        if let Some(done) = done {
-            for (g, l) in grid.iter_mut().zip(done) {
-                *g = l.trailing_zeros() as u8 + 1;
+    for block in &blocks.blocks {
+        let mut digits: Vec<u8> = (1..=cr as u8).collect();
+        rs.shuffle(&mut digits);
+        for (&sq, d) in block.iter().zip(digits) {
+            grid[sq] = d;
+        }
+    }
+
+    // How many of each digit each line holds, how many digits too many
+    // that makes in the line, and in all.
+    let mut count = vec![0u16; lines.len() * stride];
+    let mut surplus = vec![0i32; lines.len()];
+    let mut cost = 0;
+    for sq in 0..area {
+        for &l in &lines_of[sq] {
+            let c = &mut count[l * stride + grid[sq] as usize];
+            if *c > 0 {
+                surplus[l] += 1;
+                cost += 1;
             }
-            return true;
+            *c += 1;
         }
     }
-    false
-}
 
-/// How many times `fill_jigsaw` tries before it asks for other blocks.
-const FILL_TRIES: usize = 1;
+    // Takes a digit out of the lines of a square, or puts one in, and
+    // says what that does to the cost.
+    fn shift(
+        lines_of: &[Vec<usize>],
+        count: &mut [u16],
+        surplus: &mut [i32],
+        stride: usize,
+        sq: usize,
+        digit: u8,
+        put: bool,
+    ) -> i32 {
+        let mut d = 0;
+        for &l in &lines_of[sq] {
+            let c = &mut count[l * stride + digit as usize];
+            if put {
+                if *c > 0 {
+                    surplus[l] += 1;
+                    d += 1;
+                }
+                *c += 1;
+            } else {
+                *c -= 1;
+                if *c > 0 {
+                    surplus[l] -= 1;
+                    d -= 1;
+                }
+            }
+        }
+        d
+    }
+
+    let mut moves = 0;
+    while cost > 0 {
+        if moves >= max_moves {
+            return false;
+        }
+        moves += 1;
+
+        // A square that repeats a digit of one of its lines,
+        let l = loop {
+            let l = rs.upto(lines.len() as _) as usize;
+            if surplus[l] > 0 {
+                break l;
+            }
+        };
+        let p = loop {
+            let sq = lines[l][rs.upto(cr as _) as usize];
+            if count[l * stride + grid[sq] as usize] > 1 {
+                break sq;
+            }
+        };
+        // and another of its block to change places with.
+        let q = blocks.blocks[blocks.whichblock[p] as usize][rs.upto(cr as _) as usize];
+        if p == q {
+            continue;
+        }
+
+        let (dp, dq) = (grid[p], grid[q]);
+        let mut d = 0;
+        d += shift(&lines_of, &mut count, &mut surplus, stride, p, dp, false);
+        d += shift(&lines_of, &mut count, &mut surplus, stride, q, dq, false);
+        d += shift(&lines_of, &mut count, &mut surplus, stride, p, dq, true);
+        d += shift(&lines_of, &mut count, &mut surplus, stride, q, dp, true);
+        let accept =
+            d <= 0 || (d == 1 && rs.upto(odds as _) == 0) || (d == 2 && rs.upto((odds * odds) as _) == 0);
+        if accept {
+            grid.swap(p, q);
+            cost += d;
+        } else {
+            shift(&lines_of, &mut count, &mut surplus, stride, p, dq, false);
+            shift(&lines_of, &mut count, &mut surplus, stride, q, dp, false);
+            shift(&lines_of, &mut count, &mut surplus, stride, p, dp, true);
+            shift(&lines_of, &mut count, &mut surplus, stride, q, dq, true);
+        }
+    }
+    true
+}
 
 /// Whether a cage is full with the wrong sum (0), full with the right
 /// one (1), or not full (-1).
@@ -4629,7 +4594,13 @@ mod tests {
 
     #[test]
     fn large_jigsaws_are_filled_another_way() {
-        for (p, diff) in [("13jdt", DIFF_BLOCK), ("14jdb", DIFF_SIMPLE), ("13jxdi", DIFF_INTERSECT)] {
+        for (p, diff) in [
+            ("13jdt", DIFF_BLOCK),
+            ("14jdb", DIFF_SIMPLE),
+            ("13jxdi", DIFF_INTERSECT),
+            ("20jdb", DIFF_SIMPLE),
+            ("25jdt", DIFF_BLOCK),
+        ] {
             let (desc, aux) = with_original_generators(false, || rust_desc(p, "large"));
             assert_eq!(c_validate_desc(p, desc.as_bytes()), None, "{p}");
             let state = game(p, &desc);
