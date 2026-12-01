@@ -54,7 +54,7 @@ pub const CURSOR_SELECT2: c_int = 0x020e;
 pub const TAP: c_int = 0x0220;
 /// The app saying that it can show what only it knows how to (the rows a
 /// wrapping Net shows again past its edges, in colours only the app
-/// supplies), and saying that it no longer can. Like `TAP` these are the
+/// supplies; a Flood fill spreading; Same Game squares falling), and saying that it no longer can. Like `TAP` these are the
 /// app's own, and without them nothing differs from the original.
 pub const APP_EXTRAS_ON: c_int = 0x0221;
 pub const APP_EXTRAS_OFF: c_int = 0x0222;

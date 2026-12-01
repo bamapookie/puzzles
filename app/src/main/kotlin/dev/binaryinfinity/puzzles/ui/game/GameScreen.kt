@@ -513,7 +513,7 @@ private val VALUE_PUZZLES = setOf("solo", "keen", "towers", "unequal", "undead",
 private val TAP_PUZZLES = setOf("guess")
 
 /** Puzzles that draw more for the app than for anyone else (see `Keys.APP_EXTRAS_ON`). */
-private val EXTRAS_PUZZLES = setOf("net")
+private val EXTRAS_PUZZLES = setOf("net", "flood", "samegame")
 
 @Composable
 private fun GeneratingOverlay(onCancel: () -> Unit) {

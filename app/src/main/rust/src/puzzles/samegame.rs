@@ -95,6 +95,270 @@ pub struct Ui {
     xsel: i32,
     ysel: i32,
     displaysel: bool,
+    /// Whether squares are shown going, falling and closing up: only when
+    /// the app has asked (`APP_EXTRAS_ON`).
+    extras: bool,
+    /// The move being shown that way.
+    slide: Option<Slide>,
+}
+
+/// A square that stays through a move.
+struct Kept {
+    colour: u8,
+    /// Where it was.
+    x: i32,
+    y: i32,
+    /// The column it ends in, and how far down that it comes to rest.
+    x1: i32,
+    y1: i32,
+}
+
+/// What a move does to the squares, for showing it happen: the ones it
+/// removes shrink away, the rest fall, and then the columns close up.
+struct Slide {
+    w: i32,
+    h: i32,
+    removed: Vec<(i32, i32, u8)>,
+    kept: Vec<Kept>,
+    /// How long each of the three parts takes.
+    clear: f32,
+    fall: f32,
+    close: f32,
+    /// A move being undone runs the other way.
+    backwards: bool,
+    /// The squares anything happens in: left, top, right, bottom.
+    area: (i32, i32, i32, i32),
+}
+
+const SLIDE_CLEAR: f32 = 0.12;
+/// A fall or a closing up takes this long, and this much more for each
+/// square of the longest way anything goes, up to a limit.
+const SLIDE_BASE: f32 = 0.08;
+const SLIDE_STEP: f32 = 0.03;
+const SLIDE_LIMIT: f32 = 0.25;
+
+impl Slide {
+    fn total(&self) -> f32 {
+        self.clear + self.fall + self.close
+    }
+
+    /// Works out the move that turns one position into the other: the
+    /// removal of one group of squares of a colour. None if there is no
+    /// such move.
+    fn find(before: &State, after: &State) -> Option<Slide> {
+        let (w, h) = (before.params.w, before.params.h);
+        if (w, h) != (after.params.w, after.params.h) {
+            return None;
+        }
+        let (ww, wh) = (w as usize, (w * h) as usize);
+
+        // The colour there is less of, and how much less.
+        let mut counts = [0i32; 256];
+        for &t in &before.tiles {
+            counts[t as usize] += 1;
+        }
+        for &t in &after.tiles {
+            counts[t as usize] -= 1;
+        }
+        let mut gone = None;
+        for (colour, &n) in counts.iter().enumerate().skip(1) {
+            if n < 0 || (n > 0 && gone.is_some()) {
+                return None;
+            }
+            if n > 0 {
+                gone = Some((colour as u8, n as usize));
+            }
+        }
+        let (colour, n) = gone?;
+
+        // The group of that colour and size which leaves the right squares.
+        let mut seen = vec![false; wh];
+        let mut left = None;
+        for start in 0..wh {
+            if seen[start] || before.tiles[start] != colour {
+                continue;
+            }
+            seen[start] = true;
+            let mut group = vec![start];
+            let mut head = 0;
+            while head < group.len() {
+                let i = group[head];
+                head += 1;
+                let (x, y) = (i % ww, i / ww);
+                let mut visit = |ok: bool, j: usize| {
+                    if ok && !seen[j] && before.tiles[j] == colour {
+                        seen[j] = true;
+                        group.push(j);
+                    }
+                };
+                visit(x > 0, i.wrapping_sub(1));
+                visit(x + 1 < ww, i + 1);
+                visit(y > 0, i.wrapping_sub(ww));
+                visit(i + ww < wh, i + ww);
+            }
+            if group.len() != n {
+                continue;
+            }
+            let mut without = before.clone();
+            for &i in &group {
+                without.tiles[i] = 0;
+            }
+            let mut settled = without.clone();
+            sg_snuggle(&mut settled);
+            if settled.tiles == after.tiles {
+                left = Some((group, without));
+                break;
+            }
+        }
+        let (group, without) = left?;
+
+        let removed: Vec<(i32, i32, u8)> =
+            group.iter().map(|&i| ((i % ww) as i32, (i / ww) as i32, colour)).collect();
+        let mut kept = Vec::new();
+        let mut x1 = 0;
+        for x in 0..w {
+            let mut y1 = h;
+            for y in (0..h).rev() {
+                let c = without.col(x, y);
+                if c != 0 {
+                    y1 -= 1;
+                    kept.push(Kept { colour: c, x, y, x1, y1 });
+                }
+            }
+            if y1 < h {
+                x1 += 1;
+            }
+        }
+
+        let mut area = (w, h, -1, -1);
+        let mut include = |x: i32, y: i32| {
+            area = (area.0.min(x), area.1.min(y), area.2.max(x), area.3.max(y));
+        };
+        for &(x, y, _) in &removed {
+            include(x, y);
+        }
+        let (mut furthest_down, mut furthest_left) = (0, 0);
+        for k in &kept {
+            if (k.x, k.y) != (k.x1, k.y1) {
+                include(k.x, k.y);
+                include(k.x1, k.y1);
+                furthest_down = furthest_down.max(k.y1 - k.y);
+                furthest_left = furthest_left.max(k.x - k.x1);
+            }
+        }
+        let time = |furthest: i32| {
+            if furthest > 0 {
+                (SLIDE_BASE + SLIDE_STEP * furthest as f32).min(SLIDE_LIMIT)
+            } else {
+                0.0
+            }
+        };
+
+        Some(Slide {
+            w,
+            h,
+            removed,
+            kept,
+            clear: SLIDE_CLEAR,
+            fall: time(furthest_down),
+            close: time(furthest_left),
+            backwards: false,
+            area,
+        })
+    }
+
+    /// Draws the squares as they are `t` seconds into the move.
+    fn draw(&self, dr: &mut Drawing, ds: &DrawState, t: f32, bgcolour: i32) {
+        let (inner, gap, size) = (ds.tileinner, ds.tilegap, ds.tile_size());
+        let (w, h) = (self.w, self.h);
+
+        // How far through each part: going, falling, closing up.
+        let part = |from: f32, length: f32| {
+            if t >= from + length {
+                1.0
+            } else if t <= from {
+                0.0
+            } else {
+                (t - from) / length
+            }
+        };
+        let going = part(0.0, self.clear);
+        let fall = part(self.clear, self.fall);
+        let close = part(self.clear + self.fall, self.close);
+        let closing = fall >= 1.0 && self.close > 0.0;
+        // Falling gathers speed; closing up starts and stops gently.
+        let fall = fall * fall;
+        let close = close * close * (3.0 - 2.0 * close);
+
+        // Where each square is at the start of this part, and how far it
+        // goes in it: neighbours of a colour that go the same way stay
+        // joined.
+        let start = |k: &Kept| if closing { (k.x, k.y1) } else { (k.x, k.y) };
+        let travel = |k: &Kept| {
+            if closing {
+                k.x - k.x1
+            } else if going >= 1.0 {
+                k.y1 - k.y
+            } else {
+                0
+            }
+        };
+        let mut at = vec![usize::MAX; (w * h) as usize];
+        for (i, k) in self.kept.iter().enumerate() {
+            let (x, y) = start(k);
+            at[(y * w + x) as usize] = i;
+        }
+        let joined = |k: &Kept, dx: i32, dy: i32| {
+            let (x, y) = start(k);
+            let (x, y) = (x + dx, y + dy);
+            if x >= w || y >= h {
+                return false;
+            }
+            self.kept
+                .get(at[(y * w + x) as usize])
+                .is_some_and(|other| other.colour == k.colour && travel(other) == travel(k))
+        };
+
+        let (left, top, right, bottom) = self.area;
+        let (ax, ay) = (ds.coord(left), ds.coord(top));
+        let aw = ds.coord(right + 1) - ax - if right == w - 1 { gap } else { 0 };
+        let ah = ds.coord(bottom + 1) - ay - if bottom == h - 1 { gap } else { 0 };
+        dr.clip(ax, ay, aw, ah);
+        dr.rect(ax, ay, aw, ah, bgcolour);
+
+        if going < 1.0 {
+            let shrunk = (inner as f32 * (1.0 - going) + 0.5) as i32;
+            let inset = (inner - shrunk) / 2;
+            if shrunk > 0 {
+                for &(x, y, colour) in &self.removed {
+                    dr.rect(ds.coord(x) + inset, ds.coord(y) + inset, shrunk, shrunk, colour as i32);
+                }
+            }
+        }
+
+        for k in &self.kept {
+            if k.x < left || k.x > right || k.y < top || k.y > bottom {
+                continue;
+            }
+            let down = ((k.y1 - k.y) as f32 * size as f32 * fall + 0.5) as i32;
+            let along = ((k.x - k.x1) as f32 * size as f32 * close + 0.5) as i32;
+            let (px, py) = (ds.coord(k.x) - along, ds.coord(k.y) + down);
+            let (join_right, join_down) = (joined(k, 1, 0), joined(k, 0, 1));
+            dr.rect(
+                px,
+                py,
+                inner + if join_right { gap } else { 0 },
+                inner + if join_down { gap } else { 0 },
+                k.colour as i32,
+            );
+            if join_right && join_down && !joined(k, 1, 1) && gap != 0 {
+                dr.rect(px + inner, py + inner, gap, gap, bgcolour);
+            }
+        }
+
+        dr.unclip();
+        dr.update(ax, ay, aw, ah);
+    }
 }
 
 impl Ui {
@@ -857,6 +1121,8 @@ impl Game for SameGame {
             xsel: 0,
             ysel: 0,
             displaysel: unsafe { ffi::getenv_bool(c"PUZZLES_SHOW_CURSOR".as_ptr(), 0) } != 0,
+            extras: false,
+            slide: None,
         }
     }
 
@@ -902,6 +1168,18 @@ impl Game for SameGame {
         y: i32,
         button: i32,
     ) -> Move {
+        // The app asks for moves to be shown happening, which nothing
+        // else sends: everywhere else they are drawn at once, as in the C.
+        if button == ffi::APP_EXTRAS_ON || button == ffi::APP_EXTRAS_OFF {
+            let extras = button == ffi::APP_EXTRAS_ON;
+            if ui.extras == extras {
+                return Move::NoEffect;
+            }
+            ui.extras = extras;
+            ui.slide = None;
+            return Move::UiUpdate;
+        }
+
         let (tx, ty) = match button {
             ffi::LEFT_BUTTON | ffi::RIGHT_BUTTON => {
                 ui.displaysel = false;
@@ -1028,10 +1306,15 @@ impl Game for SameGame {
         state: &State,
         _dir: i32,
         ui: &Ui,
-        _anim_time: f32,
+        anim_time: f32,
         flash_time: f32,
     ) {
         let (w, h) = (state.params.w, state.params.h);
+        // A move on its way, for the app.
+        let slide = ui
+            .slide
+            .as_ref()
+            .filter(|s| old.is_some() && ui.extras && (s.w, s.h) == (w, h) && anim_time < s.total());
 
         if !ds.started {
             // The recessed area that holds the whole puzzle.
@@ -1067,7 +1350,20 @@ impl Game for SameGame {
             COL_BACKGROUND
         } as i32;
 
-        for x in 0..w {
+        if let Some(slide) = slide {
+            let t = if slide.backwards { slide.total() - anim_time } else { anim_time };
+            slide.draw(dr, ds, t, bgcolour);
+            // Whatever comes next starts from nothing here.
+            let (left, top, right, bottom) = slide.area;
+            for y in top..=bottom {
+                for x in left..=right {
+                    ds.tiles[(w * y + x) as usize] = -1;
+                }
+            }
+        }
+
+        let columns = if slide.is_some() { 0 } else { w };
+        for x in 0..columns {
             for y in 0..h {
                 let i = (w * y + x) as usize;
                 let col = state.col(x, y);
@@ -1119,8 +1415,15 @@ impl Game for SameGame {
         dr.status_bar(&status);
     }
 
-    fn anim_length(_old: &State, _new: &State, _dir: i32, _ui: &mut Ui) -> f32 {
-        0.0
+    fn anim_length(old: &State, new: &State, dir: i32, ui: &mut Ui) -> f32 {
+        ui.slide = None;
+        if !ui.extras {
+            return 0.0;
+        }
+        // An undo is the move it takes back, run the other way.
+        let (before, after) = if dir < 0 { (new, old) } else { (old, new) };
+        ui.slide = Slide::find(before, after).map(|s| Slide { backwards: dir < 0, ..s });
+        ui.slide.as_ref().map_or(0.0, Slide::total)
     }
 
     fn flash_length(old: &State, new: &State, _dir: i32, _ui: &mut Ui) -> f32 {
@@ -1657,5 +1960,84 @@ mod tests {
         assert_eq!(SameGame::compute_size(&p, 32, None), (5 * 32 + 32 - 2, 5 * 32 + 32 - 2));
         assert_eq!(SameGame::compute_size(&params("20x15c4s2"), 7, None), (20 * 7 + 6, 15 * 7 + 6));
         assert_eq!(SameGame::compute_size(&p, 8, None), (5 * 8 + 8 - 1, 5 * 8 + 8 - 1));
+    }
+
+    #[test]
+    fn a_move_is_shown_happening_only_for_the_app() {
+        // The app's own; the original has nothing like it.
+        let state = game(&["1231", "1131", "2231"]);
+        let next = play(&state, "M0,4,5");
+        assert_eq!(SameGame::text_format(&next), "  31\n 231\n2231\n");
+        let mut ui = SameGame::new_ui(Some(&state));
+        assert_eq!(SameGame::anim_length(&state, &next, 1, &mut ui), 0.0);
+        assert!(ui.slide.is_none());
+
+        assert!(matches!(
+            SameGame::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_ON),
+            Move::UiUpdate
+        ));
+        assert!(matches!(
+            SameGame::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_ON),
+            Move::NoEffect
+        ));
+        let time = SameGame::anim_length(&state, &next, 1, &mut ui);
+        let slide = ui.slide.as_ref().unwrap();
+        // The three 1s on the left go, and not the column of them on the right.
+        let mut removed = slide.removed.clone();
+        removed.sort();
+        assert_eq!(removed, [(0, 0, 1), (0, 1, 1), (1, 1, 1)]);
+        // Only the 2 at the top falls, and no column empties.
+        let moved: Vec<_> = slide
+            .kept
+            .iter()
+            .filter(|k| (k.x, k.y) != (k.x1, k.y1))
+            .map(|k| (k.x, k.y, k.x1, k.y1))
+            .collect();
+        assert_eq!(moved, [(1, 0, 1, 1)]);
+        assert_eq!(slide.area, (0, 0, 1, 1));
+        assert!(slide.fall > 0.0 && slide.close == 0.0 && !slide.backwards);
+        assert_eq!(time, slide.total());
+
+        // Undone, the same thing runs the other way.
+        assert_eq!(SameGame::anim_length(&next, &state, -1, &mut ui), time);
+        assert!(ui.slide.as_ref().unwrap().backwards);
+
+        // An emptied column makes the ones to its right close up.
+        let state = game(&["121", "121"]);
+        let next = play(&state, "M1,4");
+        SameGame::anim_length(&state, &next, 1, &mut ui);
+        let slide = ui.slide.as_ref().unwrap();
+        assert!(slide.fall == 0.0 && slide.close > 0.0);
+        assert_eq!(slide.area, (1, 0, 2, 1));
+        assert!(slide.kept.iter().all(|k| k.x1 == k.x.min(1) && k.y1 == k.y));
+
+        // Two positions that no one move lies between are not shown at all.
+        assert_eq!(SameGame::anim_length(&next, &next, 1, &mut ui), 0.0);
+        assert!(ui.slide.is_none());
+    }
+
+    #[test]
+    fn moves_shown_happening_play_the_same_game() {
+        let mut plain = Session::new(&samegame, Some("8x6c3s2"), "slide");
+        let mut shown = Session::new(&samegame, Some("8x6c3s2"), "slide");
+        shown.key(-1, -1, ffi::APP_EXTRAS_ON);
+        for s in [&mut plain, &mut shown] {
+            let (ts, _, _) = s.fit(300, 300, false, 1.0);
+            // Every square twice: once to select its group and once to
+            // remove it. Then one move is undone.
+            for i in 0..12 {
+                let (x, y) = (i * 5 % 8, i * 7 % 6);
+                for _ in 0..2 {
+                    s.key(ts / 2 + ts * x + ts / 2, ts / 2 + ts * y + ts / 2, ffi::LEFT_BUTTON);
+                    s.key(ts / 2 + ts * x + ts / 2, ts / 2 + ts * y + ts / 2, ffi::LEFT_RELEASE);
+                }
+            }
+            s.key(0, 0, 'u' as i32);
+        }
+        assert_eq!(plain.save(), shown.save());
+        assert!(shown.transcript().contains("timer on"));
+        // Nothing is drawn outside the puzzle while squares are moving.
+        let log = shown.transcript();
+        assert!(log.contains("clip "));
     }
 }

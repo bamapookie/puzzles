@@ -33,8 +33,9 @@ object Keys {
 
     /**
      * Tell a puzzle that it may show what only the app can (the rows a
-     * wrapping Net shows again past its edges), and that it may not. The
-     * app's own, like [TAP]. The puzzle's size changes with them.
+     * wrapping Net shows again past its edges, a Flood fill spreading, Same
+     * Game squares falling), and that it may not. The app's own, like
+     * [TAP]. The puzzle's size may change with them.
      */
     const val APP_EXTRAS_ON = 0x0221
     const val APP_EXTRAS_OFF = 0x0222

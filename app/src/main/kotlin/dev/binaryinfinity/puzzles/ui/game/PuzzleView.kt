@@ -80,7 +80,8 @@ class PuzzleView(context: Context) : View(context) {
     /**
      * When true the puzzle answers [Keys.APP_EXTRAS_ON] by drawing more
      * round the board than the board itself (Net: the rows of a wrapping
-     * grid again, faded). The board is still what is fitted to the screen
+     * grid again, faded), or by showing its moves happening (Flood, Same
+     * Game). The board is still what is fitted to the screen
      * and what dragging stops at; the rest shows wherever there is room.
      */
     var showsExtras = false
@@ -108,6 +109,8 @@ class PuzzleView(context: Context) : View(context) {
         val board = e.size(wantW, wantH)
         if (e.key(-1, -1, Keys.APP_EXTRAS_ON) != Keys.RESULT_SOME_EFFECT) return board
         val all = e.size(wantW, wantH)
+        // What it adds may take no room at all, as a move shown happening.
+        if (all.contentEquals(board)) return board
         val tile = board[2]
         val rows = if (tile > 0 && all[2] > 0) {
             ((all[0].toFloat() / all[2] - board[0].toFloat() / tile) / 2).roundToInt()
