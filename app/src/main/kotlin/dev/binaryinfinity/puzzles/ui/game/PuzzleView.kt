@@ -128,6 +128,7 @@ class PuzzleView(context: Context) : View(context) {
         zoom = 1f
         minimap?.recycle()
         minimap = null
+        minimapStale = true
         if (newEngine != null && !newEngine.isClosed) {
             replayer.palette = Palette.resolve(newEngine, darkTheme)
             background = replayer.palette.firstOrNull() ?: Palette.DARK_BACKGROUND
@@ -406,6 +407,18 @@ class PuzzleView(context: Context) : View(context) {
         invalidate()
     }
 
+    /**
+     * A drag or pinch of the board, or a touch on the minimap, has ended:
+     * the minimap lingers from now, however long the fingers were still.
+     */
+    private fun gestureEnded() {
+        if (minimapMode != MinimapMode.WhileMoving) return
+        lastMoved = SystemClock.uptimeMillis()
+        handler.removeCallbacks(hideMinimap)
+        handler.postDelayed(hideMinimap, MINIMAP_LINGER_MS + 20)
+        invalidate()
+    }
+
     /** The picture in the minimap is out of date. */
     private fun minimapChanged() {
         minimapStale = true
@@ -629,7 +642,9 @@ class PuzzleView(context: Context) : View(context) {
                 flush()
             }
         }
+        val wasMoving = touchMode == TouchMode.Gesture || touchMode == TouchMode.Map
         touchMode = TouchMode.Idle
+        if (wasMoving) gestureEnded()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -754,7 +769,9 @@ class PuzzleView(context: Context) : View(context) {
 
                     else -> {}
                 }
+                val wasMoving = touchMode == TouchMode.Gesture || touchMode == TouchMode.Map
                 touchMode = TouchMode.Idle
+                if (wasMoving) gestureEnded()
             }
 
             MotionEvent.ACTION_CANCEL -> cancelTouch()
@@ -832,6 +849,7 @@ class PuzzleView(context: Context) : View(context) {
         handler.removeCallbacks(minimapTapped)
         minimap?.recycle()
         minimap = null
+        minimapStale = true
         engine = null
         replayer.release()
     }
