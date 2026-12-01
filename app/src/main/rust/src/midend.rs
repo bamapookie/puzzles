@@ -1040,6 +1040,13 @@ unsafe fn key_effect(me: *mut Midend, x: c_int, y: c_int, button: c_int) -> (c_i
         if button == ffi::APP_EXTRAS_ON || button == ffi::APP_EXTRAS_OFF {
             (*me).long_endings = button == ffi::APP_EXTRAS_ON;
         }
+        // A puzzle that has no size yet is not shown any of the app's own
+        // events: the original never gets an event that early, and a
+        // puzzle may divide by its tile size before it looks at what the
+        // event is (Loopy does).
+        if (ffi::TAP..ffi::TAP + 16).contains(&button) && (*me).tilesize == 0 {
+            return (PKR_UNUSED, false, None);
+        }
         movestr = (g(me).interpret_move.unwrap())(current(me), (*me).ui, (*me).drawstate, x, y, button);
     }
 
@@ -2964,6 +2971,42 @@ mod tests {
     /// number, so this is not compared with it: a size the user chose
     /// is the size they get when the window is fitted again at the same
     /// ratio, whatever the ratio, and a ratio below 1 is no trouble.
+    #[test]
+    fn every_puzzle_takes_the_apps_own_events_calmly() {
+        // The app sends these to every puzzle, whether or not it has
+        // anything to show for them, before it is first drawn and after,
+        // and while a game is going on.
+        for game in rust_games() {
+            let name = unsafe { core::ffi::CStr::from_ptr(game.0.name) }.to_string_lossy();
+            let mut s = Session::new(game, None, "calm");
+            let events = [crate::ffi::APP_EXTRAS_OFF, crate::ffi::APP_EXTRAS_ON, crate::ffi::TAP];
+            for &event in &events {
+                s.key(-1, -1, event);
+            }
+            s.fit(300, 300, false, 1.0);
+            for round in 0..3 {
+                for &event in &events {
+                    s.key(-1, -1, event);
+                }
+                s.fit(300 + round, 300, false, 1.0);
+                s.run(round as u32, 20, "");
+                s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+                s.run(round as u32 + 7, 20, "");
+            }
+            // The clock of a timed game runs on meanwhile.
+            let moves = |s: &Session| -> Vec<String> {
+                let save = s.save();
+                let text = String::from_utf8_lossy(&save);
+                text.lines().filter(|l| !l.starts_with("TIME")).map(str::to_string).collect()
+            };
+            let before = moves(&s);
+            for &event in &events {
+                s.key(-1, -1, event);
+            }
+            assert_eq!(moves(&s), before, "{name}: the app's events are not moves");
+        }
+    }
+
     #[test]
     fn the_app_can_have_short_endings_slowed_down() {
         // The app's own; the original has nothing like it. A 4x4 Flood
