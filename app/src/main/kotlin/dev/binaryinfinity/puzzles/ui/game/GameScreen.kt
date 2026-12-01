@@ -13,12 +13,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -31,25 +38,20 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,8 +64,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -72,7 +78,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.binaryinfinity.puzzles.engine.ConfigKind
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GameScreen(
     session: GameSession,
@@ -133,12 +138,119 @@ fun GameScreen(
 
     LaunchedEffect(engine) { runCatching { focusRequester.requestFocus() } }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(puzzle?.displayName ?: "Puzzle", maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val density = LocalDensity.current
+    // How far the buttons reach over the board, which is drawn behind them.
+    var topPx by remember { mutableIntStateOf(0) }
+    var bottomPx by remember { mutableIntStateOf(0) }
+    var sidePx by remember { mutableIntStateOf(0) }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val landscape = maxWidth > maxHeight && maxWidth > 600.dp
+        // The sides of the board that are covered: by a cutout or the system's
+        // buttons, and on a wide screen by the game's buttons, which are at the
+        // end of the line, the left when the language reads right to left.
+        val direction = LocalLayoutDirection.current
+        val safe = WindowInsets.safeDrawing.asPaddingValues()
+        val safeLeft = with(density) { safe.calculateLeftPadding(direction).roundToPx() }
+        val safeRight = with(density) { safe.calculateRightPadding(direction).roundToPx() }
+        val side = if (landscape) sidePx else 0
+        val clearLeft = if (direction == LayoutDirection.Rtl) maxOf(safeLeft, side) else safeLeft
+        val clearRight = if (direction == LayoutDirection.Rtl) safeRight else maxOf(safeRight, side)
+
+        val keyModifier = Modifier
+            .focusRequester(focusRequester)
+            .focusable()
+            .onKeyEvent { ev ->
+                val v = view
+                if (v == null || ev.type != KeyEventType.KeyDown) {
+                    false
+                } else {
+                    val key = v.translateKey(ev.nativeKeyEvent)
+                    if (key != 0) {
+                        v.sendKey(key)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+
+        // The board has the whole screen, under the buttons and the system bars.
+        AndroidView(
+            factory = { ctx ->
+                PuzzleView(ctx).also { v ->
+                    v.listener = object : PuzzleView.Listener {
+                        override fun onEngineEvents(events: Int) = session.onEngineEvents(events)
+                        override fun onZoomChanged(zoom: Float, canZoom: Boolean) {
+                            currentZoom = zoom
+                        }
+                    }
+                    view = v
+                }
+            },
+            update = { v ->
+                v.swapButtons = session.swapButtons
+                v.hapticsEnabled = settings.haptics
+                v.keepScreenOn = settings.keepScreenOn
+                v.longPressMillis = if (settings.longPressMillis > 0) {
+                    settings.longPressMillis.toLong()
+                } else {
+                    ViewConfiguration.getLongPressTimeout().toLong()
+                }
+                session.engine?.setFlashAllowed(settings.victoryFlash)
+                v.setClearInsets(clearLeft, topPx, clearRight, bottomPx)
+                v.bind(session.engine, dark)
+            },
+            onRelease = { it.release() },
+            modifier = Modifier.fillMaxSize().then(keyModifier),
+        )
+
+        if (!session.generating && !session.hasGame && session.error != null) {
+            Surface(Modifier.fillMaxSize()) {
+                ErrorPanel(message = session.error ?: "", onRetry = { session.retryWithDefaults() }, onBack = onBack)
+            }
+        }
+
+        // The system bars are shaded where they show something, and only then:
+        // a hidden bar has no height.
+        val barShade = MaterialTheme.colorScheme.scrim.copy(alpha = 0.16f)
+        val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        if (statusBarHeight > 0.dp) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(statusBarHeight).background(barShade))
+        }
+        val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        if (navigationBarHeight > 0.dp) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(navigationBarHeight).background(barShade))
+        }
+
+        // The top row of buttons.
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .onSizeChanged { topPx = it.height }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FloatingKey(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to all puzzles")
+            }
+            Box(Modifier.weight(1f)) {
+                Surface(
+                    shape = FloatingKeyShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shadowElevation = FloatingKeyElevation,
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Text(
+                            puzzle?.displayName ?: "Puzzle",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         val type = session.currentTypeName ?: session.currentParams.takeIf { it.isNotEmpty() }
                         // The end of a game is said here, where nothing can be pressed by
                         // accident, rather than on anything laid over the board.
@@ -153,31 +265,29 @@ fun GameScreen(
                             Text(
                                 subtitle,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to all puzzles")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { typeSheetOpen = true }, enabled = engine != null) {
-                        Icon(Icons.Filled.Tune, contentDescription = "Game type")
-                    }
-                    NewGameButton(
-                        finished = session.completion != 0 && !session.generating,
-                        enabled = puzzle != null && !session.generating,
-                        onClick = { session.newGame() },
-                    )
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
-                        }
+                }
+            }
+            FloatingKey(onClick = { typeSheetOpen = true }, enabled = engine != null) {
+                Icon(Icons.Filled.Tune, contentDescription = "Game type")
+            }
+            // New Game is the only thing that changes when a game ends: it takes
+            // the primary colour, so the next game is one press away.
+            FloatingKey(
+                onClick = { session.newGame() },
+                enabled = puzzle != null && !session.generating,
+                emphasised = session.completion != 0,
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = "New game")
+            }
+            Box {
+                FloatingKey(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text("Restart") },
@@ -238,120 +348,89 @@ fun GameScreen(
                             )
                             DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; onSettings() })
                         }
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { inner ->
-        BoxWithConstraints(Modifier.padding(inner).fillMaxSize()) {
-            val landscape = maxWidth > maxHeight && maxWidth > 600.dp
+            }
+        }
 
-            val puzzleArea: @Composable (Modifier) -> Unit = { modifier ->
-                Box(modifier) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PuzzleView(ctx).also { v ->
-                                v.listener = object : PuzzleView.Listener {
-                                    override fun onEngineEvents(events: Int) = session.onEngineEvents(events)
-                                    override fun onZoomChanged(zoom: Float, canZoom: Boolean) {
-                                        currentZoom = zoom
-                                    }
-                                }
-                                view = v
-                            }
-                        },
-                        update = { v ->
-                            v.swapButtons = session.swapButtons
-                            v.hapticsEnabled = settings.haptics
-                            v.keepScreenOn = settings.keepScreenOn
-                            v.longPressMillis = if (settings.longPressMillis > 0) {
-                                settings.longPressMillis.toLong()
-                            } else {
-                                ViewConfiguration.getLongPressTimeout().toLong()
-                            }
-                            session.engine?.setFlashAllowed(settings.victoryFlash)
-                            v.bind(session.engine, dark)
-                        },
-                        onRelease = { it.release() },
-                        modifier = Modifier.fillMaxSize(),
+        val status: @Composable () -> Unit = {
+            if (engine?.wantsStatusBar == true && session.status.isNotEmpty()) {
+                Surface(
+                    shape = FloatingKeyShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shadowElevation = FloatingKeyElevation,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        session.status,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
+        }
 
-            val controls: @Composable (Modifier) -> Unit = { modifier ->
-                ControlBar(
-                    layout = session.keyLayout,
-                    showArrows = settings.showArrowKeys,
-                    canUndo = session.canUndo,
-                    canRedo = session.canRedo,
-                    swapButtons = session.swapButtons,
-                    zoomed = currentZoom > 1.01f,
-                    onKey = { view?.sendKey(it) },
-                    onSwapButtons = { session.updateSwapButtons(it) },
-                    onResetZoom = { view?.resetZoom() },
-                    modifier = modifier,
-                )
+        val controls: @Composable (Modifier) -> Unit = { modifier ->
+            ControlBar(
+                layout = session.keyLayout,
+                showArrows = settings.showArrowKeys,
+                canUndo = session.canUndo,
+                canRedo = session.canRedo,
+                swapButtons = session.swapButtons,
+                zoomed = currentZoom > 1.01f,
+                onKey = { view?.sendKey(it) },
+                onSwapButtons = { session.updateSwapButtons(it) },
+                onResetZoom = { view?.resetZoom() },
+                modifier = modifier,
+            )
+        }
+
+        // The game's own buttons: along the bottom, or down the right-hand side
+        // of a wide screen, where the status line keeps the bottom to itself.
+        if (landscape) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .onSizeChanged { bottomPx = it.height }
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start),
+                    ),
+            ) { status() }
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .onSizeChanged { sidePx = it.width }
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
+                    .width(320.dp),
+            ) { controls(Modifier) }
+        } else {
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { bottomPx = it.height }
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    ),
+            ) {
+                status()
+                controls(Modifier)
             }
+        }
 
-            val status: @Composable () -> Unit = {
-                if (engine?.wantsStatusBar == true) {
-                    Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            session.status,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { bottomPx.toDp() }),
+        )
 
-            val keyModifier = Modifier
-                .focusRequester(focusRequester)
-                .focusable()
-                .onKeyEvent { ev ->
-                    val v = view
-                    if (v == null || ev.type != KeyEventType.KeyDown) {
-                        false
-                    } else {
-                        val key = v.translateKey(ev.nativeKeyEvent)
-                        if (key != 0) {
-                            v.sendKey(key)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                }
-
-            if (landscape) {
-                Row(Modifier.fillMaxSize().then(keyModifier)) {
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        puzzleArea(Modifier.weight(1f).fillMaxWidth())
-                        status()
-                    }
-                    controls(Modifier.width(320.dp).fillMaxHeight())
-                }
-            } else {
-                Column(Modifier.fillMaxSize().then(keyModifier)) {
-                    puzzleArea(Modifier.weight(1f).fillMaxWidth())
-                    status()
-                    controls(Modifier)
-                }
-            }
-
-            if (session.generating) {
-                GeneratingOverlay(
-                    onCancel = {
-                        session.cancelGeneration()
-                        if (!session.hasGame) onBack()
-                    },
-                )
-            } else if (!session.hasGame && session.error != null) {
-                ErrorPanel(message = session.error ?: "", onRetry = { session.retryWithDefaults() }, onBack = onBack)
-            }
+        if (session.generating) {
+            GeneratingOverlay(
+                onCancel = {
+                    session.cancelGeneration()
+                    if (!session.hasGame) onBack()
+                },
+            )
         }
     }
 
@@ -395,23 +474,6 @@ fun GameScreen(
             onConfirm = { session.saveCurrentAsPreset(it); namingPreset = false },
             onDismiss = { namingPreset = false },
         )
-    }
-}
-
-/**
- * New Game, beside the menu. It is the only thing that changes when a game
- * ends: it fills with the primary colour, so the next game is one press away
- * without anything appearing over the board or its buttons.
- */
-@Composable
-private fun NewGameButton(finished: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val colors = if (finished) {
-        IconButtonDefaults.filledIconButtonColors()
-    } else {
-        IconButtonDefaults.filledTonalIconButtonColors()
-    }
-    FilledIconButton(onClick = onClick, enabled = enabled, colors = colors) {
-        Icon(Icons.Filled.Refresh, contentDescription = "New game")
     }
 }
 
