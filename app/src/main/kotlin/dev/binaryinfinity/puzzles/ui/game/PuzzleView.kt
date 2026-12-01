@@ -54,6 +54,14 @@ class PuzzleView(context: Context) : View(context) {
 
     var longPressMillis: Long = ViewConfiguration.getLongPressTimeout().toLong()
 
+    /**
+     * A value held ready (the key that enters it), or 0. While there is one,
+     * a touch on the board selects the square and enters the value: a tap
+     * as the value itself, a long press as a pencil mark, whatever
+     * [swapButtons] says.
+     */
+    var armedKey = 0
+
     /** When the minimap is shown, for a board zoomed beyond the screen. */
     var minimapMode = MinimapMode.WhileMoving
         set(value) {
@@ -604,7 +612,7 @@ class PuzzleView(context: Context) : View(context) {
     private val longPress = Runnable {
         if (touchMode == TouchMode.Pending) {
             if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            beginDrag(if (swapButtons) Keys.LEFT_BUTTON else Keys.RIGHT_BUTTON)
+            beginDrag(if (swapButtons && armedKey == 0) Keys.LEFT_BUTTON else Keys.RIGHT_BUTTON)
         }
     }
 
@@ -625,10 +633,24 @@ class PuzzleView(context: Context) : View(context) {
     private fun puzzleX(x: Float) = x.roundToInt() - originX
     private fun puzzleY(y: Float) = y.roundToInt() - originY
 
+    /**
+     * Before a touch that is to put the held value down: lets go of whatever
+     * square was selected, with a click far off the board. A click on the
+     * board means different things by what is selected already (a second
+     * one on a square turns it to pencil marks, or lets it go), and the
+     * touch must mean the same every time.
+     */
+    private fun clearSelection(e: GameEngine) {
+        if (armedKey == 0) return
+        e.key(OFF_BOARD, OFF_BOARD, Keys.LEFT_BUTTON)
+        e.key(OFF_BOARD, OFF_BOARD, Keys.LEFT_BUTTON + Keys.RELEASE_OFFSET)
+    }
+
     private fun beginDrag(button: Int) {
         val e = liveEngine() ?: return
         activeButton = button
         touchMode = TouchMode.Dragging
+        clearSelection(e)
         e.key(puzzleX(downX), puzzleY(downY), button)
         flush()
     }
@@ -689,7 +711,7 @@ class PuzzleView(context: Context) : View(context) {
                 TouchMode.Pending -> {
                     if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
                         handler.removeCallbacks(longPress)
-                        beginDrag(if (swapButtons) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON)
+                        beginDrag(if (swapButtons && armedKey == 0) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON)
                         e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.DRAG_OFFSET)
                         flush()
                     }
@@ -745,14 +767,17 @@ class PuzzleView(context: Context) : View(context) {
                 when (touchMode) {
                     TouchMode.Pending -> {
                         // A simple tap: press and release in the same place.
-                        val button = if (swapButtons) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
+                        val button = if (swapButtons && armedKey == 0) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
+                        clearSelection(e)
                         e.key(puzzleX(downX), puzzleY(downY), button)
                         e.key(puzzleX(downX), puzzleY(downY), button + Keys.RELEASE_OFFSET)
+                        if (armedKey != 0) e.key(0, 0, armedKey)
                         flush()
                     }
 
                     TouchMode.Dragging -> {
                         e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.RELEASE_OFFSET)
+                        if (armedKey != 0 && activeButton != Keys.MIDDLE_BUTTON) e.key(0, 0, armedKey)
                         flush()
                     }
 
@@ -856,6 +881,9 @@ class PuzzleView(context: Context) : View(context) {
 
     private companion object {
         const val MAX_ZOOM = 12f
+
+        /** A place no board reaches, in puzzle pixels. */
+        const val OFF_BOARD = -1_000_000
 
         /** How long the minimap stays after the board stops moving. */
         const val MINIMAP_LINGER_MS = 1500L

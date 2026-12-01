@@ -1,5 +1,7 @@
 package dev.binaryinfinity.puzzles.ui.game
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
@@ -7,9 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -27,6 +31,7 @@ internal val FloatingKeyShape = RoundedCornerShape(14.dp)
  * redo need, and is larger than a row of sixteen digits has room for, so
  * this is built on [Surface] in the same shape and colours.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FloatingKey(
     onClick: () -> Unit,
@@ -34,6 +39,7 @@ internal fun FloatingKey(
     enabled: Boolean = true,
     emphasised: Boolean = false,
     horizontalPadding: Dp = 0.dp,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -48,14 +54,17 @@ internal fun FloatingKey(
         else -> scheme.onPrimaryContainer
     }
     Surface(
-        onClick = onClick,
-        modifier = modifier.defaultMinSize(minWidth = 44.dp).height(44.dp),
-        enabled = enabled,
+        modifier = modifier.minimumInteractiveComponentSize().defaultMinSize(minWidth = 44.dp).height(44.dp),
         shape = FloatingKeyShape,
         color = container,
         contentColor = onContainer,
         shadowElevation = if (enabled) FloatingKeyElevation else 0.dp,
     ) {
-        Box(Modifier.padding(horizontal = horizontalPadding), contentAlignment = Alignment.Center) { content() }
+        Box(
+            Modifier
+                .combinedClickable(enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+                .padding(horizontal = horizontalPadding),
+            contentAlignment = Alignment.Center,
+        ) { content() }
     }
 }
