@@ -26,6 +26,12 @@ import kotlin.math.roundToInt
  * The puzzle is laid out at `fit size x zoom`, and only the part inside
  * the view is drawn, into a view-sized bitmap. One finger plays; two
  * fingers pan and pinch-zoom.
+ *
+ * The view fills the screen, behind the buttons and the system bars. The
+ * part of it that nothing covers is the clear area ([setClearInsets]): the
+ * puzzle is fitted to and centred in that, and when it is zoomed beyond it,
+ * an edge of the board can be dragged no further into the clear area than
+ * one row.
  */
 @SuppressLint("ViewConstructor")
 class PuzzleView(context: Context) : View(context) {
@@ -61,6 +67,24 @@ class PuzzleView(context: Context) : View(context) {
     private var maxZoom = 1f
     private val padding = (8 * resources.displayMetrics.density).roundToInt()
     private val maxTilePx = 72 * resources.displayMetrics.density
+
+    // How far the buttons and system bars reach in from each edge.
+    private var clearLeft = 0
+    private var clearTop = 0
+    private var clearRight = 0
+    private var clearBottom = 0
+    private val clearW get() = max(1, width - clearLeft - clearRight)
+    private val clearH get() = max(1, height - clearTop - clearBottom)
+
+    /** Says how much of each edge of the view is covered by buttons or system bars. */
+    fun setClearInsets(left: Int, top: Int, right: Int, bottom: Int) {
+        if (left == clearLeft && top == clearTop && right == clearRight && bottom == clearBottom) return
+        clearLeft = left
+        clearTop = top
+        clearRight = right
+        clearBottom = bottom
+        relayout(resetPan = zoom == 1f, focusX = clearLeft + clearW / 2f, focusY = clearTop + clearH / 2f)
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -98,7 +122,11 @@ class PuzzleView(context: Context) : View(context) {
         relayout(resetPan = true)
     }
 
-    private fun relayout(resetPan: Boolean, focusX: Float = width / 2f, focusY: Float = height / 2f) {
+    private fun relayout(
+        resetPan: Boolean,
+        focusX: Float = clearLeft + clearW / 2f,
+        focusY: Float = clearTop + clearH / 2f,
+    ) {
         val e = liveEngine()
         if (width <= 0 || height <= 0) return
         replayer.resize(width, height)
@@ -107,8 +135,8 @@ class PuzzleView(context: Context) : View(context) {
             invalidate()
             return
         }
-        val availW = max(1, width - 2 * padding)
-        val availH = max(1, height - 2 * padding)
+        val availW = max(1, clearW - 2 * padding)
+        val availH = max(1, clearH - 2 * padding)
 
         // Keep the point under the focus fixed while the size changes.
         val relX = if (puzzleW > 0) (focusX - originX) / puzzleW else 0.5f
@@ -123,8 +151,8 @@ class PuzzleView(context: Context) : View(context) {
             maxZoom = max(1f, min(MAX_ZOOM, maxTilePx / fitTileSize))
         }
         if (resetPan) {
-            originX = (width - puzzleW) / 2
-            originY = (height - puzzleH) / 2
+            originX = clearLeft + (clearW - puzzleW) / 2
+            originY = clearTop + (clearH - puzzleH) / 2
         } else {
             originX = (focusX - relX * puzzleW).roundToInt()
             originY = (focusY - relY * puzzleH).roundToInt()
@@ -134,11 +162,23 @@ class PuzzleView(context: Context) : View(context) {
         listener?.onZoomChanged(zoom, maxZoom > 1.01f)
     }
 
+    /**
+     * A board that fits in the clear area sits in the middle of it. A larger
+     * one can be dragged until an edge is one row inside the clear area, so
+     * that the edge can be seen to be the edge, and no further.
+     */
     private fun clampOrigin() {
-        originX = if (puzzleW + 2 * padding <= width) (width - puzzleW) / 2
-        else originX.coerceIn(width - puzzleW - padding, padding)
-        originY = if (puzzleH + 2 * padding <= height) (height - puzzleH) / 2
-        else originY.coerceIn(height - puzzleH - padding, padding)
+        val border = max(padding, tileSize)
+        originX = if (puzzleW + 2 * padding <= clearW) {
+            clearLeft + (clearW - puzzleW) / 2
+        } else {
+            originX.coerceIn(width - clearRight - puzzleW - border, clearLeft + border)
+        }
+        originY = if (puzzleH + 2 * padding <= clearH) {
+            clearTop + (clearH - puzzleH) / 2
+        } else {
+            originY.coerceIn(height - clearBottom - puzzleH - border, clearTop + border)
+        }
     }
 
     private fun redrawAll() {
@@ -170,7 +210,11 @@ class PuzzleView(context: Context) : View(context) {
         }
     }
 
-    fun zoomBy(factor: Float, focusX: Float = width / 2f, focusY: Float = height / 2f) {
+    fun zoomBy(
+        factor: Float,
+        focusX: Float = clearLeft + clearW / 2f,
+        focusY: Float = clearTop + clearH / 2f,
+    ) {
         val target = (zoom * factor).coerceIn(1f, maxZoom)
         if (abs(target - zoom) < 0.001f) return
         zoom = target
@@ -188,8 +232,12 @@ class PuzzleView(context: Context) : View(context) {
         val margin = tileSize
         var dx = 0
         var dy = 0
-        if (left < margin) dx = margin - left else if (right > width - margin) dx = width - margin - right
-        if (top < margin) dy = margin - top else if (bottom > height - margin) dy = height - margin - bottom
+        val minX = clearLeft + margin
+        val maxX = width - clearRight - margin
+        val minY = clearTop + margin
+        val maxY = height - clearBottom - margin
+        if (left < minX) dx = minX - left else if (right > maxX) dx = maxX - right
+        if (top < minY) dy = minY - top else if (bottom > maxY) dy = maxY - bottom
         if (dx != 0 || dy != 0) panBy(dx, dy)
     }
 
