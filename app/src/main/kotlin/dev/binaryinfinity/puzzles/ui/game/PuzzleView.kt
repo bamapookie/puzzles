@@ -62,6 +62,31 @@ class PuzzleView(context: Context) : View(context) {
      */
     var armedKey = 0
 
+    /**
+     * When true the puzzle answers [Keys.TAP] (Guess: a tap holds a colour
+     * ready or puts the one held into a hole), and a plain tap is sent as
+     * that instead of a button's press and release.
+     */
+    var sendsTaps = false
+        set(value) {
+            if (field != value) {
+                field = value
+                if (announceTaps()) flush()
+            }
+        }
+
+    /**
+     * Tells the puzzle that taps are coming, so that it shows what only
+     * they can use. It forgets with each new game, and is told again; a
+     * tap off the board does nothing else. Returns whether it drew.
+     */
+    private fun announceTaps(): Boolean {
+        val e = liveEngine() ?: return false
+        if (!sendsTaps || puzzleW <= 0) return false
+        e.key(-1, -1, Keys.TAP)
+        return true
+    }
+
     /** When the minimap is shown, for a board zoomed beyond the screen. */
     var minimapMode = MinimapMode.WhileMoving
         set(value) {
@@ -197,6 +222,7 @@ class PuzzleView(context: Context) : View(context) {
             originY = (focusY - relY * puzzleH).roundToInt()
         }
         clampOrigin()
+        announceTaps()
         redrawAll()
         moved()
         listener?.onZoomChanged(zoom, maxZoom > 1.01f)
@@ -296,7 +322,16 @@ class PuzzleView(context: Context) : View(context) {
         val events = e.takeEvents()
         if (events and EngineEvents.TIMER_ON != 0) startTimer()
         if (events and EngineEvents.TIMER_OFF != 0) stopTimer()
-        if (events and EngineEvents.STATE_CHANGED != 0) minimapChanged()
+        if (events and EngineEvents.STATE_CHANGED != 0) {
+            minimapChanged()
+            // A new game has forgotten about taps.
+            if (announceTaps()) {
+                e.takeDraw()?.let {
+                    replayer.replay(it)
+                    invalidate()
+                }
+            }
+        }
         if (events and (EngineEvents.DRAWN.inv()) != 0) listener?.onEngineEvents(events)
     }
 
@@ -453,6 +488,7 @@ class PuzzleView(context: Context) : View(context) {
                     small.originY = (h - size[1]) / 2
                     small.clear(background)
                     copy.setViewport(0, 0, size[0], size[1], false)
+                    if (sendsTaps) copy.key(-1, -1, Keys.TAP)
                     copy.takeDraw()
                     copy.redraw(true)
                     copy.takeDraw()?.let { small.replay(it) }
@@ -767,11 +803,16 @@ class PuzzleView(context: Context) : View(context) {
                 when (touchMode) {
                     TouchMode.Pending -> {
                         // A simple tap: press and release in the same place.
-                        val button = if (swapButtons && armedKey == 0) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
-                        clearSelection(e)
-                        e.key(puzzleX(downX), puzzleY(downY), button)
-                        e.key(puzzleX(downX), puzzleY(downY), button + Keys.RELEASE_OFFSET)
-                        if (armedKey != 0) e.key(0, 0, armedKey)
+                        if (sendsTaps) {
+                            e.key(puzzleX(downX), puzzleY(downY), Keys.TAP)
+                        } else {
+                            val button =
+                                if (swapButtons && armedKey == 0) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
+                            clearSelection(e)
+                            e.key(puzzleX(downX), puzzleY(downY), button)
+                            e.key(puzzleX(downX), puzzleY(downY), button + Keys.RELEASE_OFFSET)
+                            if (armedKey != 0) e.key(0, 0, armedKey)
+                        }
                         flush()
                     }
 

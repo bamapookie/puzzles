@@ -78,7 +78,7 @@ object PuzzleCatalog {
         PuzzleInfo(
             "guess", "Guess",
             "Guess the hidden colour sequence: black is correct, white is the correct colour in the wrong place.",
-            "Drag colours into place, then tap smaller pegs when done",
+            "Tap a colour, then the holes it goes in (or drag it there); tap the smaller pegs when done",
             listOf(0xFF888888.toInt(), 0xFFFFFFFF.toInt(), null, null, 0xFF666666.toInt()),
         ),
         PuzzleInfo(

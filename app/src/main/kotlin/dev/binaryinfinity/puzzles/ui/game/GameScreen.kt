@@ -203,6 +203,7 @@ fun GameScreen(
                 v.keepScreenOn = settings.keepScreenOn
                 v.minimapMode = settings.minimapMode
                 v.armedKey = if (canArm) armedKey else 0
+                v.sendsTaps = puzzle?.id in TAP_PUZZLES
                 v.minimapAccent = accent
                 v.longPressMillis = if (settings.longPressMillis > 0) {
                     settings.longPressMillis.toLong()
@@ -505,6 +506,9 @@ fun GameScreen(
  * ready (by a long press on its button) and put down with a touch.
  */
 private val VALUE_PUZZLES = setOf("solo", "keen", "towers", "unequal", "undead", "filling")
+
+/** Puzzles that answer a tap themselves (see `Keys.TAP`). */
+private val TAP_PUZZLES = setOf("guess")
 
 @Composable
 private fun GeneratingOverlay(onCancel: () -> Unit) {

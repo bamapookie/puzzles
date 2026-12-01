@@ -47,6 +47,11 @@ pub const CURSOR_LEFT: c_int = 0x020b;
 pub const CURSOR_RIGHT: c_int = 0x020c;
 pub const CURSOR_SELECT: c_int = 0x020d;
 pub const CURSOR_SELECT2: c_int = 0x020e;
+/// A touch that was put down and lifted in one place, with nothing held
+/// in between. This is the app's own: the original has no such event,
+/// and nothing but the app sends it. A puzzle that answers it gets it
+/// instead of the press and release of the left button.
+pub const TAP: c_int = 0x0220;
 pub const MOD_CTRL: c_int = 0x1000;
 pub const MOD_SHFT: c_int = 0x2000;
 pub const MOD_NUM_KEYPAD: c_int = 0x4000;

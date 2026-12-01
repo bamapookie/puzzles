@@ -15,7 +15,7 @@ shippable after every step. All forty puzzles, the code they share and the mid-e
 | `flood.c` | `src/puzzles/flood.rs` | |
 | `pegs.c` | `src/puzzles/pegs.rs` | Long thin random boards (15x50, say) take the generator a very long time, as in the C. |
 | `blackbox.c` | `src/puzzles/blackbox.rs` | A maximum ball count above the number of squares can still hang the generator, as in the C. |
-| `guess.c` | `src/puzzles/guess.rs` | Two upstream cursor bugs on the submit position are fixed in the kept C as well (see `NOTICE.md`). |
+| `guess.c` | `src/puzzles/guess.rs` | Two upstream cursor bugs on the submit position are fixed in the kept C as well (see `NOTICE.md`). The port also answers a tap, an event of the app's own that the original does not have: a tap on a colour (or on a peg of an earlier guess) holds it ready, a tap on a hole puts it in or takes it out again, and a clearing peg appears under the colours once taps are in use. Nothing but the app sends taps, and without them the game is the C's to the pixel. |
 | `samegame.c` | `src/puzzles/samegame.rs` | Selecting a region and settling the grid after a move are linear in the board size instead of repeated sweeps; results are identical. |
 | `cube.c` | `src/puzzles/cube.rs` | Single precision arithmetic in the same order as the C, with the C library for `cosf`, `sinf` and `acosf`. |
 | `netslide.c` | `src/puzzles/netslide.rs` | `%g` and `strtod` for the barrier probability go through the C library (`util::format_g`, `util::strtod`). The ring cursor helpers `c2pos`, `c2diff` and `pos2c` from `misc.c` are in `game.rs`. |
