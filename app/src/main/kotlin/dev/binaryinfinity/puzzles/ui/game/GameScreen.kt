@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -175,6 +176,8 @@ fun GameScreen(
                 }
             }
 
+        val accent = MaterialTheme.colorScheme.primary.toArgb()
+
         // The board has the whole screen, under the buttons and the system bars.
         AndroidView(
             factory = { ctx ->
@@ -192,6 +195,8 @@ fun GameScreen(
                 v.swapButtons = session.swapButtons
                 v.hapticsEnabled = settings.haptics
                 v.keepScreenOn = settings.keepScreenOn
+                v.minimapMode = settings.minimapMode
+                v.minimapAccent = accent
                 v.longPressMillis = if (settings.longPressMillis > 0) {
                     settings.longPressMillis.toLong()
                 } else {

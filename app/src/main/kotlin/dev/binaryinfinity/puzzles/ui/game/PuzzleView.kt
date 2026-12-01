@@ -2,9 +2,13 @@ package dev.binaryinfinity.puzzles.ui.game
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -12,6 +16,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
+import dev.binaryinfinity.puzzles.data.MinimapMode
 import dev.binaryinfinity.puzzles.engine.EngineEvents
 import dev.binaryinfinity.puzzles.engine.GameEngine
 import dev.binaryinfinity.puzzles.engine.Keys
@@ -48,6 +53,18 @@ class PuzzleView(context: Context) : View(context) {
     var swapButtons = false
 
     var longPressMillis: Long = ViewConfiguration.getLongPressTimeout().toLong()
+
+    /** When the minimap is shown, for a board zoomed beyond the screen. */
+    var minimapMode = MinimapMode.WhileMoving
+        set(value) {
+            if (field != value) {
+                field = value
+                minimapChanged()
+            }
+        }
+
+    /** The colour of the frame the minimap draws round the part on screen. */
+    var minimapAccent = 0xFF3F51B5.toInt()
     var hapticsEnabled = true
 
     private var engine: GameEngine? = null
@@ -98,6 +115,8 @@ class PuzzleView(context: Context) : View(context) {
         if (!changed) return
         cancelTouch()
         zoom = 1f
+        minimap?.recycle()
+        minimap = null
         if (newEngine != null && !newEngine.isClosed) {
             replayer.palette = Palette.resolve(newEngine, darkTheme)
             background = replayer.palette.firstOrNull() ?: Palette.DARK_BACKGROUND
@@ -159,6 +178,7 @@ class PuzzleView(context: Context) : View(context) {
         }
         clampOrigin()
         redrawAll()
+        moved()
         listener?.onZoomChanged(zoom, maxZoom > 1.01f)
     }
 
@@ -200,7 +220,10 @@ class PuzzleView(context: Context) : View(context) {
         originX += dx
         originY += dy
         clampOrigin()
-        if (ox != originX || oy != originY) redrawAll()
+        if (ox != originX || oy != originY) {
+            redrawAll()
+            moved()
+        }
     }
 
     fun resetZoom() {
@@ -253,6 +276,7 @@ class PuzzleView(context: Context) : View(context) {
         val events = e.takeEvents()
         if (events and EngineEvents.TIMER_ON != 0) startTimer()
         if (events and EngineEvents.TIMER_OFF != 0) stopTimer()
+        if (events and EngineEvents.STATE_CHANGED != 0) minimapChanged()
         if (events and (EngineEvents.DRAWN.inv()) != 0) listener?.onEngineEvents(events)
     }
 
@@ -263,6 +287,131 @@ class PuzzleView(context: Context) : View(context) {
         } else {
             canvas.drawBitmap(b, 0f, 0f, null)
         }
+        drawMinimap(canvas)
+    }
+
+    // --- Minimap --------------------------------------------------------
+
+    private var minimap: Bitmap? = null
+    private var minimapStale = true
+    private var minimapPending = false
+    private var lastMoved = 0L
+    private val minimapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val minimapMaxPx = 112 * resources.displayMetrics.density
+    private val minimapRect = RectF()
+
+    /** Whether the board reaches beyond the clear area, so that a map of it is of any use. */
+    private val boardOverflows get() = puzzleW + 2 * padding > clearW || puzzleH + 2 * padding > clearH
+
+    private fun minimapShowing(): Boolean {
+        if (!boardOverflows || liveEngine() == null) return false
+        return when (minimapMode) {
+            MinimapMode.Always -> true
+            MinimapMode.Never -> false
+            MinimapMode.WhileMoving ->
+                touchMode == TouchMode.Gesture || SystemClock.uptimeMillis() - lastMoved < MINIMAP_LINGER_MS
+        }
+    }
+
+    private val hideMinimap = Runnable { invalidate() }
+
+    /** The board has been dragged or zoomed. */
+    private fun moved() {
+        lastMoved = SystemClock.uptimeMillis()
+        if (minimapMode == MinimapMode.WhileMoving) {
+            handler.removeCallbacks(hideMinimap)
+            handler.postDelayed(hideMinimap, MINIMAP_LINGER_MS + 20)
+        }
+        if (minimapShowing() && (minimap == null || minimapStale)) scheduleMinimap()
+        invalidate()
+    }
+
+    /** The picture in the minimap is out of date. */
+    private fun minimapChanged() {
+        minimapStale = true
+        if (minimapShowing()) scheduleMinimap()
+        invalidate()
+    }
+
+    private val renderMinimap = Runnable {
+        minimapPending = false
+        val e = liveEngine()
+        if (e != null && minimapStale && minimapShowing() && puzzleW > 0 && puzzleH > 0) {
+            // A copy of the game draws the whole board small, so the game in
+            // play is left alone, at its own size and in mid-animation.
+            val scale = minimapMaxPx / max(puzzleW, puzzleH)
+            val w = max(1, (puzzleW * scale).roundToInt())
+            val h = max(1, (puzzleH * scale).roundToInt())
+            val picture = runCatching {
+                GameEngine.load(e.serialise(), e.savePrefs()).use { copy ->
+                    val small = DrawReplayer()
+                    small.palette = replayer.palette
+                    val size = copy.size(w, h)
+                    small.resize(w, h)
+                    small.originX = (w - size[0]) / 2
+                    small.originY = (h - size[1]) / 2
+                    small.clear(background)
+                    copy.setViewport(0, 0, size[0], size[1], false)
+                    copy.takeDraw()
+                    copy.redraw(true)
+                    copy.takeDraw()?.let { small.replay(it) }
+                    small.bitmap
+                }
+            }.getOrNull()
+            if (picture != null) {
+                minimap?.recycle()
+                minimap = picture
+                minimapStale = false
+                invalidate()
+            }
+        }
+    }
+
+    private fun scheduleMinimap() {
+        if (minimapPending) return
+        minimapPending = true
+        handler.postDelayed(renderMinimap, MINIMAP_REFRESH_MS)
+    }
+
+    /**
+     * The whole board, small, in the top corner of the clear area, with a
+     * frame round the part of it that is on screen. It is only a picture:
+     * touches go through it to the board.
+     */
+    private fun drawMinimap(canvas: Canvas) {
+        if (!minimapShowing()) return
+        val picture = minimap
+        if (picture == null || picture.isRecycled) {
+            scheduleMinimap()
+            return
+        }
+        val margin = padding.toFloat()
+        val right = width - clearRight - margin
+        val top = clearTop + margin
+        val r = minimapRect
+        r.set(right - picture.width, top, right, top + picture.height)
+        val line = max(1f, resources.displayMetrics.density)
+
+        minimapPaint.style = Paint.Style.FILL
+        minimapPaint.alpha = 215
+        canvas.drawBitmap(picture, r.left, r.top, minimapPaint)
+        minimapPaint.alpha = 255
+
+        minimapPaint.style = Paint.Style.STROKE
+        minimapPaint.strokeWidth = line
+        minimapPaint.color = if (dark) 0x99FFFFFF.toInt() else 0x99000000.toInt()
+        canvas.drawRect(r, minimapPaint)
+
+        // The part of the board inside the clear area.
+        val sx = picture.width.toFloat() / puzzleW
+        val sy = picture.height.toFloat() / puzzleH
+        val vl = ((clearLeft - originX) * sx).coerceIn(0f, picture.width.toFloat())
+        val vt = ((clearTop - originY) * sy).coerceIn(0f, picture.height.toFloat())
+        val vr = ((width - clearRight - originX) * sx).coerceIn(0f, picture.width.toFloat())
+        val vb = ((height - clearBottom - originY) * sy).coerceIn(0f, picture.height.toFloat())
+        minimapPaint.strokeWidth = 2 * line
+        minimapPaint.color = minimapAccent
+        canvas.drawRect(r.left + vl, r.top + vt, r.left + vr, r.top + vb, minimapPaint)
     }
 
     // --- Animation timer ------------------------------------------------
@@ -540,11 +689,21 @@ class PuzzleView(context: Context) : View(context) {
     fun release() {
         stopTimer()
         cancelTouch()
+        handler.removeCallbacks(renderMinimap)
+        handler.removeCallbacks(hideMinimap)
+        minimap?.recycle()
+        minimap = null
         engine = null
         replayer.release()
     }
 
     private companion object {
         const val MAX_ZOOM = 12f
+
+        /** How long the minimap stays after the board stops moving. */
+        const val MINIMAP_LINGER_MS = 1500L
+
+        /** How soon after a move the minimap's picture is drawn again. */
+        const val MINIMAP_REFRESH_MS = 200L
     }
 }

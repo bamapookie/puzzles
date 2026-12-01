@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.binaryinfinity.puzzles.data.MinimapMode
 import dev.binaryinfinity.puzzles.data.Settings
 import dev.binaryinfinity.puzzles.data.ThemeMode
 import kotlin.math.roundToInt
@@ -127,6 +128,33 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
             )
 
             Header("Display")
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Minimap", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "A small map of the whole board, with the part on screen marked, when the board is " +
+                        "zoomed in beyond the screen",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    val modes = MinimapMode.entries
+                    modes.forEachIndexed { i, mode ->
+                        SegmentedButton(
+                            selected = settings.minimapMode == mode,
+                            onClick = { settings.updateMinimapMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size),
+                        ) {
+                            Text(
+                                when (mode) {
+                                    MinimapMode.Always -> "Always"
+                                    MinimapMode.WhileMoving -> "While moving"
+                                    MinimapMode.Never -> "Never"
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             SwitchRow(
                 "Keep screen on",
                 "Stop the screen dimming while a puzzle is open",
