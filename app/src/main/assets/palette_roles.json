@@ -1,5 +1,5 @@
 {
- "_about": "For each puzzle, what each of its colours is for, in the order the puzzle numbers them. A role is one of the base colours of a theme (BG INK GRID SEL CUR ENTRY PENCIL ERR GOOD FILL BLANK A1..A10), HI or LO (worked out from BG, for bevels), a fixed #rrggbb, or X~Y:N for N percent of Y mixed into X. 'L|D' gives one role for a light background and another for a dark one. An empty role keeps the puzzle's own colour.",
+ "_about": "For each puzzle, what each of its colours is for, in the order the puzzle numbers them. A role is one of the base colours of a theme (BG INK GRID SEL CUR ENTRY PENCIL ERR GOOD FILL BLANK A1..A10), HI or LO (worked out from BG, for bevels), a fixed #rrggbb, or X~Y:N for N percent of Y mixed into X. 'L|D' gives one role for a light background and another for a dark one. An empty role keeps the puzzle's own colour. A list may go on past the puzzle's own colours, with colours that only the app has it use: Net's second eight are for the rows a wrapping grid shows again past its edges.",
  "roles": {
   "blackbox": ["BG", "BG~INK:50", "BG~INK:30", "INK", "GOOD", "HI", "LO", "GRID", "INK", "INK", "ERR", "GOOD", "CUR"],
   "bridges": ["BG", "INK", "HI", "LO", "A3", "HI~INK:20", "LO", "GRID", "ERR", "BG~CUR:50"],
@@ -19,7 +19,7 @@
   "map": ["BG", "INK", "A1~#808080:30", "A3~#808080:30", "A8~#808080:25", "A2~#808080:35", "ERR", "#ffffff", "#000000"],
   "mines": ["BG", "BG~INK:6", "A4", "A3~INK:40", "A1", "A4~INK:50", "A1~INK:50", "A8~INK:40", "INK", "BG~INK:50", "INK", "ERR", "ERR", "ERR", "INK", "INK", "HI", "LO", "BG~ERR:40", "BG~CUR:50"],
   "mosaic": ["BG", "BG~A8:55", "A8~INK:60", "FILL|BLANK", "BLANK|#000000", "BG~INK:60", "ERR", "BG~CUR:35"],
-  "net": ["BG", "BG~INK:25", "BG~INK:50", "BG~INK:80", "A4", "A8", "ERR", "ERR"],
+  "net": ["BG", "BG~INK:25", "BG~INK:50", "BG~INK:80", "A4", "A8", "ERR", "ERR", "BG", "BG~INK:10", "BG~INK:20", "BG~INK:32", "BG~A4:40", "BG~A8:40", "BG~ERR:40", "BG~ERR:40"],
   "netslide": ["BG", "BG~INK:25", "BG~INK:50", "BG~INK:80", "A4", "A8", "ERR", "LO", "INK"],
   "palisade": ["BG", "BG~INK:20", "INK", "A2~INK:20", "BG~INK:12", "ERR"],
   "pattern": ["BG", "BLANK", "FILL", "INK", "BG~INK:45", "BG~INK:70", "CUR", "ERR", "BG~INK:45"],

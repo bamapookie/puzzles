@@ -52,6 +52,12 @@ pub const CURSOR_SELECT2: c_int = 0x020e;
 /// and nothing but the app sends it. A puzzle that answers it gets it
 /// instead of the press and release of the left button.
 pub const TAP: c_int = 0x0220;
+/// The app saying that it can show what only it knows how to (the rows a
+/// wrapping Net shows again past its edges, in colours only the app
+/// supplies), and saying that it no longer can. Like `TAP` these are the
+/// app's own, and without them nothing differs from the original.
+pub const APP_EXTRAS_ON: c_int = 0x0221;
+pub const APP_EXTRAS_OFF: c_int = 0x0222;
 pub const MOD_CTRL: c_int = 0x1000;
 pub const MOD_SHFT: c_int = 0x2000;
 pub const MOD_NUM_KEYPAD: c_int = 0x4000;

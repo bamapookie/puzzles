@@ -153,8 +153,11 @@ object Themes {
             else -> BasePalette.NAMES.indexOf(role).let { if (it < 0) bg else base.colours[it] }
         }
 
-        val out = own.copyOf()
-        for (i in 0 until minOf(out.size, list.size)) {
+        // The list may go on past the puzzle's own colours, with ones
+        // that only the app has the puzzle use.
+        val out = own.copyOf(maxOf(own.size, list.size))
+        for (i in own.size until out.size) out[i] = bg
+        for (i in list.indices) {
             var role = list[i]
             val bar = role.indexOf('|')
             if (bar >= 0) role = if (dark) role.substring(bar + 1) else role.substring(0, bar)

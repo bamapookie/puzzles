@@ -31,6 +31,17 @@ object Keys {
      */
     const val TAP = 0x0220
 
+    /**
+     * Tell a puzzle that it may show what only the app can (the rows a
+     * wrapping Net shows again past its edges), and that it may not. The
+     * app's own, like [TAP]. The puzzle's size changes with them.
+     */
+    const val APP_EXTRAS_ON = 0x0221
+    const val APP_EXTRAS_OFF = 0x0222
+
+    /** What [GameEngine.key] answers when the key changed something. */
+    const val RESULT_SOME_EFFECT = 1
+
     /** Offset from a `*_BUTTON` code to the matching `*_DRAG` code. */
     const val DRAG_OFFSET = LEFT_DRAG - LEFT_BUTTON
 

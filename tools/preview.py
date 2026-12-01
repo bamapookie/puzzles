@@ -193,8 +193,9 @@ def themed(base, roles, own):
             return rgb(role)
         return base[role]
 
-    out = list(own)
-    for i, role in enumerate(roles[: len(own)]):
+    # The list may go on past the puzzle's own colours (see the file).
+    out = list(own) + [bg] * max(0, len(roles) - len(own))
+    for i, role in enumerate(roles):
         if "|" in role:
             role = role.split("|")[1 if dark else 0]
         if not role:
@@ -224,6 +225,9 @@ def paint(path, scale, palette):
             words = line.split()
             if not words:
                 continue
+            if words[0] == "fit" and "size" in words:
+                # "fit user=0 dpr=1: size W H tilesize T"
+                words = words[words.index("size") :]
             if words[0] == "colours:":
                 wanted = int(words[1])
                 continue
