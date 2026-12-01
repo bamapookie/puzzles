@@ -11,6 +11,9 @@ import org.json.JSONObject
 
 enum class ThemeMode { System, Light, Dark }
 
+/** When the small map of a board too large for the screen is shown. */
+enum class MinimapMode { Always, WhileMoving, Never }
+
 /** A user-saved game type, e.g. a favourite large custom size. */
 data class CustomPreset(val name: String, val params: String)
 
@@ -35,6 +38,14 @@ class Settings(context: Context) {
         private set
     var longPressMillis by mutableStateOf(prefs.getInt("long_press_ms", 0))
         private set
+    var minimapMode by mutableStateOf(enumPref("minimap", MinimapMode.WhileMoving))
+        private set
+
+    /** Where the minimap was dragged to (see `PuzzleView.minimapPlaceX`), negative if nowhere. */
+    var minimapPlaceX = prefs.getFloat("minimap_x", -1f)
+        private set
+    var minimapPlaceY = prefs.getFloat("minimap_y", -1f)
+        private set
     var showControlHints by mutableStateOf(prefs.getBoolean("control_hints", true))
         private set
     var originalGenerators by mutableStateOf(prefs.getBoolean("original_generators", false))
@@ -56,6 +67,12 @@ class Settings(context: Context) {
     fun updateHaptics(v: Boolean) { haptics = v; prefs.edit().putBoolean("haptics", v).apply() }
     fun updateLongPressMillis(v: Int) { longPressMillis = v; prefs.edit().putInt("long_press_ms", v).apply() }
     fun updateShowControlHints(v: Boolean) { showControlHints = v; prefs.edit().putBoolean("control_hints", v).apply() }
+    fun updateMinimapPlace(x: Float, y: Float) {
+        minimapPlaceX = x
+        minimapPlaceY = y
+        prefs.edit().putFloat("minimap_x", x).putFloat("minimap_y", y).apply()
+    }
+    fun updateMinimapMode(v: MinimapMode) { minimapMode = v; prefs.edit().putString("minimap", v.name).apply() }
     fun updateOriginalGenerators(v: Boolean) {
         originalGenerators = v
         Generator.originalGenerators = v
