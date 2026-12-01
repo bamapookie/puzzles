@@ -36,6 +36,10 @@ const PEG_CURSOR: i32 = 0x1000;
 const PEG_HOLD: i32 = 0x2000;
 const PEG_LABELLED: i32 = 0x4000;
 const PEG_FLAGS: i32 = PEG_CURSOR | PEG_HOLD | PEG_LABELLED;
+/// The colour held ready, to be put in by touching holes (the app's own).
+const PEG_ARMED: i32 = 0x8000;
+/// What `Ui::armed` holds when it is the clearing peg that is held ready.
+const ARMED_CLEAR: i32 = -1;
 
 const PEG_PREFER_SZ: i32 = 32;
 
@@ -109,6 +113,14 @@ pub struct Ui {
     /// Label the colours with numbers.
     show_labels: bool,
     hint: Option<PegRow>,
+
+    /// Set once the app has sent a tap (see `ffi::TAP`): from then on a
+    /// clearing peg is shown with the colours. Never set by the events the
+    /// original knows, so that without taps nothing differs from it.
+    taps: bool,
+    /// The colour held ready to be put in by tapping holes, `ARMED_CLEAR`
+    /// for the clearing peg, 0 for none.
+    armed: i32,
 }
 
 /// Sizes and positions, fixed once the tile size is known.
@@ -174,6 +186,12 @@ impl Metrics {
     fn soln_y(&self) -> i32 {
         self.guessy + self.guess_h() + self.gapsz + 2
     }
+    /// Where the clearing peg goes, under the colours: nowhere when the
+    /// colours fill the height (more colours than guesses).
+    fn clear_y(&self) -> Option<i32> {
+        let y = self.col_y(self.ncolours);
+        (y + self.pegsz + self.cgap() <= self.h).then_some(y)
+    }
 }
 
 pub struct DrawState {
@@ -191,6 +209,9 @@ pub struct DrawState {
     drag_col: i32,
     blit_ox: i32,
     blit_oy: i32,
+    /// What is drawn of the clearing peg: -1 nothing, 0 the peg, or
+    /// `PEG_ARMED` the peg held ready.
+    clear: i32,
 }
 
 const PRESETS: [(&str, Params); 2] = [
@@ -363,6 +384,8 @@ fn compute_hint(state: &State, ui: &mut Ui) {
     }
 }
 
+/// Draws a peg; `moving` leaves what is under it alone (a peg being
+/// dragged, or one with a ring already drawn for it).
 fn draw_peg(dr: &mut Drawing, m: &Metrics, cx: i32, cy: i32, moving: bool, labelled: bool, col: i32) {
     let cgap = m.cgap();
     // Some platforms antialias circles, which means we shouldn't overwrite
@@ -393,6 +416,29 @@ fn draw_peg(dr: &mut Drawing, m: &Metrics, cx: i32, cy: i32, moving: bool, label
     }
 
     dr.update(cx - cgap, cy - cgap, m.pegsz + cgap * 2, m.pegsz + cgap * 2);
+}
+
+/// Draws the ring round a colour (or the clearing peg) that is held ready,
+/// before the peg itself goes on top of it.
+fn draw_armed_ring(dr: &mut Drawing, m: &Metrics, x: i32, y: i32) {
+    let cgap = m.cgap();
+    dr.rect(x - cgap, y - cgap, m.pegsz + cgap * 2, m.pegsz + cgap * 2, COL_BACKGROUND);
+    dr.circle(x + m.pegrad, y + m.pegrad, m.pegrad + cgap, COL_FRAME, COL_FRAME);
+}
+
+/// Draws the clearing peg: an empty ring, struck through in red.
+fn draw_clear_peg(dr: &mut Drawing, m: &Metrics, x: i32, y: i32, armed: bool) {
+    let cgap = m.cgap();
+    dr.rect(x - cgap, y - cgap, m.pegsz + cgap * 2, m.pegsz + cgap * 2, COL_BACKGROUND);
+    if armed {
+        dr.circle(x + m.pegrad, y + m.pegrad, m.pegrad + cgap, COL_FRAME, COL_FRAME);
+    }
+    dr.circle(x + m.pegrad, y + m.pegrad, m.pegrad, COL_BACKGROUND, COL_FRAME);
+    // The stroke runs corner to corner of the square inside the circle.
+    let d = m.pegrad * 7 / 10;
+    let (cx, cy) = (x + m.pegrad, y + m.pegrad);
+    dr.line(cx - d, cy + d, cx + d, cy - d, COL_1);
+    dr.update(x - cgap, y - cgap, m.pegsz + cgap * 2, m.pegsz + cgap * 2);
 }
 
 fn draw_cursor(dr: &mut Drawing, m: &Metrics, x: i32, y: i32) {
@@ -732,6 +778,8 @@ impl Game for Guess {
             drag_opeg: -1,
             show_labels: false,
             hint: None,
+            taps: false,
+            armed: 0,
         }
     }
 
@@ -848,6 +896,49 @@ impl Game for Guess {
         let mut over_guess = -1;
         let mut over_past_guess = None;
         let mut over_hint = false;
+
+        // The app's own: a tap, which holds a colour ready or puts the one
+        // held into a hole. (Dragging and the keys go on working as ever.)
+        if button == ffi::TAP {
+            let shown = !ui.taps;
+            ui.taps = true;
+            let in_bar = x >= m.colx && x < m.colx + m.pegoff();
+            let picked = if in_bar && y >= m.coly && y < m.coly + m.ncolours * m.pegoff() {
+                (y - m.coly) / m.pegoff() + 1
+            } else if in_bar && m.clear_y().is_some_and(|cy| y >= cy && y < cy + m.pegoff()) {
+                ARMED_CLEAR
+            } else if x >= guess_ox && x < guess_ox + m.guess_w() && y >= m.guessy && y < guess_oy {
+                // A peg of an earlier guess picks its colour.
+                from.guesses[((y - m.guessy) / m.pegoff()) as usize].pegs
+                    [((x - guess_ox) / m.pegoff()) as usize]
+            } else {
+                0
+            };
+            if picked != 0 {
+                // Picking the one already held lets go of it.
+                ui.armed = if ui.armed == picked { 0 } else { picked };
+                return Move::UiUpdate;
+            }
+            if x >= guess_ox && x < m.w && y >= guess_oy && y < guess_oy + m.pegoff() {
+                if x >= guess_ox + m.guess_w() {
+                    if ui.markable {
+                        return encode_move(ui);
+                    }
+                } else if ui.armed != 0 {
+                    let peg = (x - guess_ox) / m.pegoff();
+                    // A hole that has the colour held gives it up again.
+                    let col = if ui.armed == ARMED_CLEAR || ui.curr_pegs.pegs[peg as usize] == ui.armed {
+                        0
+                    } else {
+                        ui.armed
+                    };
+                    set_peg(params, ui, peg, col);
+                    ui.display_cur = false;
+                    return Move::UiUpdate;
+                }
+            }
+            return if shown { Move::UiUpdate } else { Move::NoEffect };
+        }
 
         if x >= m.colx && x < m.colx + m.pegoff() && y >= m.coly && y < m.coly + m.ncolours * m.pegoff() {
             over_col = (y - m.coly) / m.pegoff() + 1;
@@ -1147,6 +1238,7 @@ impl Game for Guess {
             drag_col: 0,
             blit_ox: 0,
             blit_oy: 0,
+            clear: -1,
         }
     }
 
@@ -1190,12 +1282,29 @@ impl Game for Guess {
             if ui.show_labels {
                 val |= PEG_HOLD;
             }
+            let armed = ui.armed == i + 1 && !solved;
+            if armed {
+                val |= PEG_ARMED;
+            }
             if ds.colours.pegs[i as usize] != val {
-                draw_peg(dr, &m, m.colx, m.col_y(i), false, ui.show_labels, i + 1);
+                if armed {
+                    draw_armed_ring(dr, &m, m.colx, m.col_y(i));
+                }
+                draw_peg(dr, &m, m.colx, m.col_y(i), armed, ui.show_labels, i + 1);
                 if val & PEG_CURSOR != 0 {
                     draw_cursor(dr, &m, m.colx, m.col_y(i));
                 }
                 ds.colours.pegs[i as usize] = val;
+            }
+        }
+
+        // The clearing peg, once the app has sent a tap.
+        if let (true, Some(y)) = (ui.taps, m.clear_y()) {
+            let armed = ui.armed == ARMED_CLEAR && !solved;
+            let val = if armed { PEG_ARMED } else { 0 };
+            if ds.clear != val {
+                draw_clear_peg(dr, &m, m.colx, y, armed);
+                ds.clear = val;
             }
         }
 
@@ -1420,6 +1529,91 @@ mod tests {
                 let (r_status, r_log) = run(&guess);
                 assert_same(&format!("{text} {seed}"), &c_log, &r_log);
                 assert_eq!((c_status, r_status), (1, 1), "{text} {seed}");
+            }
+        }
+    }
+
+    #[test]
+    fn taps_hold_a_colour_and_fill_holes() {
+        // The app's own way in; the original has no tap. The layout is
+        // that of the dragging test below.
+        let mut s = Session::new(&guess, Some("c6p4g10Bm"), "tap");
+        let p = params("c6p4g10Bm");
+        let (_, h) = Guess::compute_size(&p, 32, None);
+        let coly = (h - (35 * 6 - 3)) / 2;
+        let guessy = (h - (35 * 10 + 3 + 32)) / 2;
+        let colour = |c: i32| (16 + 10, coly + 35 * c + 10);
+        let clear = colour(6);
+        let peg = |row: i32, i: i32| (80 + 35 * i + 10, guessy + 35 * row + 10);
+        let hint = |row: i32| (80 + 35 * 4 + 12, guessy + 35 * row + 10);
+        let tap = |s: &mut Session, at: (i32, i32)| s.key(at.0, at.1, ffi::TAP);
+        let row = |s: &mut Session| {
+            let save = String::from_utf8_lossy(&s.save()).into_owned();
+            let ui = save.lines().find(|l| l.starts_with("UI ")).expect("a line for the ui").to_string();
+            ui[ui.rfind(':').unwrap() + 1..].to_string()
+        };
+
+        // With nothing held a hole takes nothing.
+        tap(&mut s, peg(0, 0));
+        assert_eq!(row(&mut s), "0,0,0,0");
+        tap(&mut s, colour(2));
+        tap(&mut s, peg(0, 0));
+        tap(&mut s, peg(0, 1));
+        tap(&mut s, colour(4));
+        tap(&mut s, peg(0, 3));
+        assert_eq!(row(&mut s), "3,3,0,5");
+        // The colour held comes out of a hole that has it, and goes back.
+        tap(&mut s, peg(0, 3));
+        assert_eq!(row(&mut s), "3,3,0,0");
+        tap(&mut s, peg(0, 3));
+        // The clearing peg empties any hole.
+        tap(&mut s, clear);
+        tap(&mut s, peg(0, 1));
+        assert_eq!(row(&mut s), "3,0,0,5");
+        // Picked again it is let go of.
+        tap(&mut s, clear);
+        tap(&mut s, peg(0, 0));
+        assert_eq!(row(&mut s), "3,0,0,5");
+        // A row that is not full is not sent.
+        tap(&mut s, hint(0));
+        assert_eq!(row(&mut s), "3,0,0,5");
+        tap(&mut s, colour(0));
+        tap(&mut s, peg(0, 1));
+        tap(&mut s, peg(0, 2));
+        // Rows below the one being filled are not it.
+        tap(&mut s, peg(1, 0));
+        assert_eq!(row(&mut s), "3,1,1,5");
+        tap(&mut s, hint(0));
+        let save = String::from_utf8_lossy(&s.save()).into_owned();
+        assert!(save.contains("G3,1,1,5"), "{save}");
+        // A peg of an earlier guess gives its colour.
+        tap(&mut s, peg(0, 3));
+        tap(&mut s, peg(1, 0));
+        assert_eq!(row(&mut s), "5,0,0,0");
+        // Dragging goes on working with a colour held.
+        let (from, to) = (colour(1), peg(1, 2));
+        s.key(from.0, from.1, ffi::LEFT_BUTTON);
+        s.key(to.0, to.1, ffi::LEFT_DRAG);
+        s.key(to.0, to.1, ffi::LEFT_RELEASE);
+        assert_eq!(row(&mut s), "5,0,2,0");
+    }
+
+    #[test]
+    fn taps_anywhere_are_safe() {
+        // Among them rules with no room for the clearing peg (more
+        // colours than guesses), and a finished game.
+        for text in ["c6p4g10Bm", "c10p4g6bm", "c2p2g1Bm", "c10p10g3bM", "c9p2g30Bm"] {
+            let mut s = Session::new(&guess, Some(text), "taps");
+            let (w, h) = Guess::compute_size(&params(text), 32, None);
+            for round in 0..3 {
+                for y in (-3..h + 3).step_by(7) {
+                    for x in (-3..w + 3).step_by(7) {
+                        s.key(x, y, ffi::TAP);
+                    }
+                }
+                if round == 1 {
+                    s.solve();
+                }
             }
         }
     }

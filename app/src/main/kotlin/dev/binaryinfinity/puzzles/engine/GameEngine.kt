@@ -24,6 +24,13 @@ object Keys {
     const val MOD_NUM_KEYPAD = 0x4000
     const val BACKSPACE = 0x08
 
+    /**
+     * A touch put down and lifted in one place. The app's own (see `TAP` in
+     * the engine's `ffi.rs`): a puzzle that answers it gets it instead of
+     * the press and release of a button.
+     */
+    const val TAP = 0x0220
+
     /** Offset from a `*_BUTTON` code to the matching `*_DRAG` code. */
     const val DRAG_OFFSET = LEFT_DRAG - LEFT_BUTTON
 
