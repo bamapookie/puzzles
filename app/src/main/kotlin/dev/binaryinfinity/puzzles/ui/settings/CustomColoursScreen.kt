@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,61 +111,67 @@ fun CustomColoursScreen(settings: Settings, store: SaveStore, dark: Boolean, onB
             )
         },
     ) { inner ->
-        Column(Modifier.padding(inner).fillMaxSize()) {
-            // The sample stays put while the colours scroll under it.
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box {
-                    OutlinedButton(onClick = { puzzleMenu = true }) {
-                        Text("Sample: " + (PuzzleCatalog[puzzleId]?.displayName ?: puzzleId))
+        BoxWithConstraints(Modifier.padding(inner).fillMaxSize()) {
+            // The sample stays put while the colours scroll under it, where there is room for both.
+            // In a short window (a phone on its side, split screen) the sample scrolls away with them.
+            val pinned = maxHeight >= 480.dp
+            val pageScroll = rememberScrollState()
+            val listScroll = rememberScrollState()
+            Column(if (pinned) Modifier.fillMaxSize() else Modifier.fillMaxSize().verticalScroll(pageScroll)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box {
+                        OutlinedButton(onClick = { puzzleMenu = true }) {
+                            Text("Sample: " + (PuzzleCatalog[puzzleId]?.displayName ?: puzzleId))
+                        }
+                        DropdownMenu(expanded = puzzleMenu, onDismissRequest = { puzzleMenu = false }) {
+                            PuzzleCatalog.all.forEach { info ->
+                                DropdownMenuItem(
+                                    text = { Text(info.displayName) },
+                                    onClick = {
+                                        puzzleMenu = false
+                                        puzzleId = info.id
+                                    },
+                                )
+                            }
+                        }
                     }
-                    DropdownMenu(expanded = puzzleMenu, onDismissRequest = { puzzleMenu = false }) {
-                        PuzzleCatalog.all.forEach { info ->
-                            DropdownMenuItem(
-                                text = { Text(info.displayName) },
-                                onClick = {
-                                    puzzleMenu = false
-                                    puzzleId = info.id
-                                },
-                            )
+                    val sizePx = with(LocalDensity.current) { 200.dp.roundToPx() }
+                    val sample = remember(palette, puzzleId, sizePx) {
+                        Thumbnails.sample(store, puzzleId, sizePx, palette)?.asImageBitmap()
+                    }
+                    Box(
+                        Modifier
+                            .padding(top = 8.dp)
+                            .size(200.dp)
+                            .background(Color(palette.background), RoundedCornerShape(12.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (sample != null) {
+                            Image(sample, contentDescription = "The puzzle in these colours", Modifier.size(192.dp))
                         }
                     }
                 }
-                val sizePx = with(LocalDensity.current) { 200.dp.roundToPx() }
-                val sample = remember(palette, puzzleId, sizePx) {
-                    Thumbnails.sample(store, puzzleId, sizePx, palette)?.asImageBitmap()
-                }
-                Box(
-                    Modifier
-                        .padding(top = 8.dp)
-                        .size(200.dp)
-                        .background(Color(palette.background), RoundedCornerShape(12.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (sample != null) {
-                        Image(sample, contentDescription = "The puzzle in these colours", Modifier.size(192.dp))
-                    }
-                }
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                BasePalette.LABELS.forEachIndexed { i, label ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(role = Role.Button) { editing = i }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Swatch(palette.colours[i], Modifier.size(36.dp))
-                        Text(label, Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            hex(palette.colours[i]),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                Column(if (pinned) Modifier.weight(1f).verticalScroll(listScroll) else Modifier) {
+                    BasePalette.LABELS.forEachIndexed { i, label ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { editing = i }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Swatch(palette.colours[i], Modifier.size(36.dp))
+                            Text(label, Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                hex(palette.colours[i]),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
