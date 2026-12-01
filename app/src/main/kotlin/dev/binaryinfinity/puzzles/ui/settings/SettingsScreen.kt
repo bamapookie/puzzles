@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -15,6 +16,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -22,19 +24,22 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.binaryinfinity.puzzles.data.MinimapMode
+import dev.binaryinfinity.puzzles.data.PuzzleColours
 import dev.binaryinfinity.puzzles.data.Settings
 import dev.binaryinfinity.puzzles.data.ThemeMode
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
+fun SettingsScreen(settings: Settings, onCustomColours: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Scaffold(
         topBar = {
@@ -58,6 +63,54 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                             onClick = { settings.updateThemeMode(mode) },
                             shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size),
                         ) { Text(if (mode == ThemeMode.System) "Follow system" else mode.name) }
+                    }
+                }
+            }
+            Column(Modifier.padding(top = 8.dp)) {
+                Text(
+                    "Puzzle colours",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                PuzzleColours.entries.forEach { choice ->
+                    val (title, summary) = when (choice) {
+                        PuzzleColours.Standard -> "Standard" to null
+                        PuzzleColours.MaterialYou -> "Material You" to "Taken from the app's own colours"
+                        PuzzleColours.ColourBlind -> "Colour-blind friendly" to
+                            "Colours that stay apart for the common kinds of colour blindness"
+                        PuzzleColours.HighContrast -> "High contrast" to null
+                        PuzzleColours.Custom -> "Custom" to "Your own choice of every colour"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = settings.puzzleColours == choice,
+                                role = Role.RadioButton,
+                                onClick = { settings.updatePuzzleColours(choice) },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = settings.puzzleColours == choice, onClick = null)
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                            Text(title, style = MaterialTheme.typography.bodyLarge)
+                            if (summary != null) {
+                                Text(
+                                    summary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (choice == PuzzleColours.Custom) {
+                            TextButton(
+                                onClick = {
+                                    settings.updatePuzzleColours(PuzzleColours.Custom)
+                                    onCustomColours()
+                                },
+                            ) { Text("Edit") }
+                        }
                     }
                 }
             }

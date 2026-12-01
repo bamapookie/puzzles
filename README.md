@@ -27,7 +27,8 @@ exactly what came from where.
 - **Cleaner controls.** One control bar under the board: the puzzle's own keys, undo and redo within
   thumb reach, and a Primary/Secondary switch so that you never have to rely on a long press. Arrow
   keys are available for puzzles that support a cursor, and stay out of the way otherwise.
-- **Updated look.** Material 3, light and dark themes, optional wallpaper colours, and a chooser whose
+- **Updated look.** Material 3, light and dark themes, colour-blind friendly, high contrast and
+  custom puzzle colours, optional wallpaper colours, and a chooser whose
   pictures are live renderings of each puzzle (your game in progress, if there is one).
 - **Same playability.** Tap, long press and drag behave as in Chris Boyle's port. Saved games use the
   collection's standard format, so they can be exchanged with other platforms.

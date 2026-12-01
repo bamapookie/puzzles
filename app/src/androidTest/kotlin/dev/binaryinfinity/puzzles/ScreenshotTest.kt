@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.binaryinfinity.puzzles.data.PuzzleColours
 import dev.binaryinfinity.puzzles.data.ThemeMode
 import org.junit.Rule
 import org.junit.Test
@@ -76,6 +77,16 @@ class ScreenshotTest {
             shot("41-dark-$id")
             back()
         }
-        rule.runOnUiThread { rule.activity.settings.updateThemeMode(ThemeMode.System) }
+        rule.runOnUiThread { rule.activity.settings.updatePuzzleColours(PuzzleColours.ColourBlind) }
+        shot("42-chooser-colourblind-dark")
+        rule.runOnUiThread {
+            rule.activity.settings.updateThemeMode(ThemeMode.Light)
+            rule.activity.settings.updatePuzzleColours(PuzzleColours.HighContrast)
+        }
+        shot("43-chooser-contrast-light")
+        rule.runOnUiThread {
+            rule.activity.settings.updatePuzzleColours(PuzzleColours.Standard)
+            rule.activity.settings.updateThemeMode(ThemeMode.System)
+        }
     }
 }

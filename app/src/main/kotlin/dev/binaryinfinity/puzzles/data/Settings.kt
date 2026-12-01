@@ -11,6 +11,12 @@ import org.json.JSONObject
 
 enum class ThemeMode { System, Light, Dark }
 
+/**
+ * Where the puzzles' colours come from. All but [Custom] have a light
+ * and a dark form, chosen by [ThemeMode].
+ */
+enum class PuzzleColours { Standard, MaterialYou, ColourBlind, HighContrast, Custom }
+
 /** When the small map of a board too large for the screen is shown. */
 enum class MinimapMode { Always, WhileMoving, Never }
 
@@ -27,6 +33,12 @@ class Settings(context: Context) {
     var themeMode by mutableStateOf(enumPref("theme", ThemeMode.System))
         private set
     var dynamicColour by mutableStateOf(prefs.getBoolean("dynamic_colour", true))
+        private set
+    var puzzleColours by mutableStateOf(enumPref("puzzle_colours", PuzzleColours.Standard))
+        private set
+
+    /** The colours chosen for [PuzzleColours.Custom], as `BasePalette` encodes them, or null. */
+    var customColours by mutableStateOf(prefs.getString("custom_colours", null))
         private set
     var showArrowKeys by mutableStateOf(prefs.getBoolean("arrow_keys", false))
         private set
@@ -63,6 +75,11 @@ class Settings(context: Context) {
 
     fun updateThemeMode(v: ThemeMode) { themeMode = v; prefs.edit().putString("theme", v.name).apply() }
     fun updateDynamicColour(v: Boolean) { dynamicColour = v; prefs.edit().putBoolean("dynamic_colour", v).apply() }
+    fun updatePuzzleColours(v: PuzzleColours) {
+        puzzleColours = v
+        prefs.edit().putString("puzzle_colours", v.name).apply()
+    }
+    fun updateCustomColours(v: String?) { customColours = v; prefs.edit().putString("custom_colours", v).apply() }
     fun updateShowArrowKeys(v: Boolean) { showArrowKeys = v; prefs.edit().putBoolean("arrow_keys", v).apply() }
     fun updateKeepScreenOn(v: Boolean) { keepScreenOn = v; prefs.edit().putBoolean("keep_screen_on", v).apply() }
     fun updateVictoryFlash(v: Boolean) { victoryFlash = v; prefs.edit().putBoolean("victory_flash", v).apply() }

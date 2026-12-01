@@ -5,7 +5,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
 import dev.binaryinfinity.puzzles.data.SaveStore
 import dev.binaryinfinity.puzzles.data.Settings
@@ -14,14 +16,18 @@ import dev.binaryinfinity.puzzles.ui.chooser.ChooserScreen
 import dev.binaryinfinity.puzzles.ui.game.GameScreen
 import dev.binaryinfinity.puzzles.ui.game.GameSession
 import dev.binaryinfinity.puzzles.ui.help.HelpScreen
+import dev.binaryinfinity.puzzles.ui.settings.CustomColoursScreen
 import dev.binaryinfinity.puzzles.ui.settings.SettingsScreen
+import dev.binaryinfinity.puzzles.ui.theme.BasePalette
 import dev.binaryinfinity.puzzles.ui.theme.PuzzlesTheme
+import dev.binaryinfinity.puzzles.ui.theme.Themes
 import dev.binaryinfinity.puzzles.ui.theme.isDarkTheme
 
 private sealed interface Screen {
     data object Chooser : Screen
     data object Game : Screen
     data object Settings : Screen
+    data object CustomColours : Screen
     data object About : Screen
     data class Help(val topic: String) : Screen
 }
@@ -43,6 +49,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         settings = Settings(applicationContext)
+        Themes.load(applicationContext)
         store = SaveStore(applicationContext)
         session = GameSession(applicationContext, settings, store, lifecycleScope)
 
@@ -60,11 +67,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             PuzzlesTheme(settings.themeMode, settings.dynamicColour) {
                 val dark = isDarkTheme(settings.themeMode)
+                val scheme = MaterialTheme.colorScheme
+                val custom = settings.customColours
+                val theme = remember(settings.puzzleColours, dark, scheme, custom) {
+                    Themes.resolve(settings.puzzleColours, dark, scheme, BasePalette.decode(custom))
+                }
                 when (val screen = stack.last()) {
                     Screen.Chooser -> ChooserScreen(
                         settings = settings,
                         store = store,
-                        dark = dark,
+                        theme = theme,
                         onOpen = ::openPuzzle,
                         onSettings = { stack.add(Screen.Settings) },
                         onHelp = { stack.add(Screen.Help("index")) },
@@ -73,13 +85,19 @@ class MainActivity : ComponentActivity() {
 
                     Screen.Game -> GameScreen(
                         session = session,
-                        dark = dark,
+                        theme = theme,
                         onBack = ::leaveGame,
                         onHelp = { stack.add(Screen.Help(it)) },
                         onSettings = { stack.add(Screen.Settings) },
                     )
 
-                    Screen.Settings -> SettingsScreen(settings, onBack = ::pop)
+                    Screen.Settings -> SettingsScreen(
+                        settings,
+                        onCustomColours = { stack.add(Screen.CustomColours) },
+                        onBack = ::pop,
+                    )
+
+                    Screen.CustomColours -> CustomColoursScreen(settings, store, dark, onBack = ::pop)
                     Screen.About -> AboutScreen(onBack = ::pop)
                     is Screen.Help -> HelpScreen(screen.topic, dark, onBack = ::pop)
                 }

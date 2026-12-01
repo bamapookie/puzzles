@@ -77,12 +77,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.binaryinfinity.puzzles.engine.ConfigKind
+import dev.binaryinfinity.puzzles.ui.theme.BasePalette
 import kotlinx.coroutines.launch
 
 @Composable
 fun GameScreen(
     session: GameSession,
-    dark: Boolean,
+    theme: BasePalette,
     onBack: () -> Unit,
     onHelp: (String) -> Unit,
     onSettings: () -> Unit,
@@ -212,7 +213,7 @@ fun GameScreen(
                 }
                 session.engine?.setFlashAllowed(settings.victoryFlash)
                 v.setClearInsets(clearLeft, topPx, clearRight, bottomPx)
-                v.bind(session.engine, dark)
+                v.bind(session.engine, theme)
             },
             onRelease = { it.release() },
             modifier = Modifier.fillMaxSize().then(keyModifier),

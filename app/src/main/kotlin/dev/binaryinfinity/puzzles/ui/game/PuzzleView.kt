@@ -20,6 +20,7 @@ import dev.binaryinfinity.puzzles.data.MinimapMode
 import dev.binaryinfinity.puzzles.engine.EngineEvents
 import dev.binaryinfinity.puzzles.engine.GameEngine
 import dev.binaryinfinity.puzzles.engine.Keys
+import dev.binaryinfinity.puzzles.ui.theme.BasePalette
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -112,7 +113,7 @@ class PuzzleView(context: Context) : View(context) {
     var hapticsEnabled = true
 
     private var engine: GameEngine? = null
-    private var dark = false
+    private var theme: BasePalette? = null
     private val replayer = DrawReplayer()
     private var background = Palette.DARK_BACKGROUND
 
@@ -152,10 +153,10 @@ class PuzzleView(context: Context) : View(context) {
 
     // --- Engine binding -------------------------------------------------
 
-    fun bind(newEngine: GameEngine?, darkTheme: Boolean) {
-        val changed = newEngine !== engine || darkTheme != dark
+    fun bind(newEngine: GameEngine?, newTheme: BasePalette) {
+        val changed = newEngine !== engine || newTheme != theme
         engine = newEngine
-        dark = darkTheme
+        theme = newTheme
         if (!changed) return
         cancelTouch()
         zoom = 1f
@@ -163,7 +164,7 @@ class PuzzleView(context: Context) : View(context) {
         minimap = null
         minimapStale = true
         if (newEngine != null && !newEngine.isClosed) {
-            replayer.palette = Palette.resolve(newEngine, darkTheme)
+            replayer.palette = Palette.resolve(newEngine, newTheme)
             background = replayer.palette.firstOrNull() ?: Palette.DARK_BACKGROUND
         }
         relayout(resetPan = true)
@@ -172,7 +173,7 @@ class PuzzleView(context: Context) : View(context) {
     /** Re-reads colours and redraws, e.g. after preferences changed. */
     fun refresh() {
         val e = liveEngine() ?: return
-        replayer.palette = Palette.resolve(e, dark)
+        replayer.palette = Palette.resolve(e, theme ?: return)
         background = replayer.palette.firstOrNull() ?: background
         relayout(resetPan = false)
     }
@@ -556,7 +557,7 @@ class PuzzleView(context: Context) : View(context) {
 
         minimapPaint.style = Paint.Style.STROKE
         minimapPaint.strokeWidth = line
-        minimapPaint.color = if (dark) 0x99FFFFFF.toInt() else 0x99000000.toInt()
+        minimapPaint.color = if (theme?.dark == true) 0x99FFFFFF.toInt() else 0x99000000.toInt()
         canvas.drawRect(r, minimapPaint)
 
         // The part of the board inside the clear area.
