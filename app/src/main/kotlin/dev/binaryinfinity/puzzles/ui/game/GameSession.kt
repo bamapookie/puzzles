@@ -54,7 +54,6 @@ class GameSession(
     /** +1 solved, -1 lost, 0 in play. */
     var completion by mutableIntStateOf(0)
         private set
-    var showCompletedBanner by mutableStateOf(false)
     var keyLayout: KeyLayout? by mutableStateOf(null)
         private set
     var presets: List<Preset> by mutableStateOf(emptyList())
@@ -145,7 +144,6 @@ class GameSession(
         presets = emptyList()
         status = ""
         completion = 0
-        showCompletedBanner = false
         error = null
     }
 
@@ -161,7 +159,6 @@ class GameSession(
         canUndo = newEngine.canUndo
         canRedo = newEngine.canRedo
         completion = newEngine.completion()
-        showCompletedBanner = false
     }
 
     /** Starts a new game with the last-used parameters for this puzzle. */
@@ -230,14 +227,11 @@ class GameSession(
             canUndo = e.canUndo
             canRedo = e.canRedo
             dirty = true
-            val now = e.completion()
-            if (now == 0) showCompletedBanner = false
-            completion = now
+            completion = e.completion()
         }
         if (events and EngineEvents.STATUS_CHANGED != 0) status = e.status()
         if (events and EngineEvents.COMPLETED != 0) {
             completion = e.completion()
-            showCompletedBanner = true
             dirty = true
         }
     }

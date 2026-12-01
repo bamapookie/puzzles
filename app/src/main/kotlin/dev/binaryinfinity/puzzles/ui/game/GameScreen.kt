@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
@@ -35,7 +34,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -43,7 +44,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -140,9 +140,18 @@ fun GameScreen(
                     Column {
                         Text(puzzle?.displayName ?: "Puzzle", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val type = session.currentTypeName ?: session.currentParams.takeIf { it.isNotEmpty() }
-                        if (type != null && engine != null) {
+                        // The end of a game is said here, where nothing can be pressed by
+                        // accident, rather than on anything laid over the board.
+                        val outcome = when {
+                            session.generating -> null
+                            session.completion > 0 -> "Solved"
+                            session.completion < 0 -> "Game over"
+                            else -> null
+                        }
+                        val subtitle = listOfNotNull(outcome, type).joinToString(" · ")
+                        if (subtitle.isNotEmpty() && engine != null) {
                             Text(
-                                type,
+                                subtitle,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -160,9 +169,11 @@ fun GameScreen(
                     IconButton(onClick = { typeSheetOpen = true }, enabled = engine != null) {
                         Icon(Icons.Filled.Tune, contentDescription = "Game type")
                     }
-                    IconButton(onClick = { session.newGame() }, enabled = puzzle != null && !session.generating) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "New game")
-                    }
+                    NewGameButton(
+                        finished = session.completion != 0 && !session.generating,
+                        enabled = puzzle != null && !session.generating,
+                        onClick = { session.newGame() },
+                    )
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "More")
@@ -265,14 +276,6 @@ fun GameScreen(
                         onRelease = { it.release() },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (session.showCompletedBanner && !session.generating) {
-                        CompletedBanner(
-                            won = session.completion >= 0,
-                            onNewGame = { session.newGame() },
-                            onDismiss = { session.showCompletedBanner = false },
-                            modifier = Modifier.align(Alignment.TopCenter).padding(12.dp),
-                        )
-                    }
                 }
             }
 
@@ -395,19 +398,20 @@ fun GameScreen(
     }
 }
 
+/**
+ * New Game, beside the menu. It is the only thing that changes when a game
+ * ends: it fills with the primary colour, so the next game is one press away
+ * without anything appearing over the board or its buttons.
+ */
 @Composable
-private fun CompletedBanner(won: Boolean, onNewGame: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-    ) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (won) "Solved!" else "Game over", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.width(12.dp))
-            TextButton(onClick = onNewGame) { Text("New game") }
-            IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Dismiss") }
-        }
+private fun NewGameButton(finished: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = if (finished) {
+        IconButtonDefaults.filledIconButtonColors()
+    } else {
+        IconButtonDefaults.filledTonalIconButtonColors()
+    }
+    FilledIconButton(onClick = onClick, enabled = enabled, colors = colors) {
+        Icon(Icons.Filled.Refresh, contentDescription = "New game")
     }
 }
 
