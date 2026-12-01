@@ -65,6 +65,17 @@ class PuzzleView(context: Context) : View(context) {
 
     /** The colour of the frame the minimap draws round the part on screen. */
     var minimapAccent = 0xFF3F51B5.toInt()
+
+    /**
+     * Where the minimap has been dragged to: its centre, as fractions of
+     * the view's width and height. Negative until it has been dragged,
+     * and it is then in the top corner.
+     */
+    var minimapPlaceX = -1f
+    var minimapPlaceY = -1f
+
+    /** Told where the minimap was left when a drag of it ends. */
+    var onMinimapPlaced: ((Float, Float) -> Unit)? = null
     var hapticsEnabled = true
 
     private var engine: GameEngine? = null
@@ -309,15 +320,84 @@ class PuzzleView(context: Context) : View(context) {
             MinimapMode.Always -> true
             MinimapMode.Never -> false
             MinimapMode.WhileMoving ->
-                touchMode == TouchMode.Gesture || SystemClock.uptimeMillis() - lastMoved < MINIMAP_LINGER_MS
+                touchMode == TouchMode.Gesture || touchMode == TouchMode.Map ||
+                    SystemClock.uptimeMillis() - lastMoved < MINIMAP_LINGER_MS
         }
     }
 
+    // Put away by a touch on it: for a while (one tap), or until the
+    // board next moves (two).
+    private var minimapAwayUntil = 0L
+    private var minimapAwayTillMoved = false
+
+    /** Whether the minimap should be on screen now; it slides to and from there. */
+    private fun minimapWanted() =
+        minimapShowing() && !minimapAwayTillMoved && SystemClock.uptimeMillis() >= minimapAwayUntil
+
+    /** How far the minimap has slid in: 0 is off the screen, 1 is in place. */
+    private var minimapShown = 0f
+    private var minimapSlidAt = 0L
+
     private val hideMinimap = Runnable { invalidate() }
+
+    // One tap on the minimap, once it is clear that no second is coming.
+    private var minimapTapWaiting = false
+    private val minimapTapped = Runnable {
+        minimapTapWaiting = false
+        minimapAwayUntil = SystemClock.uptimeMillis() + MINIMAP_AWAY_MS
+        handler.postDelayed(hideMinimap, MINIMAP_AWAY_MS + 20)
+        invalidate()
+    }
+
+    /** A finger has come up from the minimap without having dragged it. */
+    private fun minimapTouched() {
+        if (minimapMode == MinimapMode.Always && !minimapTapWaiting) {
+            minimapTapWaiting = true
+            handler.postDelayed(minimapTapped, ViewConfiguration.getDoubleTapTimeout().toLong())
+        } else {
+            // The second of two taps (or any tap on a map that is only
+            // passing): away until the board moves again.
+            handler.removeCallbacks(minimapTapped)
+            minimapTapWaiting = false
+            minimapAwayTillMoved = true
+            invalidate()
+        }
+    }
+
+    /** Where the minimap is drawn when it is in place. */
+    private fun placeMinimap(picture: Bitmap) {
+        val margin = padding.toFloat()
+        val w = picture.width.toFloat()
+        val h = picture.height.toFloat()
+        val minLeft = clearLeft + margin
+        val minTop = clearTop + margin
+        val maxLeft = max(minLeft, width - clearRight - margin - w)
+        val maxTop = max(minTop, height - clearBottom - margin - h)
+        val left: Float
+        val top: Float
+        if (minimapPlaceX < 0f || minimapPlaceY < 0f) {
+            left = maxLeft
+            top = minTop
+        } else {
+            left = (minimapPlaceX * width - w / 2).coerceIn(minLeft, maxLeft)
+            top = (minimapPlaceY * height - h / 2).coerceIn(minTop, maxTop)
+        }
+        minimapRect.set(left, top, left + w, top + h)
+    }
+
+    /** Whether a touch at this point is on the minimap, there to be touched. */
+    private fun onMinimap(x: Float, y: Float): Boolean {
+        val picture = minimap ?: return false
+        if (minimapShown < 1f || !minimapWanted() || picture.isRecycled) return false
+        placeMinimap(picture)
+        return minimapRect.contains(x, y)
+    }
 
     /** The board has been dragged or zoomed. */
     private fun moved() {
         lastMoved = SystemClock.uptimeMillis()
+        minimapAwayTillMoved = false
+        minimapAwayUntil = 0L
         if (minimapMode == MinimapMode.WhileMoving) {
             handler.removeCallbacks(hideMinimap)
             handler.postDelayed(hideMinimap, MINIMAP_LINGER_MS + 20)
@@ -374,22 +454,42 @@ class PuzzleView(context: Context) : View(context) {
     }
 
     /**
-     * The whole board, small, in the top corner of the clear area, with a
-     * frame round the part of it that is on screen. It is only a picture:
-     * touches go through it to the board.
+     * The whole board, small, with a frame round the part of it that is
+     * on screen: in the top corner of the clear area, or wherever it has
+     * been dragged to. It comes and goes by sliding over the nearest
+     * edge of the screen (a side, when a side is as near as any).
      */
     private fun drawMinimap(canvas: Canvas) {
-        if (!minimapShowing()) return
+        val wanted = minimapWanted()
         val picture = minimap
         if (picture == null || picture.isRecycled) {
-            scheduleMinimap()
+            if (wanted) scheduleMinimap()
+            minimapShown = 0f
             return
         }
-        val margin = padding.toFloat()
-        val right = width - clearRight - margin
-        val top = clearTop + margin
+        val now = SystemClock.uptimeMillis()
+        val step = (now - minimapSlidAt).coerceIn(0L, 32L).toFloat() / MINIMAP_SLIDE_MS
+        minimapSlidAt = now
+        minimapShown = if (wanted) min(1f, minimapShown + step) else max(0f, minimapShown - step)
+        if (minimapShown != (if (wanted) 1f else 0f)) postInvalidateOnAnimation()
+        if (minimapShown <= 0f) return
+
+        placeMinimap(picture)
         val r = minimapRect
-        r.set(right - picture.width, top, right, top + picture.height)
+        val away = (1f - minimapShown) * (1f - minimapShown)
+        if (away > 0f) {
+            val toLeft = r.left
+            val toRight = width - r.right
+            val toTop = r.top
+            val toBottom = height - r.bottom
+            val nearest = min(min(toLeft, toRight), min(toTop, toBottom))
+            when (nearest) {
+                toLeft -> r.offset(-away * r.right, 0f)
+                toRight -> r.offset(away * (width - r.left), 0f)
+                toTop -> r.offset(0f, -away * r.bottom)
+                else -> r.offset(0f, away * (height - r.top))
+            }
+        }
         val line = max(1f, resources.displayMetrics.density)
 
         minimapPaint.style = Paint.Style.FILL
@@ -474,7 +574,12 @@ class PuzzleView(context: Context) : View(context) {
         if (button in Keys.CURSOR_UP..Keys.CURSOR_SELECT2 || button and Keys.MOD_NUM_KEYPAD != 0) followCursor()
     }
 
-    private enum class TouchMode { Idle, Pending, Dragging, Gesture }
+    /** [Map] is a finger on the minimap: a tap puts it away, a drag moves it. */
+    private enum class TouchMode { Idle, Pending, Dragging, Gesture, Map }
+
+    private var minimapDragged = false
+    private var minimapGrabX = 0f
+    private var minimapGrabY = 0f
 
     private var touchMode = TouchMode.Idle
     private var downX = 0f
@@ -539,6 +644,13 @@ class PuzzleView(context: Context) : View(context) {
                 val secondaryMouse = event.buttonState and MotionEvent.BUTTON_SECONDARY != 0
                 val middleMouse = event.buttonState and MotionEvent.BUTTON_TERTIARY != 0
                 when {
+                    onMinimap(event.x, event.y) -> {
+                        touchMode = TouchMode.Map
+                        minimapDragged = false
+                        minimapGrabX = event.x - minimapRect.centerX()
+                        minimapGrabY = event.y - minimapRect.centerY()
+                    }
+
                     middleMouse -> beginDrag(Keys.MIDDLE_BUTTON)
                     secondaryMouse -> beginDrag(Keys.RIGHT_BUTTON)
                     else -> {
@@ -587,6 +699,21 @@ class PuzzleView(context: Context) : View(context) {
                     }
                 }
 
+                TouchMode.Map -> {
+                    if (!minimapDragged &&
+                        (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)
+                    ) {
+                        minimapDragged = true
+                        handler.removeCallbacks(minimapTapped)
+                        minimapTapWaiting = false
+                    }
+                    if (minimapDragged && width > 0 && height > 0) {
+                        minimapPlaceX = ((event.x - minimapGrabX) / width).coerceIn(0f, 1f)
+                        minimapPlaceY = ((event.y - minimapGrabY) / height).coerceIn(0f, 1f)
+                        invalidate()
+                    }
+                }
+
                 TouchMode.Idle -> {}
             }
 
@@ -612,6 +739,17 @@ class PuzzleView(context: Context) : View(context) {
                     TouchMode.Dragging -> {
                         e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.RELEASE_OFFSET)
                         flush()
+                    }
+
+                    TouchMode.Map -> {
+                        if (minimapDragged) {
+                            // Keep it where it came to rest, edges allowed for.
+                            minimapPlaceX = minimapRect.centerX() / width
+                            minimapPlaceY = minimapRect.centerY() / height
+                            onMinimapPlaced?.invoke(minimapPlaceX, minimapPlaceY)
+                        } else {
+                            minimapTouched()
+                        }
                     }
 
                     else -> {}
@@ -691,6 +829,7 @@ class PuzzleView(context: Context) : View(context) {
         cancelTouch()
         handler.removeCallbacks(renderMinimap)
         handler.removeCallbacks(hideMinimap)
+        handler.removeCallbacks(minimapTapped)
         minimap?.recycle()
         minimap = null
         engine = null
@@ -702,6 +841,12 @@ class PuzzleView(context: Context) : View(context) {
 
         /** How long the minimap stays after the board stops moving. */
         const val MINIMAP_LINGER_MS = 1500L
+
+        /** How long one tap on the minimap puts it away for. */
+        const val MINIMAP_AWAY_MS = 5000L
+
+        /** How long the minimap takes to slide on or off the screen. */
+        const val MINIMAP_SLIDE_MS = 220f
 
         /** How soon after a move the minimap's picture is drawn again. */
         const val MINIMAP_REFRESH_MS = 200L

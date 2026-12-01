@@ -188,6 +188,9 @@ fun GameScreen(
                             currentZoom = zoom
                         }
                     }
+                    v.minimapPlaceX = settings.minimapPlaceX
+                    v.minimapPlaceY = settings.minimapPlaceY
+                    v.onMinimapPlaced = settings::updateMinimapPlace
                     view = v
                 }
             },

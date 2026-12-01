@@ -132,7 +132,8 @@ fun SettingsScreen(settings: Settings, onBack: () -> Unit) {
                 Text("Minimap", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     "A small map of the whole board, with the part on screen marked, when the board is " +
-                        "zoomed in beyond the screen",
+                        "zoomed in beyond the screen. Drag it to move it. Tap it to put it away for a few " +
+                        "seconds, or twice to put it away until the board next moves.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
