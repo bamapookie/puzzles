@@ -67,7 +67,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -144,7 +146,16 @@ fun GameScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val landscape = maxWidth > maxHeight && maxWidth > 600.dp
-        val clearRight = if (landscape) sidePx else 0
+        // The sides of the board that are covered: by a cutout or the system's
+        // buttons, and on a wide screen by the game's buttons, which are at the
+        // end of the line, the left when the language reads right to left.
+        val direction = LocalLayoutDirection.current
+        val safe = WindowInsets.safeDrawing.asPaddingValues()
+        val safeLeft = with(density) { safe.calculateLeftPadding(direction).roundToPx() }
+        val safeRight = with(density) { safe.calculateRightPadding(direction).roundToPx() }
+        val side = if (landscape) sidePx else 0
+        val clearLeft = if (direction == LayoutDirection.Rtl) maxOf(safeLeft, side) else safeLeft
+        val clearRight = if (direction == LayoutDirection.Rtl) safeRight else maxOf(safeRight, side)
 
         val keyModifier = Modifier
             .focusRequester(focusRequester)
@@ -187,7 +198,7 @@ fun GameScreen(
                     ViewConfiguration.getLongPressTimeout().toLong()
                 }
                 session.engine?.setFlashAllowed(settings.victoryFlash)
-                v.setClearInsets(0, topPx, clearRight, bottomPx)
+                v.setClearInsets(clearLeft, topPx, clearRight, bottomPx)
                 v.bind(session.engine, dark)
             },
             onRelease = { it.release() },
