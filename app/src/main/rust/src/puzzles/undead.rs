@@ -2084,7 +2084,7 @@ fn draw_monster_count(dr: &mut Drawing, ds: &mut DrawState, state: &State, c: us
     if !ds.ascii {
         draw_monster(dr, dx - ts / 3, dy + ts / 2, 2 * ts / 3, hflash, 1 << c);
     } else {
-        dr.text(
+        dr.label(
             dx - ts / 3,
             dy + ts / 2,
             ffi::FONT_VARIABLE,
@@ -2172,7 +2172,7 @@ fn draw_big_monster(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, hflash: bo
             VAMPIRE => "V",
             _ => "Z",
         };
-        dr.text(
+        dr.label(
             dx,
             dy,
             ffi::FONT_VARIABLE,
@@ -2205,7 +2205,7 @@ fn draw_pencils(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, pencil: i32) {
                 VAMPIRE => "V",
                 _ => "Z",
             };
-            dr.text(
+            dr.label(
                 mx,
                 my,
                 ffi::FONT_VARIABLE,

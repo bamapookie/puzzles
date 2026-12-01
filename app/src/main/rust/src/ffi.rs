@@ -58,6 +58,11 @@ pub const TAP: c_int = 0x0220;
 /// app's own, and without them nothing differs from the original.
 pub const APP_EXTRAS_ON: c_int = 0x0221;
 pub const APP_EXTRAS_OFF: c_int = 0x0222;
+/// The app saying what it wants drawn in place of text, for the mid-end
+/// and not for the puzzle: this and the three codes after it, for none,
+/// dots for numbers (`glyphs::DOTS`), icons for labels (`glyphs::ICONS`)
+/// and both.
+pub const APP_GLYPHS: c_int = 0x0224;
 pub const MOD_CTRL: c_int = 0x1000;
 pub const MOD_SHFT: c_int = 0x2000;
 pub const MOD_NUM_KEYPAD: c_int = 0x4000;

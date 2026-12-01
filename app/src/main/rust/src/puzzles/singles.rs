@@ -1381,7 +1381,7 @@ fn tile_redraw(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, num: u8, f: u8)
     if dnum {
         let buf = format!("{num}");
         let tsz = if buf.len() == 1 { ds.textsz() } else { (ds.crad() * 2 - 1) / buf.len() as i32 };
-        dr.text(cx, cy, ffi::FONT_VARIABLE, tsz, ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE, tcol, &buf);
+        dr.label(cx, cy, ffi::FONT_VARIABLE, tsz, ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE, tcol, &buf);
     }
 
     if f & DS_CURSOR != 0 {

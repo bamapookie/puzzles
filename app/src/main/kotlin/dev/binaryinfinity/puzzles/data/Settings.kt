@@ -48,6 +48,14 @@ class Settings(context: Context) {
         private set
     var haptics by mutableStateOf(prefs.getBoolean("haptics", true))
         private set
+
+    /** Accessibility: numbers on the board drawn as dots, as on dice. */
+    var dotsForNumbers by mutableStateOf(prefs.getBoolean("dots_for_numbers", false))
+        private set
+
+    /** Accessibility: symbols that are only labels drawn as icons. */
+    var iconsForLabels by mutableStateOf(prefs.getBoolean("icons_for_labels", false))
+        private set
     var longPressMillis by mutableStateOf(prefs.getInt("long_press_ms", 0))
         private set
     var minimapMode by mutableStateOf(enumPref("minimap", MinimapMode.WhileMoving))
@@ -84,6 +92,14 @@ class Settings(context: Context) {
     fun updateKeepScreenOn(v: Boolean) { keepScreenOn = v; prefs.edit().putBoolean("keep_screen_on", v).apply() }
     fun updateVictoryFlash(v: Boolean) { victoryFlash = v; prefs.edit().putBoolean("victory_flash", v).apply() }
     fun updateHaptics(v: Boolean) { haptics = v; prefs.edit().putBoolean("haptics", v).apply() }
+    fun updateDotsForNumbers(v: Boolean) {
+        dotsForNumbers = v
+        prefs.edit().putBoolean("dots_for_numbers", v).apply()
+    }
+    fun updateIconsForLabels(v: Boolean) {
+        iconsForLabels = v
+        prefs.edit().putBoolean("icons_for_labels", v).apply()
+    }
     fun updateLongPressMillis(v: Int) { longPressMillis = v; prefs.edit().putInt("long_press_ms", v).apply() }
     fun updateShowControlHints(v: Boolean) { showControlHints = v; prefs.edit().putBoolean("control_hints", v).apply() }
     fun updateMinimapPlace(x: Float, y: Float) {

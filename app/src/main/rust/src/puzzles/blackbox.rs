@@ -650,15 +650,28 @@ fn draw_laser_tile(dr: &mut Drawing, gs: &State, ds: &mut DrawState, ui: &Ui, ln
                 dr.circle(dx + ts / 2, dy + ts / 2, ds.rrad - ts / 16, COL_BACKGROUND, COL_WRONG);
             }
 
-            dr.text(
-                dx + ts / 2,
-                dy + ts / 2,
-                ffi::FONT_VARIABLE,
-                ts / 2,
-                ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
-                tcol,
-                &text,
-            );
+            if reflect || hit {
+                dr.text(
+                    dx + ts / 2,
+                    dy + ts / 2,
+                    ffi::FONT_VARIABLE,
+                    ts / 2,
+                    ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
+                    tcol,
+                    &text,
+                );
+            } else {
+                // The numbers only pair the lasers up.
+                dr.label(
+                    dx + ts / 2,
+                    dy + ts / 2,
+                    ffi::FONT_VARIABLE,
+                    ts / 2,
+                    ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
+                    tcol,
+                    &text,
+                );
+            }
         }
         if gs_tile & FLAG_CURSOR != 0 {
             draw_square_cursor(dr, ds, dx, dy);

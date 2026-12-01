@@ -143,6 +143,22 @@ class PuzzleView(context: Context) : View(context) {
         return true
     }
 
+    /**
+     * What the engine draws in place of text: [Keys.GLYPH_DOTS],
+     * [Keys.GLYPH_ICONS], both or neither (see [Keys.APP_GLYPHS]).
+     */
+    var glyphs = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                val e = liveEngine() ?: return
+                if (puzzleW > 0 && e.key(-1, -1, Keys.APP_GLYPHS + value) == Keys.RESULT_SOME_EFFECT) {
+                    flush()
+                    minimapChanged()
+                }
+            }
+        }
+
     /** When the minimap is shown, for a board zoomed beyond the screen. */
     var minimapMode = MinimapMode.WhileMoving
         set(value) {
@@ -269,6 +285,8 @@ class PuzzleView(context: Context) : View(context) {
         val relX = if (puzzleW > 0) (focusX - originX) / puzzleW else 0.5f
         val relY = if (puzzleH > 0) (focusY - originY) / puzzleH else 0.5f
 
+        // Before anything is drawn; nothing happens if it is so already.
+        e.key(-1, -1, Keys.APP_GLYPHS + glyphs)
         val s = sizeBoard(e, (availW * zoom).roundToInt(), (availH * zoom).roundToInt())
         puzzleW = s[0]
         puzzleH = s[1]
@@ -557,6 +575,7 @@ class PuzzleView(context: Context) : View(context) {
                     small.clear(background)
                     copy.setViewport(0, 0, size[0], size[1], false)
                     if (sendsTaps) copy.key(-1, -1, Keys.TAP)
+                    if (glyphs != 0) copy.key(-1, -1, Keys.APP_GLYPHS + glyphs)
                     copy.takeDraw()
                     copy.redraw(true)
                     copy.takeDraw()?.let { small.replay(it) }

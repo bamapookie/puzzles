@@ -215,6 +215,20 @@ fun SettingsScreen(settings: Settings, onCustomColours: () -> Unit, onBack: () -
                 settings.keepScreenOn,
                 settings::updateKeepScreenOn,
             )
+
+            Header("Accessibility")
+            SwitchRow(
+                "Dots for numbers",
+                "Draw the numbers on the board as dots, like the faces of dice, one group for each digit",
+                settings.dotsForNumbers,
+                settings::updateDotsForNumbers,
+            )
+            SwitchRow(
+                "Icons for labels",
+                "Where digits or letters are only symbols that have to differ, as in Solo, draw each as a shape",
+                settings.iconsForLabels,
+                settings::updateIconsForLabels,
+            )
         }
     }
 }

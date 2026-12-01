@@ -9,6 +9,7 @@
 //! for them. Printing is not built into the app and is left out.
 
 use crate::ffi::{blitter, drawing, midend};
+use crate::glyphs;
 use crate::midend::midend_rewrite_statusbar;
 use crate::sys;
 use core::ffi::{c_char, c_int, c_void, CStr};
@@ -58,6 +59,9 @@ struct DrawingInternal {
     me: *mut midend,
     /// The status text last sent on, allocated by the mid-end.
     laststatus: *mut c_char,
+    /// What is drawn in place of text (`glyphs::DOTS`, `glyphs::ICONS`):
+    /// nothing, unless the app has asked.
+    glyphs: c_int,
 }
 
 unsafe fn api<'a>(dr: *mut drawing) -> &'a DrawingApi {
@@ -79,7 +83,7 @@ pub unsafe extern "C" fn drawing_new(
         (*api).version
     );
     let dri = sys::c_alloc(core::mem::size_of::<DrawingInternal>()) as *mut DrawingInternal;
-    dri.write(DrawingInternal { api, handle, me, laststatus: core::ptr::null_mut() });
+    dri.write(DrawingInternal { api, handle, me, laststatus: core::ptr::null_mut(), glyphs: 0 });
     dri as *mut drawing
 }
 
@@ -108,7 +112,60 @@ pub unsafe extern "C" fn draw_text(
     colour: c_int,
     text: *const c_char,
 ) {
+    if (*(dr as *mut DrawingInternal)).glyphs & glyphs::DOTS != 0 {
+        let bytes = CStr::from_ptr(text).to_bytes();
+        if glyphs::has_digits(bytes) {
+            return glyphs::dots(dr, x, y, fonttype, fontsize, align, colour, bytes);
+        }
+    }
+    plain_text(dr, x, y, fonttype, fontsize, align, colour, text)
+}
+
+/// Text that is written whatever the app has asked for in place of it.
+#[allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
+pub unsafe fn plain_text(
+    dr: *mut drawing,
+    x: c_int,
+    y: c_int,
+    fonttype: c_int,
+    fontsize: c_int,
+    align: c_int,
+    colour: c_int,
+    text: *const c_char,
+) {
     (api(dr).draw_text.unwrap())(dr, x, y, fonttype, fontsize, align, colour, text)
+}
+
+/// Text that is only a label: a symbol that has to differ from the
+/// others and means nothing by its value. Written as it is, never as
+/// dots, or drawn as an icon if the app has asked for those.
+#[allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
+pub unsafe fn draw_label(
+    dr: *mut drawing,
+    x: c_int,
+    y: c_int,
+    fonttype: c_int,
+    fontsize: c_int,
+    align: c_int,
+    colour: c_int,
+    text: *const c_char,
+) {
+    if (*(dr as *mut DrawingInternal)).glyphs & glyphs::ICONS != 0 {
+        if let Some(index) = glyphs::icon_for(CStr::from_ptr(text).to_bytes()) {
+            return glyphs::icon(dr, x, y, fontsize, align, colour, index);
+        }
+    }
+    plain_text(dr, x, y, fonttype, fontsize, align, colour, text)
+}
+
+/// Says what is to be drawn in place of text from now on. Returns
+/// whether that is a change.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn drawing_set_glyphs(dr: *mut drawing, glyphs: c_int) -> bool {
+    let dri = dr as *mut DrawingInternal;
+    let changed = (*dri).glyphs != glyphs;
+    (*dri).glyphs = glyphs;
+    changed
 }
 
 #[no_mangle]
