@@ -92,7 +92,10 @@ fun ControlBar(
                         armed = key.button == armedKey,
                         // A value held ready is put down by a touch on the board, and
                         // a press of its button lets it go again.
-                        onKey = { if (armedKey != 0) onArm(if (it == armedKey) 0 else it) else onKey(it) },
+                        onKey = {
+                            // A command (Mark, say) is carried out at once all the same.
+                            if (armedKey != 0 && isValueKey(it)) onArm(if (it == armedKey) 0 else it) else onKey(it)
+                        },
                         onArm = if (canArm && isValueKey(key.button)) {
                             { onArm(if (key.button == armedKey) 0 else key.button) }
                         } else {
@@ -143,9 +146,15 @@ fun ControlBar(
     }
 }
 
-/** Whether a key puts a value in a square (a digit or letter) or takes one out. */
+/**
+ * Whether a key puts a value in a square (a digit or letter) or takes one
+ * out. The letters M and H are never values: they are the commands that fill
+ * in every pencil mark (Mark) and, in Unequal, the ones the clues allow.
+ */
 private fun isValueKey(button: Int) = button == Keys.BACKSPACE || button in '0'.code..'9'.code ||
-    button in 'a'.code..'z'.code || button in 'A'.code..'Z'.code
+    button in 'a'.code..'z'.code || (button in 'A'.code..'Z'.code && button !in COMMAND_KEYS)
+
+private val COMMAND_KEYS = setOf('M'.code, 'H'.code)
 
 @Composable
 private fun GameKeyButton(key: GameKey, armed: Boolean, onKey: (Int) -> Unit, onArm: (() -> Unit)?) {
