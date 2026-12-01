@@ -2880,6 +2880,27 @@ mod tests {
         }
     }
 
+    /// A tool, not a test: writes down what each puzzle draws, for
+    /// `tools/preview.py` to make pictures from. It does nothing unless
+    /// `PUZZLES_PREVIEW_DIR` names a folder to write to;
+    /// `PUZZLES_PREVIEW_PLAY` is how many random moves to make first
+    /// (30 unless given).
+    #[test]
+    #[ignore = "a tool: writes the files tools/preview.py draws from"]
+    fn write_previews() {
+        let Some(dir) = std::env::var_os("PUZZLES_PREVIEW_DIR") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let play = std::env::var("PUZZLES_PREVIEW_PLAY").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+        for (name, game) in C_NAMES.iter().zip(rust_games()) {
+            let mut s = Session::new(game, None, "preview");
+            s.run(7, play, "");
+            // A new size makes the puzzle draw everything again.
+            s.fit(i32::MAX, i32::MAX, false, 1.0);
+            let name = name.trim_start_matches("cref_");
+            std::fs::write(dir.join(format!("{name}.txt")), s.transcript()).unwrap();
+        }
+    }
+
     macro_rules! per_game {
         ($($test:ident $index:expr),* $(,)?) => {$(
             #[test]
