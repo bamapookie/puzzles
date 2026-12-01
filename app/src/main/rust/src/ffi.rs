@@ -16,7 +16,21 @@ macro_rules! opaque {
         }
     )*};
 }
-opaque!(frontend, midend, game_params, game_state, game_ui, game_drawstate, blitter, preset_menu);
+opaque!(frontend, game_params, game_state, game_ui, game_drawstate, blitter);
+
+pub use crate::drawing::{
+    blitter_free, blitter_load, blitter_new, blitter_save, clip, draw_circle, draw_line, draw_polygon,
+    draw_rect, draw_text, draw_thick_circle, draw_thick_line, draw_thick_polygon, draw_update,
+    inertia_follow, status_bar, text_fallback, unclip,
+};
+pub use crate::midend::{
+    midend_supersede_game_desc, preset_menu_add_preset, preset_menu_add_submenu, preset_menu_new,
+    Midend as midend, PresetMenu as preset_menu,
+};
+pub use crate::misc::{
+    game_mkhighlight, game_mkhighlight_specific, getenv_bool, obfuscate_bitmap, MOVE_NO_EFFECT,
+    MOVE_UI_UPDATE, MOVE_UNUSED,
+};
 
 pub const LEFT_BUTTON: c_int = 0x0200;
 pub const MIDDLE_BUTTON: c_int = 0x0201;
@@ -215,93 +229,22 @@ pub struct game {
 }
 
 extern "C" {
-    pub static mut MOVE_UI_UPDATE: [c_char; 0];
-    pub static mut MOVE_NO_EFFECT: [c_char; 0];
-    pub static mut MOVE_UNUSED: [c_char; 0];
-
-    // drawing.c
-    pub fn draw_text(
-        dr: *mut drawing,
-        x: c_int,
-        y: c_int,
-        fonttype: c_int,
-        fontsize: c_int,
-        align: c_int,
-        colour: c_int,
-        text: *const c_char,
-    );
-    pub fn draw_rect(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int, colour: c_int);
-    pub fn draw_line(dr: *mut drawing, x1: c_int, y1: c_int, x2: c_int, y2: c_int, colour: c_int);
-    pub fn draw_polygon(
-        dr: *mut drawing,
-        coords: *const c_int,
-        npoints: c_int,
-        fillcolour: c_int,
-        outlinecolour: c_int,
-    );
-    pub fn draw_thick_polygon(
-        dr: *mut drawing,
-        thickness: f32,
-        coords: *mut c_int,
-        npoints: c_int,
-        fillcolour: c_int,
-        outlinecolour: c_int,
-    );
-    /// Returns a string for the caller to `free`.
-    pub fn text_fallback(dr: *mut drawing, strings: *const *const c_char, nstrings: c_int) -> *mut c_char;
     pub fn free(p: *mut c_void);
-    pub fn draw_circle(
-        dr: *mut drawing,
-        cx: c_int,
-        cy: c_int,
-        radius: c_int,
-        fillcolour: c_int,
-        outlinecolour: c_int,
-    );
-    pub fn draw_thick_line(
-        dr: *mut drawing,
-        thickness: f32,
-        x1: f32,
-        y1: f32,
-        x2: f32,
-        y2: f32,
-        colour: c_int,
-    );
-    pub fn draw_thick_circle(
-        dr: *mut drawing,
-        thickness: f32,
-        cx: f32,
-        cy: f32,
-        radius: f32,
-        fillcolour: c_int,
-        outlinecolour: c_int,
-    );
-    pub fn clip(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int);
-    pub fn unclip(dr: *mut drawing);
-    pub fn draw_update(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int);
-    pub fn status_bar(dr: *mut drawing, text: *const c_char);
-    pub fn inertia_follow(dr: *mut drawing, is_solved: bool);
-    pub fn blitter_new(dr: *mut drawing, w: c_int, h: c_int) -> *mut blitter;
-    pub fn blitter_free(dr: *mut drawing, bl: *mut blitter);
-    pub fn blitter_save(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int);
-    pub fn blitter_load(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int);
 
-    // misc.c
-    pub fn game_mkhighlight(
-        fe: *mut frontend,
-        ret: *mut f32,
-        background: c_int,
-        highlight: c_int,
-        lowlight: c_int,
-    );
-    pub fn game_mkhighlight_specific(
-        fe: *mut frontend,
-        ret: *mut f32,
-        background: c_int,
-        highlight: c_int,
-        lowlight: c_int,
-    );
+    // The front end's side.
     pub fn frontend_default_colour(fe: *mut frontend, output: *mut f32);
+    pub fn get_random_seed(randseed: *mut *mut c_void, randseedsize: *mut c_int);
+    pub fn activate_timer(fe: *mut frontend);
+    pub fn deactivate_timer(fe: *mut frontend);
+    pub fn android_completed(fe: *mut frontend);
+    pub fn allow_flash(fe: *mut frontend) -> c_int;
+}
+
+// The C versions of helpers that have Rust versions in `game`, for the
+// tests that compare the two.
+#[cfg(test)]
+extern "C" {
+    #[link_name = "cref_move_cursor"]
     pub fn move_cursor(
         button: c_int,
         x: *mut c_int,
@@ -311,16 +254,16 @@ extern "C" {
         wrap: bool,
         visible: *mut bool,
     ) -> *mut c_char;
-    pub fn getenv_bool(name: *const c_char, dflt: c_int) -> c_int;
-    pub fn preset_menu_new() -> *mut preset_menu;
-    pub fn preset_menu_add_submenu(parent: *mut preset_menu, title: *mut c_char) -> *mut preset_menu;
-    pub fn preset_menu_add_preset(menu: *mut preset_menu, title: *mut c_char, params: *mut game_params);
-    /// Supplied by the front end: a block of unpredictable bytes, which the
-    /// caller frees.
-    pub fn get_random_seed(randseed: *mut *mut c_void, randseedsize: *mut c_int);
-    pub fn midend_supersede_game_desc(me: *mut midend, desc: *const c_char, privdesc: *const c_char);
+    #[link_name = "cref_c2pos"]
     pub fn c2pos(w: c_int, h: c_int, cx: c_int, cy: c_int) -> c_int;
+    #[link_name = "cref_c2diff"]
     pub fn c2diff(w: c_int, h: c_int, cx: c_int, cy: c_int, button: c_int) -> c_int;
+    #[link_name = "cref_pos2c"]
     pub fn pos2c(w: c_int, h: c_int, pos: c_int, cx: *mut c_int, cy: *mut c_int);
-    pub fn obfuscate_bitmap(bmp: *mut u8, bits: c_int, decode: bool);
+    #[link_name = "cref_MOVE_UI_UPDATE"]
+    pub static mut CREF_MOVE_UI_UPDATE: [c_char; 0];
+    #[link_name = "cref_MOVE_NO_EFFECT"]
+    pub static mut CREF_MOVE_NO_EFFECT: [c_char; 0];
+    #[link_name = "cref_MOVE_UNUSED"]
+    pub static mut CREF_MOVE_UNUSED: [c_char; 0];
 }

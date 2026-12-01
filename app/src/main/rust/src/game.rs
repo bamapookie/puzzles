@@ -1096,12 +1096,12 @@ mod tests {
                                     };
                                     ffi::move_cursor(button, &mut cx, &mut cy, maxw, maxh, wrap, v)
                                 };
-                                let c = if c == ptr::addr_of_mut!(ffi::MOVE_UNUSED) as *mut c_char {
+                                let c = if c == ptr::addr_of_mut!(ffi::CREF_MOVE_UNUSED) as *mut c_char {
                                     Move::Unused
-                                } else if c == ptr::addr_of_mut!(ffi::MOVE_NO_EFFECT) as *mut c_char {
+                                } else if c == ptr::addr_of_mut!(ffi::CREF_MOVE_NO_EFFECT) as *mut c_char {
                                     Move::NoEffect
                                 } else {
-                                    assert!(c == ptr::addr_of_mut!(ffi::MOVE_UI_UPDATE) as *mut c_char);
+                                    assert!(c == ptr::addr_of_mut!(ffi::CREF_MOVE_UI_UPDATE) as *mut c_char);
                                     Move::UiUpdate
                                 };
                                 let (mut rx, mut ry, mut rv) = (x0, y0, visible.unwrap_or(false));

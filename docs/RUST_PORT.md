@@ -1,7 +1,7 @@
 # Moving the puzzle engines to Rust
 
-The puzzle collection is being moved from C to Rust gradually: one module at a time, with the app
-shippable after every step. This document describes how a port is done and what it has to pass.
+The puzzle collection has been moved from C to Rust gradually: one module at a time, with the app
+shippable after every step. All forty puzzles, the code they share and the mid-end are now Rust. This document describes how a port is done and what it has to pass.
 
 ## Status
 
@@ -48,18 +48,30 @@ shippable after every step. This document describes how a port is done and what 
 | `map.c` | `src/puzzles/map.rs` | Puzzles are identical to the C's wherever the C makes one, and three things are different where it does not. First, the C colours its map by backtracking that either finishes at once or goes wrong early and takes seconds, minutes or for ever (about one map in a hundred at 75 regions, one in three at 300, all of them at 1250). The port runs the same search with the same random numbers, so a map the C colours gets the C's colouring; when the search has looked at 40,000,000 regions' worth it stops, and the map is coloured by a way that does not search (regions are taken off one at a time, each the one with the fewest neighbours left, and coloured in the opposite order, two colours being swapped along a chain of regions when a region finds all four round it, as in Kempe's proof). Second, the C makes maps until one is as hard as asked for and, for some small or narrow settings where none ever is, never stops; the port takes a puzzle of any level once it has made 2,000,000 squares of maps (about a second). Third, at Unreasonable the C tests each clue by solving the whole map with recursion; the port's search for a second answer only branches on regions the clue's removal has changed, which gives the same verdict, and is bounded (50,000 guesses a clue, 2,000,000 a map, then 500 a clue), a clue it cannot settle being kept. "Original generators" turns all three off. Otherwise the work is the C's done more cheaply: borders between regions are kept as a list for each region and not an `n*n` table, `extend_options` looks only at the regions beside a square, and the solver clears only the marks it made. A 100x100 map of 1250 regions takes under half a second at any level and 200x200 of 5000 about three. Tests compare descriptions, play, solving, drawing and saves with the C, and check the level of maps the C cannot make. |
 | `loopy.c` | `src/puzzles/loopy.rs` | Puzzles are identical to the C's on all eighteen shapes of grid, at every size and all four levels. The C's generator takes the numbers away one at a time, in a random order, and after each runs its solver on the whole grid from nothing to see whether the puzzle can still be done; and every pass of the solver goes over every face, dot and edge. Here each pass visits only what has changed since it was last looked at (the faces and dots of an edge that was just settled, the pairs of edges round a dot whose flags changed, the edges of a class that was just joined to another), in the C's order, so it finds what the C finds when the C finds it. The search for loops keeps its classes of joined dots from one call to the next and tries only edges between two dots that already have a line. And the generator notes which numbers took any part the last time the solver got to the end (a visit to their face wrote something, or they were short of their lines when the loop check counted): a number that took none can go without solving again, because the solver would do exactly what it did. That makes the same puzzles five or six times sooner (30x30 Hard in 0.6 seconds for the C's 3.5), but the work still grows with the square of the grid, and a 100x100 takes about half a minute. `Solver::new` takes a flag for the C's plain way of going over everything, which the tests hold the quick way to. The grids themselves are still the C's (see `grid.c` below). The C's quirks are kept where they show: a Hard deduction that fills edges in without reporting progress, Solve that never fails and shows whatever the solver reached, and a move with no number that changes edge 0 ([bugs 77 to 81](UPSTREAM_BUGS.md)). |
 | `solo.c` | `src/puzzles/solo.rs` | Puzzles are identical to the C's at every size and level, Jigsaw, X and Killer included, except jigsaws above 12 (below). Two things are done more cheaply to the same end. The C's deduction for sets of squares (Advanced and up) tries every subset of the unsettled squares of a row, column or block, which doubles in cost with each square: a 5x5 at Advanced takes it a minute. The port pairs squares with digits and rules out every digit a square cannot have in any pairing, which is everything those subsets would rule out between them and nothing else (the tests run the solver both ways and compare, the C's way being kept for that and for Killer), so the solver comes to rest in the same place at every level and the generator keeps or throws away the same numbers. And where the C checks every row and column against every block for every digit after each deduction, the port first looks at bits that say which pairs have anything to give. A 5x5 takes about a second at Intermediate, two at Advanced and three at Extreme on a desktop, a 5x6 at Advanced about five; and a 4x4 at Unreasonable under a second where it was four to ten (above that Unreasonable is still slow, since there the work is in guessing). Jigsaws are the exception: the C draws random blocks and fills the grid with a search that looks one step ahead, gives up after a fixed number of steps and draws new blocks, hundreds of times at 12 and without end not far above. Above 12 the port fills the grid with a search that works out after each digit what every row, column and block can still hold, and gives up on a set of blocks after as many steps as there are squares, unless "Original generators" is on. That makes 13 to 16 quick and 18 a matter of seconds; at 20 it is the better part of a minute and the largest are still out of reach, because few sets of random blocks that large can be filled at all. Killer keeps the C's ways throughout, bugs included where they decide which puzzles are made: its cages are never joined up as the C means them to be (see `docs/UPSTREAM_BUGS.md`). Solve and the reading of descriptions do the sensible thing where the C stops the program: a Killer description must give each cage one sum, sums that cannot be right mean no solution, and the second dimension is checked. |
-| `tree234.c` (as used by Flip and Pegs) | `src/tree234.rs` | sorted set with the same operations; the C stays for puzzles not yet ported |
-| `dsf.c` (as used by Range and Dominosa) | `src/dsf.rs` | Disjoint set forests, including the flip and minimum variants, with the same choice of root and path compression as the C. The C file stays for the puzzles not yet ported. |
+| `tree234.c` (as used by Flip and Pegs) | `src/tree234.rs` | Sorted set with the same operations. |
+| `dsf.c` (as used by Range and Dominosa) | `src/dsf.rs` | Disjoint set forests, including the flip and minimum variants, with the same choice of root and path compression as the C. |
 | `sort.c` | `src/sort.rs` | `arraysort`, the same heapsort, so that elements comparing equal end up in the same order as in C. |
-| `findloop.c` | `src/findloop.rs` | Bridge finding in a graph, with the same answers to the same queries. The C file stays for the puzzles not yet ported. |
-| `laydomino.c` | `src/laydomino.rs` | Random domino tilings of a rectangle, drawing the same random numbers. The C file stays for Magnets. |
-| `divvy.c` | `src/divvy.rs` | Random division of a rectangle into connected pieces of equal size, drawing the same random numbers to the same result. The C works out again for every square, each time a piece grows, what could be added to or taken from what, and looks through every square for one to add; here only the surroundings of the squares that changed hands are worked out again and only the squares beside the piece are looked at, which is from six times quicker (16x10 in fours) to over fifty (60x60 in twelves). The C file stays for the puzzles not yet ported. |
-| `matching.c` | `src/matching.rs` | Bipartite matching (Hopcroft-Karp), drawing the same random numbers to the same matching. The C file stays for the puzzles not yet ported. |
+| `findloop.c` | `src/findloop.rs` | Bridge finding in a graph, with the same answers to the same queries. |
+| `laydomino.c` | `src/laydomino.rs` | Random domino tilings of a rectangle, drawing the same random numbers. |
+| `divvy.c` | `src/divvy.rs` | Random division of a rectangle into connected pieces of equal size, drawing the same random numbers to the same result. The C works out again for every square, each time a piece grows, what could be added to or taken from what, and looks through every square for one to add; here only the surroundings of the squares that changed hands are worked out again and only the squares beside the piece are looked at, which is from six times quicker (16x10 in fours) to over fifty (60x60 in twelves). |
+| `matching.c` | `src/matching.rs` | Bipartite matching (Hopcroft-Karp), drawing the same random numbers to the same matching. |
 | `latin.c` | `src/latin.rs` | Random Latin squares and rectangles, the same as the C's, and the solver that Towers, Unequal and Keen build on, with the same answers and the same grading. Three things make it quicker on large grids. The count of candidates left in each square, and of places left for each digit in each row and column, is kept up to date as candidates are ruled out, with a list of the counts that have come down to one, so looking for the next forced digit does not go through the whole grid. Set elimination uses a word of bits for each row in place of a loop over its squares. And where a line has ten or more unsettled squares, set elimination is done by finding a perfect matching of squares to digits and ruling out every candidate that no perfect matching uses, in place of trying every subset (2^n of them): the rules only ever rule candidates out, so what is left when no rule applies is the same whichever order they are applied in, and with it the grade and the answer. The tests compare the two on thousands of grids. |
 | `loopgen.c` | `src/loopgen.rs` | A random closed loop on a grid, as a colouring of its faces, drawing the same random numbers to the same loop. The bias function a caller may give is left out: only Pearl gives one, and Pearl has its own copy for square grids. |
-| `grid.c` (with `penrose.c`, `hat.c`, `spectre.c`) | `src/grid.rs` | Not ported yet. `grid.rs` asks the C for a grid and copies its faces, edges and dots into plain arrays of indices, so that Loopy never follows a C pointer; the C grid is kept alive behind it only for the nearest edge to a point and the centre of a face. |
+| `grid.c` | `src/grid.rs` | The grids Loopy plays on, in all eighteen shapes: the same dots, edges and faces in the same order as the C's, the same centre for each face's number and the same edge nearest a point (tested by comparing every list of every grid). Three things differ. To cut a patch of a tiling down to its solid part the C fills a table with an entry for every pair of dots, 3 gigabytes for 80x80 hats; here each dot lists its neighbours, and that grid takes 22 milliseconds where a 40x40 takes the C half a second. A small patch of a tiling can come out with no tiles in it, or none the C keeps, and the C makes a grid of nothing or stops (a 3x3 of Penrose kites always, see `docs/UPSTREAM_BUGS.md`); here such a patch keeps its largest group of tiles joined edge to edge, a description that leaves fewer than two tiles is refused, and a new description is drawn again until it is a usable one. And the two Penrose descriptions that crash the C are refused. |
+| `penrose.c` | `src/penrose.rs` | Penrose tilings (kites and darts, rhombs) from a description of where the patch sits in the infinite tiling: the same random numbers to the same description, the same tiles in the same order, and the same judgement of a description, tested against the C. The tiles found so far are kept in an ordered map in place of the C's tree. |
+| `penrose-legacy.c` | `src/penrose_legacy.rs` | The older Penrose generator, which old saved games and game IDs (descriptions starting `G`) still need: the same tiles in the same order and the same size of patch. |
+| `hat.c` | `src/hat/` | The hat tiling: the walk from kite to kite across a patch, with the tables of `hat-tables.h` copied by script into `tables.rs`. Same random numbers, descriptions, tiles and order as the C. The uneven choice of the first hat is kept (see `docs/UPSTREAM_BUGS.md`), since it decides the descriptions. |
+| `spectre.c` | `src/spectre/` | The spectre tiling, with the tables of `spectre-tables-auto.h` and `spectre-tables-manual.h` copied by script into `tables.rs`. Same random numbers, descriptions, tiles and order as the C. |
+| `midend.c` | `src/midend.rs` | The mid-end: everything between a front end and a puzzle, function for function under the same names. Game IDs, presets, the configuration boxes, undo and redo (of New Game too), animation and flash timing, sizing, saving and loading, preferences. Tested by playing all forty puzzles on both mid-ends at once and comparing everything they report. The pixel ratio a chosen size was made at is kept as a fraction, where the C rounds it down to a whole number (see `docs/UPSTREAM_BUGS.md`); a saved game claiming an enormous number of states is read as far as it goes rather than allocated for at once; and a few small leaks are closed. |
+| `drawing.c` | `src/drawing.rs` | The drawing layer the puzzles call, passing each call to the front end's table of functions, with the fallbacks for text and the status bar that is only sent when it changes. |
+| `misc.c`, `malloc.c` | `src/misc.rs` | What is left of the helpers once the puzzles need none of them: memory, string copies, freeing configuration and key lists, the obfuscation of Mines' saved grids, highlight colours and key labels. |
+| `list.c` | `src/list.rs` | The list of games. |
 
-Everything else is still the C in `app/src/main/cpp/puzzles/`.
+Nothing under `app/src/main/cpp/puzzles/` is built into the app any more. All of it stays there as
+the reference the tests compare against, including `combi.c`, `tdq.c`, `draw-poly.c` and
+`version.c`, which nothing uses. The C the app does compile is its own front end in
+`app/src/main/cpp/frontend/`, which talks to the Rust mid-end through the same functions it called
+in the C one.
 
 ## How the two languages fit together
 
@@ -75,11 +87,12 @@ that file. Nothing else can tell the difference:
   `#[no_mangle] extern "C"`.
 - A puzzle implements the `Game` trait in `src/game.rs` with ordinary Rust types, and
   `export_game!(fifteen, Fifteen)` publishes the `struct game` table the mid-end looks up. The
-  adapters in `game.rs` own the conversion between C pointers and Rust values, so a puzzle contains
-  no `unsafe` code of its own beyond calls into C helpers that have not been ported yet.
+  adapters in `game.rs` own the conversion between C pointers and Rust values, so most of a puzzle
+  is ordinary safe Rust.
 
-The mid-end, the drawing layer and the Android front end stay in C until the puzzles above them
-have moved.
+The mid-end and the drawing layer are ported the same way and reach a puzzle only through that
+table, so they would drive a puzzle written in C just as well. The Android front end
+(`frontend/pfe.c` and the JNI bridge) is still C.
 
 ## The rule: the C is the specification
 
@@ -101,6 +114,13 @@ After every step it writes down everything observable: the game id, the saved ga
 format, status bar, cursor position, key labels and every drawing call. `harness::compare` runs the
 same script on the C puzzle and the Rust puzzle and requires identical transcripts, and half way
 through it swaps their saved games so that each has to load the other's.
+
+The test program holds two complete stacks side by side. The C puzzles run on the C mid-end,
+drawing layer and helpers, all renamed to `cref_*`, and the Rust puzzles run on the Rust ones;
+`harness.c` is compiled once for each. So every comparison of a puzzle is a comparison of the
+mid-ends as well. The mid-end's own tests (`midend.rs`) add a second script aimed at it rather than
+at the puzzle: game IDs good and bad, the configuration boxes, presets, preferences files, saved
+games that have been tampered with, undo and redo of New Game, and sizing at several pixel ratios.
 
 Each puzzle is compared this way across its presets, awkward small sizes and large custom sizes,
 with many seeds each. On top of that each port has ordinary unit tests for its own logic (that
@@ -142,10 +162,10 @@ when Pattern needed it too: one switch for all, rather than one in each puzzle.
 1. Write `src/<module>.rs` or `src/puzzles/<name>.rs`, following the C closely enough that the two
    can be read side by side. Keep the C's comments where they explain the logic.
 2. Add the file and its public symbols to `PORTED` in `build.rs`, so that the tests build the
-   original under `cref_*` names.
+   original under `cref_*` names. (For the mid-end and its helpers the list is `STACK`.)
 3. Add comparison tests and unit tests.
-4. Add the puzzle to `RUST_PUZZLES` in `app/src/main/cpp/CMakeLists.txt` (or remove a helper's C
-   file from `CORE_SOURCES`) so the app uses the Rust version.
+4. Take the C file out of the sources in `app/src/main/cpp/CMakeLists.txt` so the app uses the
+   Rust version. (None is left there now.)
 5. Run `cargo test --features c-reference`, `cargo clippy` and the host tests
    (`puzzles-hosttest`), which exercise the Rust code through the app's own front end under
    AddressSanitizer.
