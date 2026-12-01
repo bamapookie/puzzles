@@ -61,6 +61,11 @@ const UI_UNDO: c_int = UI_LOWER_BOUND + 4;
 const UI_REDO: c_int = UI_LOWER_BOUND + 5;
 const UI_UPPER_BOUND: c_int = UI_LOWER_BOUND + 6;
 
+/// The least time the flash at the end of a game takes when the app has
+/// asked for endings that can be seen: a shorter one is slowed down to
+/// this, never repeated, so nothing blinks faster than it did.
+const SHORTEST_ENDING: f32 = 1.0;
+
 // The kinds of configuration `midend_get_config` gives.
 const CFG_SETTINGS: c_int = 0;
 const CFG_SEED: c_int = 1;
@@ -177,6 +182,13 @@ pub struct Midend {
     anim_pos: f32,
     flash_time: f32,
     flash_pos: f32,
+    /// How many times slower than the puzzle meant the present flash is
+    /// being played (see `long_endings`).
+    flash_slow: f32,
+    /// Whether a flash shorter than `SHORTEST_ENDING` is slowed down to
+    /// last that long, so that it is not missed. Only the app asks for it
+    /// (`ffi::APP_EXTRAS_ON`); the original plays every flash as it comes.
+    long_endings: bool,
     dir: c_int,
 
     timing: bool,
@@ -356,6 +368,8 @@ pub unsafe extern "C" fn midend_new(
         anim_pos: 0.0,
         flash_time: 0.0,
         flash_pos: 0.0,
+        flash_slow: 1.0,
+        long_endings: false,
         dir: 0,
         timing: false,
         elapsed: 0.0,
@@ -877,7 +891,12 @@ unsafe fn midend_finish_move(me: *mut Midend) {
         let flashtime = (g(me).flash_length.unwrap())(from, state_at(me, statepos - 1), dir, (*me).ui);
         if flashtime > 0.0 {
             (*me).flash_pos = 0.0;
-            (*me).flash_time = flashtime;
+            (*me).flash_slow = if (*me).long_endings && flashtime < SHORTEST_ENDING {
+                SHORTEST_ENDING / flashtime
+            } else {
+                1.0
+            };
+            (*me).flash_time = flashtime * (*me).flash_slow;
         }
     }
 
@@ -1017,6 +1036,10 @@ unsafe fn key_effect(me: *mut Midend, x: c_int, y: c_int, button: c_int) -> (c_i
 
     let mut movestr: *mut c_char = null_mut();
     if !(button > UI_LOWER_BOUND && button < UI_UPPER_BOUND) {
+        // The app's own: it also means that endings should last.
+        if button == ffi::APP_EXTRAS_ON || button == ffi::APP_EXTRAS_OFF {
+            (*me).long_endings = button == ffi::APP_EXTRAS_ON;
+        }
         movestr = (g(me).interpret_move.unwrap())(current(me), (*me).ui, (*me).drawstate, x, y, button);
     }
 
@@ -1258,7 +1281,7 @@ pub unsafe extern "C" fn midend_redraw(me: *mut Midend) {
                 (*me).dir,
                 (*me).ui,
                 (*me).anim_pos,
-                (*me).flash_pos,
+                (*me).flash_pos / (*me).flash_slow,
             );
         } else {
             (g(me).redraw.unwrap())(
@@ -1269,7 +1292,7 @@ pub unsafe extern "C" fn midend_redraw(me: *mut Midend) {
                 1,
                 (*me).ui,
                 0.0,
-                (*me).flash_pos,
+                (*me).flash_pos / (*me).flash_slow,
             );
         }
 
@@ -2941,6 +2964,38 @@ mod tests {
     /// number, so this is not compared with it: a size the user chose
     /// is the size they get when the window is fitted again at the same
     /// ratio, whatever the ratio, and a ratio below 1 is no trouble.
+    #[test]
+    fn the_app_can_have_short_endings_slowed_down() {
+        // The app's own; the original has nothing like it. A 4x4 Flood
+        // in three colours flashes for 0.27 seconds when it is won.
+        let game = rust_games()
+            .into_iter()
+            .find(|g| unsafe { core::ffi::CStr::from_ptr(g.0.name) } == c"Flood")
+            .unwrap();
+        let frames = |long: bool| {
+            let mut s = Session::new(game, Some("4x4c3m0"), "ending");
+            if long {
+                s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+            }
+            s.solve();
+            let mut last = 0;
+            for _ in 0..40 {
+                if s.status() != 0 {
+                    break;
+                }
+                last = s.transcript().len();
+                s.key(0, 0, crate::ffi::CURSOR_SELECT2);
+            }
+            assert_eq!(s.status(), 1);
+            s.transcript()[last..].matches("start_draw").count()
+        };
+        let (short, long) = (frames(false), frames(true));
+        // The harness moves time on 0.04 seconds at a go. The slowed one
+        // also has the last fill spreading before it, in at most 0.4 s.
+        assert!((7..=9).contains(&short), "{short}");
+        assert!((26..=38).contains(&long), "{long}");
+    }
+
     #[test]
     fn a_chosen_size_is_kept_at_any_pixel_ratio() {
         for game in rust_games() {
