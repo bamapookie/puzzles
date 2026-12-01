@@ -58,13 +58,14 @@ import dev.binaryinfinity.puzzles.catalog.PuzzleCatalog
 import dev.binaryinfinity.puzzles.catalog.PuzzleInfo
 import dev.binaryinfinity.puzzles.data.SaveStore
 import dev.binaryinfinity.puzzles.data.Settings
+import dev.binaryinfinity.puzzles.ui.theme.BasePalette
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChooserScreen(
     settings: Settings,
     store: SaveStore,
-    dark: Boolean,
+    theme: BasePalette,
     onOpen: (String) -> Unit,
     onSettings: () -> Unit,
     onHelp: () -> Unit,
@@ -153,12 +154,12 @@ fun ChooserScreen(
             if (favourites.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "h-fav") { SectionTitle("Favourites") }
                 items(favourites, key = { "f-" + it.id }) { info ->
-                    PuzzleCard(info, settings, store, dark, onOpen)
+                    PuzzleCard(info, settings, store, theme, onOpen)
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "h-all") { SectionTitle("All puzzles") }
             }
             items(others, key = { it.id }) { info ->
-                PuzzleCard(info, settings, store, dark, onOpen)
+                PuzzleCard(info, settings, store, theme, onOpen)
             }
             if (matching.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -188,13 +189,13 @@ private fun PuzzleCard(
     info: PuzzleInfo,
     settings: Settings,
     store: SaveStore,
-    dark: Boolean,
+    theme: BasePalette,
     onOpen: (String) -> Unit,
 ) {
     val sizePx = with(LocalDensity.current) { 160.dp.roundToPx() }
     val stamp = store.lastModified(info.id)
-    val image by produceState<ImageBitmap?>(initialValue = null, info.id, dark, stamp, sizePx) {
-        value = Thumbnails.render(store, info.id, sizePx, dark)?.asImageBitmap()
+    val image by produceState<ImageBitmap?>(initialValue = null, info.id, theme, stamp, sizePx) {
+        value = Thumbnails.render(store, info.id, sizePx, theme)?.asImageBitmap()
     }
     val favourite = info.id in settings.favourites
     Card(

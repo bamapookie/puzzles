@@ -9,6 +9,7 @@ import dev.binaryinfinity.puzzles.engine.GameEngine
 import dev.binaryinfinity.puzzles.engine.GenerationRequest
 import dev.binaryinfinity.puzzles.engine.Generator
 import dev.binaryinfinity.puzzles.ui.chooser.Thumbnails
+import dev.binaryinfinity.puzzles.ui.theme.Themes
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,9 +75,14 @@ class EngineTest {
     fun everyPuzzleHasAThumbnail() {
         val store = SaveStore(context)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            Themes.load(context)
             for (info in PuzzleCatalog.all) {
-                assertNotNull("${info.id} thumbnail", Thumbnails.render(store, info.id, 256, dark = false))
-                assertNotNull("${info.id} dark thumbnail", Thumbnails.render(store, info.id, 256, dark = true))
+                for (theme in listOf("light", "dark", "colourblind-light", "contrast-dark")) {
+                    assertNotNull(
+                        "${info.id} thumbnail, $theme",
+                        Thumbnails.render(store, info.id, 256, Themes.builtIn(theme)),
+                    )
+                }
             }
         }
     }

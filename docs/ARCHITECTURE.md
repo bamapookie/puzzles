@@ -109,6 +109,33 @@ where the secondary action is the common one. The choice is remembered per puzzl
 1. Copy the `.c` and `.h` files from `app/src/main/jni/` of Chris Boyle's repository over
    `app/src/main/cpp/puzzles/` (skip `android.c`, `android.h` and the other platforms' front ends).
 2. Re-apply the fixes listed in [NOTICE.md](../NOTICE.md) if they are not upstream yet.
-3. Run `tools/gen_catalog.py` to refresh names, descriptions and colours.
+3. If a puzzle gained or lost a colour, bring its list in `app/src/main/assets/palette_roles.json`
+   into line (see "Colour themes" below), and its entry in `PuzzleCatalog.kt` if its name or
+   controls changed.
 4. If a puzzle was added, add it to `PUZZLE_NAMES` in `app/src/main/cpp/CMakeLists.txt`.
 5. Run the host tests.
+
+## Colour themes
+
+Every puzzle numbers its own colours, and asks for them as fractions of a background it is given.
+The app does not use those as they come. A theme is twenty-one base colours (`BasePalette`:
+background, lines and text, grid, selection, cursor, the user's entries, pencil marks, mistakes,
+done, dark and light squares, and ten colours for things told apart by colour), and
+`app/src/main/assets/palette_roles.json` says for each puzzle which of them each of its colours
+is: a base colour, a bevel worked out from the background (`HI`, `LO`), a fixed colour, or a mix
+of two (`BG~INK:25` is a quarter of the way from the background to the ink). `L|D` gives one
+answer for a light background and another for a dark one. `Themes.apply` does the sum.
+
+The themes the app comes with are in `app/src/main/assets/palettes.json`, a light and a dark form
+of each. "Material You" takes the structural colours from the app's own colour scheme, and
+"Custom" is a palette the user edits in Settings, with a puzzle drawn in it as a sample.
+
+`tools/preview.py` draws every puzzle in any of these themes on a desktop, from the same two
+files, so a change to them can be looked at without a device:
+
+```
+cd app/src/main/rust
+PUZZLES_PREVIEW_DIR=/tmp/preview cargo test --features c-reference write_previews -- --ignored
+cd ../../../..
+tools/preview.py /tmp/preview --theme dark --sheet /tmp/preview/dark.png
+```
