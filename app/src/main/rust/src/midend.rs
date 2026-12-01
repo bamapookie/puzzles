@@ -2957,8 +2957,13 @@ mod tests {
                 // Dots for numbers (1), icons for labels (2) or both (3).
                 s.key(-1, -1, crate::ffi::APP_GLYPHS + glyphs);
             }
-            // A new size makes the puzzle draw everything again.
-            s.fit(i32::MAX, i32::MAX, false, 1.0);
+            // A new size makes the puzzle draw everything again: its own
+            // choice of size, or the largest that fits a square of
+            // `PUZZLES_PREVIEW_SIZE` pixels, as on a screen that wide.
+            match std::env::var("PUZZLES_PREVIEW_SIZE").ok().and_then(|v| v.parse::<i32>().ok()) {
+                Some(side) => s.fit(side, side, true, 1.0),
+                None => s.fit(i32::MAX, i32::MAX, false, 1.0),
+            };
             let name = name.trim_start_matches("cref_");
             std::fs::write(dir.join(format!("{name}.txt")), s.transcript()).unwrap();
         }
