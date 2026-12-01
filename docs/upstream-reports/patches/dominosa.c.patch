@@ -1,0 +1,36 @@
+diff --git a/dominosa.c b/dominosa.c
+index 45220a0..caa02ec 100644
+--- a/dominosa.c
++++ b/dominosa.c
+@@ -1543,7 +1543,11 @@ static bool deduce_forcing_chain(struct solver_scratch *sc)
+             sc->dc_scratch[di++] = j;
+         }
+     }
+-    assert(di == sc->dc);
++    /* Dominoes after the last one that appears in the grid at all
++     * (possible in a description written by hand) have no entries.
++     * Upstream asserted that there were none. */
++    while (di < sc->dc)
++        sc->dc_scratch[di++] = sc->pc;
+ 
+     for (si = 0; si < sc->wh; si++) {
+         struct solver_square *sq = &sc->squares[si];
+@@ -2758,7 +2762,7 @@ static void android_cursor_visibility(game_ui *ui, int visible)
+ static bool game_changed_state(game_ui *ui, const game_state *oldstate,
+                                const game_state *newstate)
+ {
+-    if (!oldstate->completed && newstate->completed)
++    if (oldstate && !oldstate->completed && newstate->completed)
+         ui->cur_visible = false;
+     return newstate->completed && ! newstate->cheated && oldstate && ! oldstate->completed;
+ }
+@@ -2873,7 +2877,8 @@ static char *interpret_move(const game_state *state, game_ui *ui,
+ 
+         sprintf(buf, "%c%d,%d", (int)(button == CURSOR_SELECT2 ? 'E' : 'D'), d1, d2);
+         return dupstr(buf);
+-    } else if (isdigit(button & ~MOD_NUM_KEYPAD)) {
++    } else if ((button & ~MOD_NUM_KEYPAD) >= '0' &&
++               (button & ~MOD_NUM_KEYPAD) <= '9') {
+         int n = state->params.n, num = (button & ~MOD_NUM_KEYPAD) - '0';
+         if (num > n) {
+             return MOVE_UNUSED;

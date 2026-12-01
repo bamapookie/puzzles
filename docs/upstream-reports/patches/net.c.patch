@@ -1,0 +1,94 @@
+diff --git a/net.c b/net.c
+index c66c8ae..461c44c 100644
+--- a/net.c
++++ b/net.c
+@@ -1978,8 +1978,20 @@ static int net_neighbour(int vertex, void *vctx)
+             if (!ctx->include_unlocked_squares &&
+                 !(tile & ctx->tiles[v1] & LOCKED))
+                 continue;
+-            if (ctx->tiles[v1] & F(dir))
+-                ctx->neighbours[ctx->n++] = v1;
++            if (ctx->tiles[v1] & F(dir)) {
++                /*
++                 * On a grid two squares across that wraps round, a
++                 * square can be joined to the same one on both sides.
++                 * findloop must hear of that neighbour only once, or
++                 * it never returns.
++                 */
++                int k;
++                for (k = 0; k < ctx->n; k++)
++                    if (ctx->neighbours[k] == v1)
++                        break;
++                if (k == ctx->n)
++                    ctx->neighbours[ctx->n++] = v1;
++            }
+         }
+     }
+ 
+@@ -1989,6 +2001,25 @@ static int net_neighbour(int vertex, void *vctx)
+         return -1;
+ }
+ 
++/*
++ * The square that the wire of square v in direction dir joins it to,
++ * or -1 if there is no such wire or none to meet it.
++ */
++static int net_linked(int w, int h, const unsigned char *tiles,
++                      const unsigned char *barriers,
++                      bool include_unlocked_squares, int v, int dir)
++{
++    int x = v % w, y = v / w, x1, y1, v1;
++
++    if (!(tiles[v] & dir) || (barriers && (barriers[v] & dir)))
++        return -1;
++    OFFSETWH(x1, y1, x, y, dir, w, h);
++    v1 = y1 * w + x1;
++    if (!include_unlocked_squares && !(tiles[v] & tiles[v1] & LOCKED))
++        return -1;
++    return (tiles[v1] & F(dir)) ? v1 : -1;
++}
++
+ static int *compute_loops_inner(int w, int h, bool wrapping,
+                                 const unsigned char *tiles,
+                                 const unsigned char *barriers,
+@@ -2011,22 +2042,28 @@ static int *compute_loops_inner(int w, int h, bool wrapping,
+ 
+     for (y = 0; y < h; y++) {
+         for (x = 0; x < w; x++) {
+-            int x1, y1, v1, dir;
++            int v1, dir, dir2;
+             int flags = 0;
+ 
+             v = y * w + x;
+             for (dir = 1; dir < 0x10; dir <<= 1) {
+-                if ((tiles[v] & dir) &&
+-                    !(barriers && (barriers[y*w+x] & dir))) {
+-                    OFFSETWH(x1, y1, x, y, dir, w, h);
+-                    v1 = y1 * w + x1;
+-                    if (!include_unlocked_squares &&
+-                        !(tiles[v] & tiles[v1] & LOCKED))
+-                        continue;
+-                    if ((tiles[v1] & F(dir)) &&
+-                        findloop_is_loop_edge(fls, y*w+x, y1*w+x1))
+-                        flags |= ERR(dir);
+-                }
++                bool doubled = false;
++
++                v1 = net_linked(w, h, tiles, barriers,
++                                include_unlocked_squares, v, dir);
++                if (v1 < 0)
++                    continue;
++                /*
++                 * Two wires to the same square are a loop in
++                 * themselves, which findloop was not told about.
++                 */
++                for (dir2 = 1; dir2 < 0x10; dir2 <<= 1)
++                    if (dir2 != dir &&
++                        net_linked(w, h, tiles, barriers,
++                                   include_unlocked_squares, v, dir2) == v1)
++                        doubled = true;
++                if (doubled || findloop_is_loop_edge(fls, v, v1))
++                    flags |= ERR(dir);
+             }
+             loops[y*w+x] = flags;
+         }
