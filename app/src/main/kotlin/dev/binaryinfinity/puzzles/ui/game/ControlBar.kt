@@ -1,5 +1,6 @@
 package dev.binaryinfinity.puzzles.ui.game
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.SouthEast
 import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -35,7 +36,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +66,9 @@ fun ControlBar(
     canRedo: Boolean,
     swapButtons: Boolean,
     zoomed: Boolean,
+    armedKey: Int,
+    canArm: Boolean,
+    onArm: (Int) -> Unit,
     onKey: (Int) -> Unit,
     onSwapButtons: (Boolean) -> Unit,
     onResetZoom: () -> Unit,
@@ -75,7 +86,20 @@ fun ControlBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                keys.forEach { key -> GameKeyButton(key, onKey) }
+                keys.forEach { key ->
+                    GameKeyButton(
+                        key = key,
+                        armed = key.button == armedKey,
+                        // A value held ready is put down by a touch on the board, and
+                        // a press of its button lets it go again.
+                        onKey = { if (armedKey != 0) onArm(if (it == armedKey) 0 else it) else onKey(it) },
+                        onArm = if (canArm && isValueKey(key.button)) {
+                            { onArm(if (key.button == armedKey) 0 else key.button) }
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
         }
         Row(
@@ -119,15 +143,24 @@ fun ControlBar(
     }
 }
 
+/** Whether a key puts a value in a square (a digit or letter) or takes one out. */
+private fun isValueKey(button: Int) = button == Keys.BACKSPACE || button in '0'.code..'9'.code ||
+    button in 'a'.code..'z'.code || button in 'A'.code..'Z'.code
+
 @Composable
-private fun GameKeyButton(key: GameKey, onKey: (Int) -> Unit) {
+private fun GameKeyButton(key: GameKey, armed: Boolean, onKey: (Int) -> Unit, onArm: (() -> Unit)?) {
     if (key.button == Keys.BACKSPACE) {
-        FloatingKey(onClick = { onKey(key.button) }) {
-            Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Clear", modifier = Modifier.size(20.dp))
+        FloatingKey(onClick = { onKey(key.button) }, emphasised = armed, onLongClick = onArm) {
+            ClearIcon(Modifier.size(22.dp))
         }
     } else {
         val single = key.label.length <= 1
-        FloatingKey(onClick = { onKey(key.button) }, horizontalPadding = if (single) 0.dp else 12.dp) {
+        FloatingKey(
+            onClick = { onKey(key.button) },
+            emphasised = armed,
+            horizontalPadding = if (single) 0.dp else 12.dp,
+            onLongClick = onArm,
+        ) {
             Text(
                 key.label,
                 fontSize = if (single) 20.sp else 14.sp,
@@ -135,6 +168,32 @@ private fun GameKeyButton(key: GameKey, onKey: (Int) -> Unit) {
                 maxLines = 1,
             )
         }
+    }
+}
+
+/** An empty square struck through in red: take the value out. */
+@Composable
+private fun ClearIcon(modifier: Modifier = Modifier) {
+    val outline = LocalContentColor.current
+    val strike = MaterialTheme.colorScheme.error
+    Canvas(modifier.semantics { contentDescription = "Clear" }) {
+        val w = size.minDimension
+        val line = w / 11f
+        val inset = line
+        drawRoundRect(
+            color = outline,
+            topLeft = Offset(inset, inset),
+            size = Size(w - 2 * inset, w - 2 * inset),
+            cornerRadius = CornerRadius(w / 7f),
+            style = Stroke(width = line),
+        )
+        drawLine(
+            color = strike,
+            start = Offset(0f, w),
+            end = Offset(w, 0f),
+            strokeWidth = line * 1.6f,
+            cap = StrokeCap.Round,
+        )
     }
 }
 

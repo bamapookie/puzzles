@@ -46,6 +46,8 @@ class Settings(context: Context) {
         private set
     var minimapPlaceY = prefs.getFloat("minimap_y", -1f)
         private set
+    var armHintShown by mutableStateOf(prefs.getBoolean("arm_hint_shown", false))
+        private set
     var showControlHints by mutableStateOf(prefs.getBoolean("control_hints", true))
         private set
     var originalGenerators by mutableStateOf(prefs.getBoolean("original_generators", false))
@@ -73,6 +75,7 @@ class Settings(context: Context) {
         prefs.edit().putFloat("minimap_x", x).putFloat("minimap_y", y).apply()
     }
     fun updateMinimapMode(v: MinimapMode) { minimapMode = v; prefs.edit().putString("minimap", v.name).apply() }
+    fun markArmHintShown() { armHintShown = true; prefs.edit().putBoolean("arm_hint_shown", true).apply() }
     fun updateOriginalGenerators(v: Boolean) {
         originalGenerators = v
         Generator.originalGenerators = v

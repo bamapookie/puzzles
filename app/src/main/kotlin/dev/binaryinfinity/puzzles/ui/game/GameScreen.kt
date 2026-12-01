@@ -99,6 +99,9 @@ fun GameScreen(
     var typeSheetOpen by remember { mutableStateOf(false) }
     var configKind by remember { mutableStateOf<ConfigKind?>(null) }
     var namingPreset by remember { mutableStateOf(false) }
+    // The value held ready to be put down by touching squares, or 0.
+    var armedKey by remember(puzzle?.id) { mutableIntStateOf(0) }
+    val canArm = puzzle?.id in VALUE_PUZZLES
     val focusRequester = remember { FocusRequester() }
 
     BackHandler(onBack = onBack)
@@ -199,6 +202,7 @@ fun GameScreen(
                 v.hapticsEnabled = settings.haptics
                 v.keepScreenOn = settings.keepScreenOn
                 v.minimapMode = settings.minimapMode
+                v.armedKey = if (canArm) armedKey else 0
                 v.minimapAccent = accent
                 v.longPressMillis = if (settings.longPressMillis > 0) {
                     settings.longPressMillis.toLong()
@@ -387,6 +391,17 @@ fun GameScreen(
                 canRedo = session.canRedo,
                 swapButtons = session.swapButtons,
                 zoomed = currentZoom > 1.01f,
+                armedKey = if (canArm) armedKey else 0,
+                canArm = canArm,
+                onArm = { key ->
+                    armedKey = key
+                    if (key != 0 && !settings.armHintShown) {
+                        settings.markArmHintShown()
+                        scope.launch {
+                            snackbar.showSnackbar("Touch squares to put it in. Hold a square for a pencil mark.")
+                        }
+                    }
+                },
                 onKey = { view?.sendKey(it) },
                 onSwapButtons = { session.updateSwapButtons(it) },
                 onResetZoom = { view?.resetZoom() },
@@ -484,6 +499,12 @@ fun GameScreen(
         )
     }
 }
+
+/**
+ * The puzzles where a value is put in a square: there a value can be held
+ * ready (by a long press on its button) and put down with a touch.
+ */
+private val VALUE_PUZZLES = setOf("solo", "keen", "towers", "unequal", "undead", "filling")
 
 @Composable
 private fun GeneratingOverlay(onCancel: () -> Unit) {

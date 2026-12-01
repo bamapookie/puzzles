@@ -54,6 +54,14 @@ class PuzzleView(context: Context) : View(context) {
 
     var longPressMillis: Long = ViewConfiguration.getLongPressTimeout().toLong()
 
+    /**
+     * A value held ready (the key that enters it), or 0. While there is one,
+     * a touch on the board selects the square and enters the value: a tap
+     * as the value itself, a long press as a pencil mark, whatever
+     * [swapButtons] says.
+     */
+    var armedKey = 0
+
     /** When the minimap is shown, for a board zoomed beyond the screen. */
     var minimapMode = MinimapMode.WhileMoving
         set(value) {
@@ -604,7 +612,7 @@ class PuzzleView(context: Context) : View(context) {
     private val longPress = Runnable {
         if (touchMode == TouchMode.Pending) {
             if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            beginDrag(if (swapButtons) Keys.LEFT_BUTTON else Keys.RIGHT_BUTTON)
+            beginDrag(if (swapButtons && armedKey == 0) Keys.LEFT_BUTTON else Keys.RIGHT_BUTTON)
         }
     }
 
@@ -689,7 +697,7 @@ class PuzzleView(context: Context) : View(context) {
                 TouchMode.Pending -> {
                     if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
                         handler.removeCallbacks(longPress)
-                        beginDrag(if (swapButtons) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON)
+                        beginDrag(if (swapButtons && armedKey == 0) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON)
                         e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.DRAG_OFFSET)
                         flush()
                     }
@@ -745,14 +753,16 @@ class PuzzleView(context: Context) : View(context) {
                 when (touchMode) {
                     TouchMode.Pending -> {
                         // A simple tap: press and release in the same place.
-                        val button = if (swapButtons) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
+                        val button = if (swapButtons && armedKey == 0) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
                         e.key(puzzleX(downX), puzzleY(downY), button)
                         e.key(puzzleX(downX), puzzleY(downY), button + Keys.RELEASE_OFFSET)
+                        if (armedKey != 0) e.key(0, 0, armedKey)
                         flush()
                     }
 
                     TouchMode.Dragging -> {
                         e.key(puzzleX(event.x), puzzleY(event.y), activeButton + Keys.RELEASE_OFFSET)
+                        if (armedKey != 0 && activeButton != Keys.MIDDLE_BUTTON) e.key(0, 0, armedKey)
                         flush()
                     }
 
