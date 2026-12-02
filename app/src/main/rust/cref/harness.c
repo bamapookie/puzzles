@@ -99,34 +99,8 @@ void get_random_seed(void **randseed, int *randseedsize)
     *randseedsize = sizeof *p;
 }
 
-/* The app's own front end (src/frontend.rs) is tested on the Rust
- * mid-end as well, and the mid-end has only these names to call. Each of
- * the app's front ends begins with a pointer to a marker, by which the
- * calls meant for it are told apart and passed on. On the C mid-end,
- * where these names are renamed, there is no such thing. */
-#ifdef activate_timer
-#define APPS(fe) false
-#define pfe_frontend_default_colour(fe, output) ((void)0)
-#define pfe_activate_timer(fe) ((void)0)
-#define pfe_deactivate_timer(fe) ((void)0)
-#define pfe_android_completed(fe) ((void)0)
-#define pfe_allow_flash(fe) 1
-#else
-extern const char pfe_marker;
-void pfe_frontend_default_colour(frontend *fe, float *output);
-void pfe_activate_timer(frontend *fe);
-void pfe_deactivate_timer(frontend *fe);
-void pfe_android_completed(frontend *fe);
-int pfe_allow_flash(frontend *fe);
-#define APPS(fe) ((fe) && *(const char *const *)(fe) == &pfe_marker)
-#endif
-
 void frontend_default_colour(frontend *fe, float *output)
 {
-    if (APPS(fe)) {
-        pfe_frontend_default_colour(fe, output);
-        return;
-    }
     output[0] = 0.9F;
     output[1] = 0.85F;
     output[2] = 0.8F;
@@ -134,36 +108,23 @@ void frontend_default_colour(frontend *fe, float *output)
 
 void activate_timer(frontend *fe)
 {
-    if (APPS(fe)) {
-        pfe_activate_timer(fe);
-        return;
-    }
     if (!fe->timer) sb_printf(&fe->out, "timer on\n");
     fe->timer = true;
 }
 
 void deactivate_timer(frontend *fe)
 {
-    if (APPS(fe)) {
-        pfe_deactivate_timer(fe);
-        return;
-    }
     if (fe->timer) sb_printf(&fe->out, "timer off\n");
     fe->timer = false;
 }
 
 void android_completed(frontend *fe)
 {
-    if (APPS(fe)) {
-        pfe_android_completed(fe);
-        return;
-    }
     sb_printf(&fe->out, "completed\n");
 }
 
 int allow_flash(frontend *fe)
 {
-    if (APPS(fe)) return pfe_allow_flash(fe);
     return 1;
 }
 

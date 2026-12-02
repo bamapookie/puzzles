@@ -248,21 +248,15 @@ extern "C" {
     pub fn free(p: *mut c_void);
 }
 
-// The front end's side: the app's, or in the tests their own front end
-// (`cref/harness.c`), which passes on what is meant for the app's.
+// The front end's side. Where the random seed comes from has no front
+// end to ask: it is the app's clock, or in the tests their own front
+// end's count (`cref/harness.c`).
+pub use crate::drawing::frontend_default_colour;
 #[cfg(not(test))]
-pub use crate::frontend::{
-    activate_timer, allow_flash, android_completed, deactivate_timer, frontend_default_colour,
-    get_random_seed,
-};
+pub use crate::frontend::get_random_seed;
 #[cfg(test)]
 extern "C" {
-    pub fn frontend_default_colour(fe: *mut frontend, output: *mut f32);
     pub fn get_random_seed(randseed: *mut *mut c_void, randseedsize: *mut c_int);
-    pub fn activate_timer(fe: *mut frontend);
-    pub fn deactivate_timer(fe: *mut frontend);
-    pub fn android_completed(fe: *mut frontend);
-    pub fn allow_flash(fe: *mut frontend) -> c_int;
 }
 
 // The C versions of helpers that have Rust versions in `game`, for the

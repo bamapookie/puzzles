@@ -71,23 +71,23 @@ extern "C" fn destroy(_env: Env, _cls: Class, h: Handle) {
 }
 
 extern "C" fn name(env: Env, _cls: Class, h: Handle) -> Object {
-    env.string_c(h.game().name())
+    env.string_c(h.with(|game| game.name()))
 }
 
 extern "C" fn set_background(_env: Env, _cls: Class, h: Handle, rgb: Jint) {
-    h.game().set_background(rgb);
+    h.with(|game| game.set_background(rgb));
 }
 
 extern "C" fn set_flash_allowed(_env: Env, _cls: Class, h: Handle, allowed: Jboolean) {
-    h.game().set_flash_allowed(allowed != 0);
+    h.with(|game| game.set_flash_allowed(allowed != 0));
 }
 
 extern "C" fn colours(env: Env, _cls: Class, h: Handle) -> Object {
-    env.float_array(&h.game().colours())
+    env.float_array(&h.with(|game| game.colours()))
 }
 
 extern "C" fn size(env: Env, _cls: Class, h: Handle, maxw: Jint, maxh: Jint) -> Object {
-    env.int_array(&h.game().size(maxw, maxh))
+    env.int_array(&h.with(|game| game.size(maxw, maxh)))
 }
 
 extern "C" fn set_viewport(
@@ -100,89 +100,89 @@ extern "C" fn set_viewport(
     hh: Jint,
     cull: Jboolean,
 ) {
-    h.game().set_viewport(x, y, w, hh, cull != 0);
+    h.with(|game| game.set_viewport(x, y, w, hh, cull != 0));
 }
 
 extern "C" fn key(_env: Env, _cls: Class, h: Handle, x: Jint, y: Jint, button: Jint) -> Jint {
-    h.game().key(x, y, button)
+    h.with(|game| game.key(x, y, button))
 }
 
 extern "C" fn redraw(_env: Env, _cls: Class, h: Handle, force: Jboolean) {
-    h.game().redraw(force != 0);
+    h.with(|game| game.redraw(force != 0));
 }
 
 extern "C" fn timer_tick(_env: Env, _cls: Class, h: Handle) {
-    h.game().timer_tick();
+    h.with(|game| game.timer_tick());
 }
 
 extern "C" fn reset_timer_baseline(_env: Env, _cls: Class, h: Handle) {
-    h.game().reset_timer_baseline();
+    h.with(|game| game.reset_timer_baseline());
 }
 
 extern "C" fn take_draw(env: Env, _cls: Class, h: Handle) -> Object {
-    h.game().take_draw(|drawn| env.int_array(drawn)).unwrap_or(Object::NULL)
+    h.with(|game| game.take_draw(|drawn| env.int_array(drawn))).unwrap_or(Object::NULL)
 }
 
 extern "C" fn take_events(_env: Env, _cls: Class, h: Handle) -> Jint {
-    h.game().take_events()
+    h.with(|game| game.take_events())
 }
 
 extern "C" fn status(env: Env, _cls: Class, h: Handle) -> Object {
-    env.string(h.game().status())
+    h.with(|game| env.string(game.status().to_vec()))
 }
 
 extern "C" fn flags(_env: Env, _cls: Class, h: Handle) -> Jint {
-    h.game().flags()
+    h.with(|game| game.flags())
 }
 
 extern "C" fn completed(_env: Env, _cls: Class, h: Handle) -> Jint {
-    h.game().completed()
+    h.with(|game| game.completed())
 }
 
 /// Null if the game was solved, and why not otherwise.
 extern "C" fn solve(env: Env, _cls: Class, h: Handle) -> Object {
-    match h.game().solve() {
+    match h.with(|game| game.solve()) {
         Ok(()) => Object::NULL,
         Err(why) => env.string_c(why),
     }
 }
 
 extern "C" fn restart(_env: Env, _cls: Class, h: Handle) {
-    h.game().restart();
+    h.with(|game| game.restart());
 }
 
 extern "C" fn serialise(env: Env, _cls: Class, h: Handle) -> Object {
-    env.string(h.game().serialise())
+    env.string(h.with(|game| game.serialise()))
 }
 
 extern "C" fn save_prefs(env: Env, _cls: Class, h: Handle) -> Object {
-    env.string(h.game().save_prefs())
+    env.string(h.with(|game| game.save_prefs()))
 }
 
 extern "C" fn presets(env: Env, _cls: Class, h: Handle) -> Object {
-    env.string(h.game().presets())
+    env.string(h.with(|game| game.presets()))
 }
 
 extern "C" fn params(env: Env, _cls: Class, h: Handle, full: Jboolean) -> Object {
-    env.string(h.game().params(full != 0))
+    env.string(h.with(|game| game.params(full != 0)))
 }
 
 extern "C" fn game_id(env: Env, _cls: Class, h: Handle) -> Object {
-    h.game().game_id().map_or(Object::NULL, |id| env.string(id))
+    h.with(|game| game.game_id()).map_or(Object::NULL, |id| env.string(id))
 }
 
 extern "C" fn seed(env: Env, _cls: Class, h: Handle) -> Object {
-    h.game().seed().map_or(Object::NULL, |seed| env.string(seed))
+    h.with(|game| game.seed()).map_or(Object::NULL, |seed| env.string(seed))
 }
 
 extern "C" fn get_config(env: Env, _cls: Class, h: Handle, which: Jint) -> Object {
-    env.string(h.game().config(which))
+    env.string(h.with(|game| game.config(which)))
 }
 
 /// Throws `IllegalArgumentException` with the game's message if the
 /// values are refused. See `frontend::set_config` for what comes back.
 extern "C" fn set_config(env: Env, _cls: Class, h: Handle, which: Jint, values: StrArray) -> Object {
-    match h.game().set_config(which, &env.strings(&values)) {
+    match h.with(|game| game.set_config(which, &env.strings(&values))) {
         Ok(Some(text)) => env.string(text),
         Ok(None) => Object::NULL,
         Err(why) => {
@@ -193,23 +193,23 @@ extern "C" fn set_config(env: Env, _cls: Class, h: Handle, which: Jint, values: 
 }
 
 extern "C" fn keys(env: Env, _cls: Class, h: Handle) -> Object {
-    env.string(h.game().keys())
+    env.string(h.with(|game| game.keys()))
 }
 
 extern "C" fn key_label(env: Env, _cls: Class, h: Handle, button: Jint) -> Object {
-    h.game().key_label(button).map_or(Object::NULL, |label| env.string_c(label))
+    h.with(|game| game.key_label(button)).map_or(Object::NULL, |label| env.string_c(label))
 }
 
 extern "C" fn cursor(env: Env, _cls: Class, h: Handle) -> Object {
-    h.game().cursor().map_or(Object::NULL, |at| env.int_array(&at))
+    h.with(|game| game.cursor()).map_or(Object::NULL, |at| env.int_array(&at))
 }
 
 extern "C" fn set_cursor_visible(_env: Env, _cls: Class, h: Handle, visible: Jboolean) {
-    h.game().set_cursor_visible(visible != 0);
+    h.with(|game| game.set_cursor_visible(visible != 0));
 }
 
 extern "C" fn text(env: Env, _cls: Class, h: Handle) -> Object {
-    h.game().text().map_or(Object::NULL, |text| env.string(text))
+    h.with(|game| game.text()).map_or(Object::NULL, |text| env.string(text))
 }
 
 /// Checks encoded parameters for a named puzzle without starting it.
