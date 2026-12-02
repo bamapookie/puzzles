@@ -13,6 +13,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::ffi::CStr;
 use core::fmt::Write;
 
@@ -38,6 +39,18 @@ const PEG_LABELLED: i32 = 0x4000;
 const PEG_FLAGS: i32 = PEG_CURSOR | PEG_HOLD | PEG_LABELLED;
 /// The colour held ready, to be put in by touching holes (the app's own).
 const PEG_ARMED: i32 = 0x8000;
+/// A peg shown to be right at the end of a game (see `Ui::extras`).
+const PEG_RIGHT: i32 = 0x10000;
+
+/// At the end of a game the app has the pegs that were right ringed one
+/// after another, this long apart, or sooner so that a long row does not
+/// take more than `ENDING_LIMIT` in all.
+const ENDING_STEP: f32 = 0.3;
+const ENDING_LIMIT: f32 = 2.4;
+
+fn ending_step(npegs: i32) -> f32 {
+    ENDING_STEP.min(ENDING_LIMIT / (npegs + 1) as f32)
+}
 /// What `Ui::armed` holds when it is the clearing peg that is held ready.
 const ARMED_CLEAR: i32 = -1;
 
@@ -121,6 +134,16 @@ pub struct Ui {
     /// The colour held ready to be put in by tapping holes, `ARMED_CLEAR`
     /// for the clearing peg, 0 for none.
     armed: i32,
+
+    /// Set by the app (`ffi::APP_EXTRAS_ON`): once a game is over, the
+    /// pegs of the last guess that were right are ringed, and so are the
+    /// ones they match in the solution, one after another as the game
+    /// ends.
+    extras: bool,
+    /// An ending has begun, and neither has anything happened since nor
+    /// has it been seen to run its course. A cell, as it is the drawing
+    /// that sees that.
+    ending: Cell<bool>,
 }
 
 /// Sizes and positions, fixed once the tile size is known.
@@ -212,6 +235,8 @@ pub struct DrawState {
     /// What is drawn of the clearing peg: -1 nothing, 0 the peg, or
     /// `PEG_ARMED` the peg held ready.
     clear: i32,
+    /// The ending in progress has been seen moving.
+    ending_seen: bool,
 }
 
 const PRESETS: [(&str, Params); 2] = [
@@ -458,6 +483,7 @@ fn guess_redraw(
     cur_col: i32,
     force: bool,
     labelled: bool,
+    right: &[bool],
 ) {
     let m = ds.m;
     let (dest, rowx, rowy) = if row == -1 {
@@ -481,8 +507,15 @@ fn guess_redraw(
         if labelled {
             scol |= PEG_LABELLED;
         }
+        let ringed = right.get(i) == Some(&true);
+        if ringed {
+            scol |= PEG_RIGHT;
+        }
         if dest.pegs[i] != scol || force {
-            draw_peg(dr, &m, x, rowy, false, labelled, scol & !PEG_FLAGS);
+            if ringed {
+                draw_armed_ring(dr, &m, x, rowy);
+            }
+            draw_peg(dr, &m, x, rowy, ringed, labelled, scol & !(PEG_FLAGS | PEG_RIGHT));
             if scol & PEG_CURSOR != 0 {
                 draw_cursor(dr, &m, x, rowy);
             }
@@ -780,6 +813,8 @@ impl Game for Guess {
             hint: None,
             taps: false,
             armed: 0,
+            extras: false,
+            ending: Cell::new(false),
         }
     }
 
@@ -827,6 +862,7 @@ impl Game for Guess {
     }
 
     fn changed_state(ui: &mut Ui, old: Option<&State>, new: &State) -> bool {
+        ui.ending.set(false);
         if old.is_some_and(|old| new.next_go < old.next_go) {
             ui.hint = None;
         }
@@ -881,7 +917,27 @@ impl Game for Guess {
             return Move::UiUpdate;
         }
 
+        // The app asks for the end of a game to be shown at more length,
+        // which nothing else sends.
+        if button == ffi::APP_EXTRAS_ON || button == ffi::APP_EXTRAS_OFF {
+            let extras = button == ffi::APP_EXTRAS_ON;
+            if ui.extras == extras {
+                return Move::NoEffect;
+            }
+            ui.extras = extras;
+            return Move::UiUpdate;
+        }
+        // Anything else cuts an ending short, but for the app saying that
+        // taps are coming, which it does after every move.
+        let announcement = button == ffi::TAP && x < 0 && y < 0;
+        if !announcement {
+            ui.ending.set(false);
+        }
+
         if from.solved != 0 {
+            // Unused even when it cut the ending short, so that a key
+            // the mid-end has a use for (undo, a new game) still gets
+            // there. While the ending runs it is drawn again anyway.
             return Move::Unused;
         }
 
@@ -1239,6 +1295,7 @@ impl Game for Guess {
             blit_ox: 0,
             blit_oy: 0,
             clear: -1,
+            ending_seen: false,
         }
     }
 
@@ -1256,11 +1313,37 @@ impl Game for Guess {
         _dir: i32,
         ui: &Ui,
         _animtime: f32,
-        _flashtime: f32,
+        flashtime: f32,
     ) {
         let m = ds.m;
         let new_move = state.next_go != ds.next_go || !ds.started;
         let solved = state.solved != 0;
+
+        // For the app, the pegs of the last guess that were right, and
+        // the ones they match in the solution: all of them once the game
+        // is over, and one more at a time while it is ending.
+        let last = if state.solved > 0 { state.next_go } else { state.next_go - 1 };
+        let mut right = Vec::new();
+        if solved && ui.extras && (0..state.params.nguesses).contains(&last) {
+            let shown = if !ui.ending.get() {
+                // Over, or cut short by a touch or a key.
+                usize::MAX
+            } else if flashtime > 0.0 {
+                ds.ending_seen = true;
+                (flashtime / ending_step(state.params.npegs)) as usize
+            } else if !ds.ending_seen {
+                0
+            } else {
+                // It has run its course.
+                ui.ending.set(false);
+                usize::MAX
+            };
+            let row = &state.guesses[last as usize];
+            right = (0..row.pegs.len()).map(|i| i < shown && row.pegs[i] == state.solution.pegs[i]).collect();
+        }
+        if !solved {
+            ds.ending_seen = false;
+        }
 
         if !ds.started {
             dr.rect(m.guessx, m.soln_y() - m.gapsz - 1, m.guess_w(), 2, COL_FRAME);
@@ -1314,11 +1397,12 @@ impl Game for Guess {
             if i < state.next_go || solved {
                 // This info is stored in the game state already.
                 let row = &state.guesses[i as usize];
-                guess_redraw(dr, ds, i, Some(row), None, -1, false, ui.show_labels);
+                let right: &[bool] = if i == last { &right } else { &[] };
+                guess_redraw(dr, ds, i, Some(row), None, -1, false, ui.show_labels, right);
                 hint_redraw(dr, ds, i, Some(row), i == state.next_go - 1, false, false);
             } else if i > state.next_go {
                 // We've not got here yet; it's blank.
-                guess_redraw(dr, ds, i, None, None, -1, false, ui.show_labels);
+                guess_redraw(dr, ds, i, None, None, -1, false, ui.show_labels, &[]);
                 hint_redraw(dr, ds, i, None, false, false, false);
             }
         }
@@ -1335,6 +1419,7 @@ impl Game for Guess {
                 cur_col,
                 false,
                 ui.show_labels,
+                &[],
             );
             let on_submit = ui.display_cur && ui.peg_cur == state.params.npegs;
             hint_redraw(dr, ds, state.next_go, None, true, on_submit, ui.markable);
@@ -1356,7 +1441,7 @@ impl Game for Guess {
             dr.update(m.guessx, m.soln_y(), m.guess_w(), m.pegoff());
         }
         if solved {
-            guess_redraw(dr, ds, -1, Some(&state.solution), None, -1, !was_solved, ui.show_labels);
+            guess_redraw(dr, ds, -1, Some(&state.solution), None, -1, !was_solved, ui.show_labels, &right);
         }
         ds.solved = state.solved;
 
@@ -1382,8 +1467,14 @@ impl Game for Guess {
         0.0
     }
 
-    fn flash_length(_old: &State, _new: &State, _dir: i32, _ui: &mut Ui) -> f32 {
-        0.0
+    fn flash_length(old: &State, new: &State, dir: i32, ui: &mut Ui) -> f32 {
+        // The original has no flash; the app has the ending shown.
+        if ui.extras && dir > 0 && old.solved == 0 && new.solved != 0 {
+            ui.ending.set(true);
+            ending_step(new.params.npegs) * (new.params.npegs + 1) as f32
+        } else {
+            0.0
+        }
     }
 
     fn cursor_location(
@@ -1896,5 +1987,91 @@ mod tests {
             }
             _ => panic!("expected a boolean preference"),
         }
+    }
+
+    #[test]
+    fn the_app_has_the_ending_shown_peg_by_peg() {
+        // The app's own; the original shows the solution and no more.
+        let state = game("c6p4g3Bm", &[1, 2, 3, 4]);
+        let mut ui = Guess::new_ui(Some(&state));
+        let won = play(&state, "G1,2,3,4");
+        assert_eq!(Guess::flash_length(&state, &won, 1, &mut ui), 0.0);
+        assert!(matches!(
+            Guess::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_ON),
+            Move::UiUpdate
+        ));
+        // A step before the first peg and one for each.
+        assert_eq!(Guess::flash_length(&state, &won, 1, &mut ui), 5.0 * ENDING_STEP);
+        assert!(ui.ending.get());
+        // A key cuts it short, and is still the mid-end's to use.
+        assert!(matches!(Guess::interpret_move(&won, &mut ui, None, 0, 0, b'u' as i32), Move::Unused));
+        assert!(!ui.ending.get());
+        ui.ending.set(true);
+        // The app saying that taps are coming does not.
+        Guess::interpret_move(&won, &mut ui, None, -1, -1, ffi::TAP);
+        assert!(ui.ending.get());
+        // Nothing when a finished game is come back to, or left.
+        assert_eq!(Guess::flash_length(&won, &state, -1, &mut ui), 0.0);
+        // A long row is hurried.
+        let long = game("c6p15g3Bm", &[1; 15]);
+        let done = play(&long, "G1,1,1,1,1,1,1,1,1,1,1,1,1,1,1");
+        let mut long_ui = Guess::new_ui(Some(&long));
+        Guess::interpret_move(&long, &mut long_ui, None, -1, -1, ffi::APP_EXTRAS_ON);
+        assert!((Guess::flash_length(&long, &done, 1, &mut long_ui) - ENDING_LIMIT).abs() < 1e-4);
+
+        // On the screen: rings are the only circles drawn in the frame
+        // colour all through, and there is one more pair at each step, on
+        // the last guess and on the solution, where the guess was right.
+        let rings = |extras: bool| {
+            let mut s = Session::new(&guess, Some("c2p4g2Bm"), "ending");
+            s.fit(400, 400, false, 1.0);
+            if extras {
+                s.key(-1, -1, ffi::APP_EXTRAS_ON);
+            }
+            // Two guesses of all one colour lose the game, unless the
+            // first happens to win it.
+            let mut counts = Vec::new();
+            for _ in 0..2 {
+                for _ in 0..4 {
+                    s.key(0, 0, ffi::CURSOR_SELECT);
+                    s.key(0, 0, ffi::CURSOR_RIGHT);
+                }
+                let before = s.transcript().len();
+                s.key(0, 0, ffi::CURSOR_SELECT);
+                let log = s.transcript();
+                counts = log[before..]
+                    .split("start_draw")
+                    .map(|frame| {
+                        frame
+                            .lines()
+                            .filter(|l| {
+                                let w: Vec<&str> = l.split(' ').collect();
+                                w[0] == "circle" && w[w.len() - 2..] == ["1", "1"]
+                            })
+                            .count()
+                    })
+                    .collect();
+                if s.status() != 0 {
+                    break;
+                }
+            }
+            assert_ne!(s.status(), 0);
+            // Undo works at the first press once the ending is over.
+            let mut again = Session::new(&guess, Some("c2p4g2Bm"), "ending");
+            again.load(&s.save()).unwrap();
+            again.fit(400, 400, false, 1.0);
+            again.key(0, 0, b'u' as i32);
+            assert_eq!(again.status(), 0);
+            s.key(0, 0, b'u' as i32);
+            assert_eq!(s.status(), 0);
+            counts
+        };
+        assert!(rings(false).iter().all(|&n| n == 0));
+        let shown = rings(true);
+        let most = *shown.iter().max().unwrap();
+        // Something was right (with two colours, at least a peg or all).
+        assert!(most > 0 && most % 2 == 0, "{shown:?}");
+        // They come in pairs, never more than one pair in a frame.
+        assert!(shown.iter().all(|&n| n == 0 || n == 2), "{shown:?}");
     }
 }

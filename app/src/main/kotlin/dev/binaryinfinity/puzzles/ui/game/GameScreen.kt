@@ -205,7 +205,6 @@ fun GameScreen(
                 v.minimapMode = settings.minimapMode
                 v.armedKey = if (canArm) armedKey else 0
                 v.sendsTaps = puzzle?.id in TAP_PUZZLES
-                v.showsExtras = puzzle?.id in EXTRAS_PUZZLES
                 v.minimapAccent = accent
                 v.longPressMillis = if (settings.longPressMillis > 0) {
                     settings.longPressMillis.toLong()
@@ -512,8 +511,6 @@ private val VALUE_PUZZLES = setOf("solo", "keen", "towers", "unequal", "undead",
 /** Puzzles that answer a tap themselves (see `Keys.TAP`). */
 private val TAP_PUZZLES = setOf("guess")
 
-/** Puzzles that draw more for the app than for anyone else (see `Keys.APP_EXTRAS_ON`). */
-private val EXTRAS_PUZZLES = setOf("net", "flood", "samegame")
 
 @Composable
 private fun GeneratingOverlay(onCancel: () -> Unit) {

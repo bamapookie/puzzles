@@ -78,13 +78,15 @@ class PuzzleView(context: Context) : View(context) {
         }
 
     /**
-     * When true the puzzle answers [Keys.APP_EXTRAS_ON] by drawing more
-     * round the board than the board itself (Net: the rows of a wrapping
-     * grid again, faded), or by showing its moves happening (Flood, Same
-     * Game). The board is still what is fitted to the screen
-     * and what dragging stops at; the rest shows wherever there is room.
+     * When true every puzzle is sent [Keys.APP_EXTRAS_ON], which asks for
+     * what only the app shows: endings slowed down enough to be seen (the
+     * engine's mid-end does that for all of them), moves shown happening
+     * (Flood, Same Game), and more drawn round the board than the board
+     * itself (Net: the rows of a wrapping grid again, faded). The board
+     * is still what is fitted to the screen and what dragging stops at;
+     * the rest shows wherever there is room.
      */
-    var showsExtras = false
+    var showsExtras = true
         set(value) {
             if (field != value) {
                 field = value
