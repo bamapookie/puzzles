@@ -110,6 +110,10 @@ const COL_POWERED: usize = 5;
 const COL_BARRIER: usize = 6;
 const COL_ERR: usize = 7;
 const NCOLOURS: usize = 8;
+/// After the puzzle's own colours the app supplies them again faded, for
+/// the rows shown again (`TILE_GHOST`), and then this one: what lies
+/// beyond the playing surface, which they are faded towards.
+const COL_OUTSIDE: usize = 2 * NCOLOURS;
 
 const PREF_UNLOCKED_LOOPS: usize = 0;
 
@@ -822,6 +826,22 @@ pub struct Ui {
     dragstarty: i32,
     dragged: bool,
     unlocked_loops: bool,
+    /// How many rows and columns of a wrapping grid are shown again past
+    /// each edge, faded: none unless the app has asked (`APP_EXTRAS_ON`).
+    ghost: i32,
+}
+
+/// How many rows a wrapping grid of this size shows again past each edge:
+/// one or two for a small one, up to six for a large one.
+fn ghost_rows(w: i32, h: i32) -> i32 {
+    match w.min(h) {
+        ..=5 => 1,
+        6..=8 => 2,
+        9..=12 => 3,
+        13..=20 => 4,
+        21..=30 => 5,
+        _ => 6,
+    }
 }
 
 pub struct DrawState {
@@ -833,6 +853,10 @@ pub struct DrawState {
     /// wires on the edge show.
     visible: Vec<u32>,
     to_draw: Vec<u32>,
+    /// As the UI's, once a redraw has seen it, and what is drawn of each
+    /// tile then: of the grid and `ghost` more on every side, row by row.
+    ghost: i32,
+    ghost_visible: Vec<u32>,
 }
 
 impl DrawState {
@@ -855,6 +879,9 @@ const TILE_ENDPOINT_SHIFT: u32 = 17;
 const TILE_WIRE_ON_EDGE_SHIFT: u32 = 19;
 const TILE_ROTATING: u32 = 1 << 27;
 const TILE_LOCKED: u32 = 1 << 28;
+/// A tile shown again past the edge of a wrapping grid, in the faded
+/// colours that follow the puzzle's own.
+const TILE_GHOST: u32 = 1 << 29;
 
 /// A point of a tile turned about its centre.
 fn rotated_coords(matrix: &[f32; 4], cx: f32, cy: f32, ix: f32, iy: f32) -> (f32, f32) {
@@ -921,18 +948,27 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, tile: u32, angle:
     let border_tl = lt - border_br;
     let barrier_outline_thick = (lt + 1) / 2;
 
-    let tx = WINDOW_OFFSET + ts * x + border_br;
-    let ty = WINDOW_OFFSET + ts * y + border_br;
+    // With rows shown again past the edges, every tile is drawn whole,
+    // those past the edges too, and in colours of their own.
+    let whole = ds.ghost > 0;
+    let sh = if tile & TILE_GHOST != 0 { NCOLOURS } else { 0 };
+
+    let tx = WINDOW_OFFSET + ts * (x + ds.ghost) + border_br;
+    let ty = WINDOW_OFFSET + ts * (y + ds.ghost) + border_br;
 
     // Only a strip shows of a tile outside the grid.
     let (mut clipx, mut clip_right) = (tx, tx + ts);
     let (mut clipy, mut clip_bottom) = (ty, ty + ts);
-    if x == -1 {
+    if whole {
+        // nothing to cut off
+    } else if x == -1 {
         clipx = clip_right - border_br - barrier_outline_thick;
     } else if x == ds.width {
         clip_right = clipx + border_tl + barrier_outline_thick;
     }
-    if y == -1 {
+    if whole {
+        // nor here
+    } else if y == -1 {
         clipy = clip_bottom - border_br - barrier_outline_thick;
     } else if y == ds.height {
         clip_bottom = clipy + border_tl + barrier_outline_thick;
@@ -942,33 +978,33 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, tile: u32, angle:
 
     dr.clip(clipx, clipy, clipw, cliph);
 
-    let bg = if tile & TILE_LOCKED != 0 { COL_LOCKED } else { COL_BACKGROUND } as i32;
+    let bg = if tile & TILE_LOCKED != 0 { COL_LOCKED + sh } else { COL_BACKGROUND + sh } as i32;
     dr.rect(clipx, clipy, clipw, cliph, bg);
 
     // The grid lines.
     {
-        let gridl = if x == -1 { tx + ts - border_br } else { tx };
-        let gridr = if x == ds.width { tx + border_tl } else { tx + ts };
-        let gridu = if y == -1 { ty + ts - border_br } else { ty };
-        let gridd = if y == ds.height { ty + border_tl } else { ty + ts };
-        let border = COL_BORDER as i32;
-        if x >= 0 {
+        let gridl = if x == -1 && !whole { tx + ts - border_br } else { tx };
+        let gridr = if x == ds.width && !whole { tx + border_tl } else { tx + ts };
+        let gridu = if y == -1 && !whole { ty + ts - border_br } else { ty };
+        let gridd = if y == ds.height && !whole { ty + border_tl } else { ty + ts };
+        let border = (COL_BORDER + sh) as i32;
+        if x >= 0 || whole {
             dr.rect(tx, gridu, border_tl, gridd - gridu, border);
         }
-        if y >= 0 {
+        if y >= 0 || whole {
             dr.rect(gridl, ty, gridr - gridl, border_tl, border);
         }
-        if x < ds.width {
+        if x < ds.width || whole {
             dr.rect(tx + ts - border_br, gridu, border_br, gridd - gridu, border);
         }
-        if y < ds.height {
+        if y < ds.height || whole {
             dr.rect(gridl, ty + ts - border_br, gridr - gridl, border_br, border);
         }
     }
 
     // The keyboard cursor: a frame inside the tile.
     if tile & TILE_KEYBOARD_CURSOR != 0 {
-        let cursorcol = if tile & TILE_LOCKED != 0 { COL_BACKGROUND } else { COL_LOCKED } as i32;
+        let cursorcol = if tile & TILE_LOCKED != 0 { COL_BACKGROUND + sh } else { COL_LOCKED + sh } as i32;
         let inset_outer = ts / 8;
         let inset_inner = inset_outer + lt;
         dr.rect(tx + inset_outer, ty + inset_outer, ts - 2 * inset_outer, ts - 2 * inset_outer, cursorcol);
@@ -992,11 +1028,11 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, tile: u32, angle:
         }
         for pass in 0..2 {
             let col = if pass == 0 || edgetype == 1 {
-                COL_WIRE
+                COL_WIRE + sh
             } else if edgetype == 2 {
-                COL_POWERED
+                COL_POWERED + sh
             } else {
-                COL_ERR
+                COL_ERR + sh
             };
             let halfwidth = if pass == 0 { 2 * lt - 1 } else { lt - 1 };
 
@@ -1035,9 +1071,9 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, tile: u32, angle:
 
     // The wires: all of them in black, then the coloured ones narrower
     // on top.
-    draw_wires(dr, cx, cy, radius, tile, 0xE, COL_WIRE, 2 * lt - 1, &matrix);
-    draw_wires(dr, cx, cy, radius, tile, 0x4, COL_POWERED, lt - 1, &matrix);
-    draw_wires(dr, cx, cy, radius, tile, 0x8, COL_ERR, lt - 1, &matrix);
+    draw_wires(dr, cx, cy, radius, tile, 0xE, COL_WIRE + sh, 2 * lt - 1, &matrix);
+    draw_wires(dr, cx, cy, radius, tile, 0x4, COL_POWERED + sh, lt - 1, &matrix);
+    draw_wires(dr, cx, cy, radius, tile, 0x8, COL_ERR + sh, lt - 1, &matrix);
 
     // The box in the middle of an endpoint.
     let endtype = (tile >> TILE_ENDPOINT_SHIFT) & 3;
@@ -1045,11 +1081,11 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, tile: u32, angle:
         for pass in 0..2 {
             let boxr = ts as f32 * 0.24f32 + (if pass == 0 { lt - 1 } else { 0 }) as f32;
             let col = if pass == 0 || endtype == 3 {
-                COL_WIRE
+                COL_WIRE + sh
             } else if endtype == 2 {
-                COL_POWERED
+                COL_POWERED + sh
             } else {
-                COL_ENDPOINT
+                COL_ENDPOINT + sh
             };
 
             let mut points = [1, 1, 1, -1, -1, -1, -1, 1];
@@ -1064,17 +1100,17 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, tile: u32, angle:
                 points[i] = (px + 0.5f32) as i32;
                 points[i + 1] = (py + 0.5f32) as i32;
             }
-            dr.polygon(&points, col as i32, COL_WIRE as i32);
+            dr.polygon(&points, col as i32, (COL_WIRE + sh) as i32);
         }
     }
 
     // Barriers along the grid lines: outlines first, then the red.
     for pass in 0..2 {
-        let (mut btl, mut bbr, mut col) = (border_tl, border_br, COL_BARRIER as i32);
+        let (mut btl, mut bbr, mut col) = (border_tl, border_br, (COL_BARRIER + sh) as i32);
         if pass == 0 {
             btl += barrier_outline_thick;
             bbr += barrier_outline_thick;
-            col = COL_WIRE as i32;
+            col = (COL_WIRE + sh) as i32;
         }
         let side = |d: u8| tile & ((d as u32) << TILE_BARRIER_SHIFT) != 0;
         let corner = |d: u8| tile & ((d as u32) << TILE_BARRIER_CORNER_SHIFT) != 0;
@@ -1682,6 +1718,7 @@ impl Game for Net {
             dragstarty: -1,
             dragged: false,
             unlocked_loops: true,
+            ghost: 0,
         };
         if let Some(state) = state {
             ui.cx = state.width / 2;
@@ -1770,6 +1807,22 @@ impl Game for Net {
         let mut cursor_hidden = false;
         let nullret = |cursor_hidden: bool| if cursor_hidden { Move::UiUpdate } else { Move::Unused };
 
+        // The app's own: whether to show a wrapping grid's rows again
+        // past its edges. The size of the puzzle changes with it, which
+        // the app knows to ask for again.
+        if button == ffi::APP_EXTRAS_ON || button == ffi::APP_EXTRAS_OFF {
+            let ghost = if button == ffi::APP_EXTRAS_ON && state.wrapping {
+                ghost_rows(state.width, state.height)
+            } else {
+                0
+            };
+            if ui.ghost == ghost {
+                return Move::NoEffect;
+            }
+            ui.ghost = ghost;
+            return Move::UiUpdate;
+        }
+
         let (mut tx, mut ty) = (-1, -1);
         let mut dir = 0u8;
         let mut action = Action::None;
@@ -1795,8 +1848,8 @@ impl Game for Net {
             let lt = line_thick(ts);
 
             // The click must be on a tile.
-            let x = x - (WINDOW_OFFSET + lt);
-            let y = y - (WINDOW_OFFSET + lt);
+            let x = x - (WINDOW_OFFSET + lt) - ui.ghost * ts;
+            let y = y - (WINDOW_OFFSET + lt) - ui.ghost * ts;
             tx = x / ts;
             ty = y / ts;
             let pressed = matches!(button, ffi::LEFT_BUTTON | ffi::MIDDLE_BUTTON | ffi::RIGHT_BUTTON);
@@ -2047,9 +2100,13 @@ impl Game for Net {
         Some(ret)
     }
 
-    fn compute_size(params: &Params, tilesize: i32, _ui: Option<&Ui>) -> (i32, i32) {
+    fn compute_size(params: &Params, tilesize: i32, ui: Option<&Ui>) -> (i32, i32) {
         let lt = line_thick(tilesize);
-        (WINDOW_OFFSET * 2 + tilesize * params.width + lt, WINDOW_OFFSET * 2 + tilesize * params.height + lt)
+        let ghost = 2 * ui.map_or(0, |ui| ui.ghost);
+        (
+            WINDOW_OFFSET * 2 + tilesize * (params.width + ghost) + lt,
+            WINDOW_OFFSET * 2 + tilesize * (params.height + ghost) + lt,
+        )
     }
 
     fn set_size(_dr: &mut Drawing, ds: &mut DrawState, _params: &Params, tilesize: i32) {
@@ -2085,6 +2142,8 @@ impl Game for Net {
             tilesize: 0, // not decided yet
             visible: vec![u32::MAX; ncells],
             to_draw: vec![0; ncells],
+            ghost: 0,
+            ghost_visible: Vec::new(),
         }
     }
 
@@ -2219,9 +2278,53 @@ impl Game for Net {
             }
         }
 
+        if ds.ghost != ui.ghost {
+            ds.ghost = ui.ghost;
+            let g = ds.ghost;
+            ds.ghost_visible = vec![u32::MAX; ((w + 2 * g) * (h + 2 * g)) as usize];
+            ds.visible.fill(u32::MAX);
+            if g > 0 {
+                // The margin round the rows shown again is beyond the
+                // playing surface too.
+                let ts = ds.tilesize;
+                let (aw, ah) = (
+                    WINDOW_OFFSET * 2 + ts * (w + 2 * g) + line_thick(ts),
+                    WINDOW_OFFSET * 2 + ts * (h + 2 * g) + line_thick(ts),
+                );
+                dr.rect(0, 0, aw, ah, COL_OUTSIDE as i32);
+                dr.update(0, 0, aw, ah);
+            }
+        }
+        if ds.ghost > 0 {
+            // Each tile of the grid with what the ring round the grid
+            // holds for it: on a grid that wraps, what shows past one
+            // edge belongs to the tile at the other.
+            let g = ds.ghost;
+            let mut whole = vec![0u32; (w * h) as usize];
+            for ry in -1..=h {
+                for rx in -1..=w {
+                    whole[(ry.rem_euclid(h) * w + rx.rem_euclid(w)) as usize] |= ds.to_draw[ds.index(rx, ry)];
+                }
+            }
+            for ey in -g..h + g {
+                for ex in -g..w + g {
+                    let mut curr = whole[(ey.rem_euclid(h) * w + ex.rem_euclid(w)) as usize];
+                    if ex < 0 || ey < 0 || ex >= w || ey >= h {
+                        curr = (curr & !TILE_KEYBOARD_CURSOR) | TILE_GHOST;
+                    }
+                    let i = ((ey + g) * (w + 2 * g) + ex + g) as usize;
+                    let prev = ds.ghost_visible[i];
+                    if prev != curr || (prev | curr) & TILE_ROTATING != 0 {
+                        draw_tile(dr, ds, ex, ey, curr, angle);
+                        ds.ghost_visible[i] = curr;
+                    }
+                }
+            }
+        }
+
         // Draw what has changed. A turning tile is drawn every time, and
         // once more when it stops.
-        for dy_ in -1..=h {
+        for dy_ in (-1..=h).filter(|_| ds.ghost == 0) {
             for dx_ in -1..=w {
                 let i = ds.index(dx_, dy_);
                 let (prev, curr) = (ds.visible[i], ds.to_draw[i]);
@@ -2282,7 +2385,9 @@ impl Game for Net {
         _params: &Params,
     ) -> Option<(i32, i32, i32, i32)> {
         let ts = ds.tilesize;
-        ui.cur_visible.then(|| (WINDOW_OFFSET + ts * ui.cur_x, WINDOW_OFFSET + ts * ui.cur_y, ts, ts))
+        let g = ui.ghost;
+        ui.cur_visible
+            .then(|| (WINDOW_OFFSET + ts * (ui.cur_x + g), WINDOW_OFFSET + ts * (ui.cur_y + g), ts, ts))
     }
 
     fn status(state: &State) -> i32 {
@@ -2617,7 +2722,62 @@ mod tests {
             tilesize: 32,
             visible: Vec::new(),
             to_draw: Vec::new(),
+            ghost: 0,
+            ghost_visible: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_app_can_have_a_wrapping_grid_shown_again_past_its_edges() {
+        // The app's own; the original has nothing like it.
+        let mut s = Session::new(&net, Some("5x5w"), "ghost");
+        let (ts, w0, h0) = s.fit(400, 400, false, 1.0);
+        let before = s.save();
+        s.key(-1, -1, ffi::APP_EXTRAS_ON);
+        // One more row on every side at this size, in the same space.
+        let (ts1, w1, h1) = s.fit(w0 + 2 * ts, h0 + 2 * ts, false, 1.0);
+        assert_eq!((ts1, w1, h1), (ts, w0 + 2 * ts, h0 + 2 * ts));
+        // They are drawn in the colours past the puzzle's own.
+        let log = s.transcript();
+        let drawn = &log[log.rfind("size ").unwrap()..];
+        let colours = |line: &str| -> Vec<usize> {
+            let mut words = line.split(' ');
+            match words.next() {
+                Some("rect") => words.skip(4).take(1).map(|v| v.parse().unwrap()).collect(),
+                Some("poly") => words.take(2).map(|v| v.parse().unwrap()).collect(),
+                _ => Vec::new(),
+            }
+        };
+        let used: Vec<usize> = drawn.lines().flat_map(colours).collect();
+        assert!(used.iter().any(|&c| c >= NCOLOURS) && used.iter().any(|&c| c < NCOLOURS));
+        assert!(used.iter().all(|&c| c <= COL_OUTSIDE));
+        assert!(drawn.contains(&format!("rect 0 0 {w1} {h1} {COL_OUTSIDE}")));
+
+        // A touch on them does nothing; one on the grid lands a tile
+        // further in than before.
+        let at = |tile: i32| WINDOW_OFFSET + ts * tile + ts / 2;
+        for button in [ffi::LEFT_BUTTON, ffi::LEFT_RELEASE] {
+            s.key(at(0), at(2), button);
+        }
+        assert_eq!(s.save(), before);
+        let mut plain = Session::new(&net, Some("5x5w"), "ghost");
+        plain.fit(400, 400, false, 1.0);
+        for button in [ffi::LEFT_BUTTON, ffi::LEFT_RELEASE] {
+            s.key(at(1), at(3), button);
+            plain.key(at(0), at(2), button);
+        }
+        assert_ne!(s.save(), before);
+        assert_eq!(s.save(), plain.save());
+
+        // Taken away again, the size is as it was.
+        s.key(-1, -1, ffi::APP_EXTRAS_OFF);
+        assert_eq!(s.fit(400, 400, false, 1.0), (ts, w0, h0));
+
+        // A grid that does not wrap has nothing to show.
+        let mut flat = Session::new(&net, Some("5x5"), "ghost");
+        let size = flat.fit(400, 400, false, 1.0);
+        flat.key(-1, -1, ffi::APP_EXTRAS_ON);
+        assert_eq!(flat.fit(400, 400, false, 1.0), size);
     }
 
     /// A 3x3 grid in its solved position: a tree with the T-pieces down

@@ -21,6 +21,7 @@ import dev.binaryinfinity.puzzles.engine.EngineEvents
 import dev.binaryinfinity.puzzles.engine.GameEngine
 import dev.binaryinfinity.puzzles.engine.Keys
 import dev.binaryinfinity.puzzles.ui.theme.BasePalette
+import dev.binaryinfinity.puzzles.ui.theme.Themes
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -77,6 +78,55 @@ class PuzzleView(context: Context) : View(context) {
         }
 
     /**
+     * When true the puzzle answers [Keys.APP_EXTRAS_ON] by drawing more
+     * round the board than the board itself (Net: the rows of a wrapping
+     * grid again, faded). The board is still what is fitted to the screen
+     * and what dragging stops at; the rest shows wherever there is room.
+     */
+    var showsExtras = false
+        set(value) {
+            if (field != value) {
+                field = value
+                relayout(resetPan = false)
+            }
+        }
+
+    /** How far what the puzzle draws reaches beyond the board on every side, in pixels. */
+    private var overdraw = 0
+
+    /**
+     * Sizes the puzzle so that its board fits [wantW] by [wantH], and
+     * returns the board's width, height and tile size. With extras the
+     * puzzle draws on a larger area, [overdraw] more on each side: it is
+     * asked its size without them, then with, to learn how many tiles
+     * they add, and then given room for those at the board's tile size.
+     */
+    private fun sizeBoard(e: GameEngine, wantW: Int, wantH: Int): IntArray {
+        overdraw = 0
+        if (!showsExtras) return e.size(wantW, wantH)
+        e.key(-1, -1, Keys.APP_EXTRAS_OFF)
+        val board = e.size(wantW, wantH)
+        if (e.key(-1, -1, Keys.APP_EXTRAS_ON) != Keys.RESULT_SOME_EFFECT) return board
+        val all = e.size(wantW, wantH)
+        val tile = board[2]
+        val rows = if (tile > 0 && all[2] > 0) {
+            ((all[0].toFloat() / all[2] - board[0].toFloat() / tile) / 2).roundToInt()
+        } else {
+            0
+        }
+        if (rows > 0) {
+            val grown = e.size(board[0] + 2 * rows * tile, board[1] + 2 * rows * tile)
+            if (grown[2] == tile) {
+                overdraw = (grown[0] - board[0]) / 2
+                return board
+            }
+        }
+        // It did not come out as expected: do without.
+        e.key(-1, -1, Keys.APP_EXTRAS_OFF)
+        return e.size(wantW, wantH)
+    }
+
+    /**
      * Tells the puzzle that taps are coming, so that it shows what only
      * they can use. It forgets with each new game, and is told again; a
      * tap off the board does nothing else. Returns whether it drew.
@@ -116,6 +166,13 @@ class PuzzleView(context: Context) : View(context) {
     private var theme: BasePalette? = null
     private val replayer = DrawReplayer()
     private var background = Palette.DARK_BACKGROUND
+
+    /**
+     * What shows round the puzzle. Where the puzzle draws past its board
+     * (a wrapping Net's rows again) that is the theme's colour for beyond
+     * the playing surface, which those rows are faded towards.
+     */
+    private fun surround(): Int = theme?.takeIf { overdraw > 0 }?.let { Themes.outside(it) } ?: background
 
     // Layout state, all in pixels.
     private var puzzleW = 0
@@ -196,7 +253,7 @@ class PuzzleView(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         replayer.resize(width, height)
         if (e == null) {
-            replayer.clear(background)
+            replayer.clear(surround())
             invalidate()
             return
         }
@@ -207,7 +264,7 @@ class PuzzleView(context: Context) : View(context) {
         val relX = if (puzzleW > 0) (focusX - originX) / puzzleW else 0.5f
         val relY = if (puzzleH > 0) (focusY - originY) / puzzleH else 0.5f
 
-        val s = e.size((availW * zoom).roundToInt(), (availH * zoom).roundToInt())
+        val s = sizeBoard(e, (availW * zoom).roundToInt(), (availH * zoom).roundToInt())
         puzzleW = s[0]
         puzzleH = s[1]
         tileSize = s[2]
@@ -250,13 +307,13 @@ class PuzzleView(context: Context) : View(context) {
 
     private fun redrawAll() {
         val e = liveEngine() ?: return
-        replayer.originX = originX
-        replayer.originY = originY
-        e.setViewport(-originX, -originY, width, height, true)
+        replayer.originX = originX - overdraw
+        replayer.originY = originY - overdraw
+        e.setViewport(overdraw - originX, overdraw - originY, width, height, true)
         // Anything queued was for the old viewport. It is about to be
         // painted over, but replay it so blitter bookkeeping stays right.
         e.takeDraw()?.let { replayer.replay(it) }
-        replayer.clear(background)
+        replayer.clear(surround())
         e.redraw(true)
         flush()
     }
@@ -295,8 +352,8 @@ class PuzzleView(context: Context) : View(context) {
     private fun followCursor() {
         if (zoom <= 1f) return
         val c = liveEngine()?.cursor() ?: return
-        val left = c[0] + originX
-        val top = c[1] + originY
+        val left = c[0] + originX - overdraw
+        val top = c[1] + originY - overdraw
         val right = left + c[2]
         val bottom = top + c[3]
         val margin = tileSize
@@ -325,7 +382,12 @@ class PuzzleView(context: Context) : View(context) {
         if (events and EngineEvents.TIMER_OFF != 0) stopTimer()
         if (events and EngineEvents.STATE_CHANGED != 0) {
             minimapChanged()
-            // A new game has forgotten about taps.
+            // A new game has forgotten about the extras, and is the size
+            // it is without them.
+            if (showsExtras && e.key(-1, -1, Keys.APP_EXTRAS_ON) == Keys.RESULT_SOME_EFFECT) {
+                relayout(resetPan = false)
+            }
+            // And about taps.
             if (announceTaps()) {
                 e.takeDraw()?.let {
                     replayer.replay(it)
@@ -339,7 +401,7 @@ class PuzzleView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val b = replayer.bitmap
         if (b == null || b.isRecycled) {
-            canvas.drawColor(background)
+            canvas.drawColor(surround())
         } else {
             canvas.drawBitmap(b, 0f, 0f, null)
         }
@@ -667,8 +729,8 @@ class PuzzleView(context: Context) : View(context) {
         },
     ).apply { isQuickScaleEnabled = false }
 
-    private fun puzzleX(x: Float) = x.roundToInt() - originX
-    private fun puzzleY(y: Float) = y.roundToInt() - originY
+    private fun puzzleX(x: Float) = x.roundToInt() - originX + overdraw
+    private fun puzzleY(y: Float) = y.roundToInt() - originY + overdraw
 
     /**
      * Before a touch that is to put the held value down: lets go of whatever

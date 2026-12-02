@@ -2892,8 +2892,19 @@ mod tests {
         let dir = std::path::PathBuf::from(dir);
         let play = std::env::var("PUZZLES_PREVIEW_PLAY").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
         for (name, game) in C_NAMES.iter().zip(rust_games()) {
-            let mut s = Session::new(game, None, "preview");
+            // `PUZZLES_PREVIEW_ONLY` names one puzzle to write, and
+            // `PUZZLES_PREVIEW_PARAMS` then gives its settings.
+            let only = std::env::var("PUZZLES_PREVIEW_ONLY").ok();
+            if only.as_deref().is_some_and(|only| only != name.trim_start_matches("cref_")) {
+                continue;
+            }
+            let params = only.and_then(|_| std::env::var("PUZZLES_PREVIEW_PARAMS").ok());
+            let mut s = Session::new(game, params.as_deref(), "preview");
             s.run(7, play, "");
+            if std::env::var_os("PUZZLES_PREVIEW_EXTRAS").is_some() {
+                // What only the app asks for (see `ffi::APP_EXTRAS_ON`).
+                s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+            }
             // A new size makes the puzzle draw everything again.
             s.fit(i32::MAX, i32::MAX, false, 1.0);
             let name = name.trim_start_matches("cref_");
