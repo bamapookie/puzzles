@@ -119,12 +119,14 @@ pub fn now() -> f64 {
 /// # Safety
 /// `randseed` and `randseedsize` must be writable.
 pub unsafe extern "C" fn get_random_seed(randseed: *mut *mut c_void, randseedsize: *mut c_int) {
-    let size = core::mem::size_of::<sys::Timespec>();
-    let ts = sys::c_alloc(size) as *mut sys::Timespec;
-    ts.write(sys::Timespec { tv_sec: 0, tv_nsec: 0 });
-    sys::clock_gettime(sys::CLOCK_REALTIME, ts);
-    *randseed = ts as *mut c_void;
-    *randseedsize = size as c_int;
+    unsafe {
+        let size = core::mem::size_of::<sys::Timespec>();
+        let ts = sys::c_alloc(size) as *mut sys::Timespec;
+        ts.write(sys::Timespec { tv_sec: 0, tv_nsec: 0 });
+        sys::clock_gettime(sys::CLOCK_REALTIME, ts);
+        *randseed = ts as *mut c_void;
+        *randseedsize = size as c_int;
+    }
 }
 
 // ----------------------------------------------------------------------

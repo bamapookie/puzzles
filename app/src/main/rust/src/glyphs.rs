@@ -14,6 +14,11 @@
 //! middle. A puzzle says which of its text is of that kind by drawing it
 //! as a label (`Drawing::label`).
 
+// This module is still in C's shape: nearly every function is an `unsafe
+// fn` over raw pointers, whose whole body would sit in one `unsafe`
+// block and say no more for it.
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use crate::drawing::{draw_circle, draw_polygon, draw_rect, draw_thick_circle, draw_thick_line, plain_text};
 use crate::ffi::{self, drawing};
 use alloc::vec::Vec;

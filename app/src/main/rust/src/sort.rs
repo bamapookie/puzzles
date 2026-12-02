@@ -57,9 +57,11 @@ mod tests {
     /// Compares pairs by their first halves only, so that the second
     /// halves show where equal elements ended up.
     unsafe extern "C" fn c_cmp(a: *const c_void, b: *const c_void, ctx: *mut c_void) -> c_int {
-        *(ctx as *mut usize) += 1;
-        let (a, b) = (*(a as *const [i32; 2]), *(b as *const [i32; 2]));
-        (a[0] > b[0]) as c_int - (a[0] < b[0]) as c_int
+        unsafe {
+            *(ctx as *mut usize) += 1;
+            let (a, b) = (*(a as *const [i32; 2]), *(b as *const [i32; 2]));
+            (a[0] > b[0]) as c_int - (a[0] < b[0]) as c_int
+        }
     }
 
     #[test]

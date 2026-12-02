@@ -1,16 +1,19 @@
 //! Rust port of Simon Tatham's Portable Puzzle Collection.
 //!
 //! The collection was moved from C to Rust one module at a time. Each ported
-//! module exports the same C symbols as the file it replaced, so whatever C
+//! module exported the same C symbols as the file it replaced, so whatever C
 //! was left could not tell the difference, and the build simply left the C
 //! file out. Now none is left: the app's front end (`frontend`, `jni`,
-//! `generator`) is Rust as well. Every port is checked against the
-//! original: see `docs/RUST_PORT.md`.
+//! `generator`) is Rust as well, and the library exports only what the JVM
+//! and the generator process start from. The tests still build the original
+//! C and play it side by side with every port: see `docs/RUST_PORT.md`. What
+//! the tests' C front end calls keeps its C name in the test build alone.
 //!
 //! The library is `no_std` so that it adds nothing to the app but the code
 //! itself; memory comes from the C allocator, which lets C free what Rust
 //! allocates and the other way round.
 
+#![deny(unsafe_op_in_unsafe_fn)]
 #![cfg_attr(not(test), no_std)]
 // The ports are meant to be read side by side with the C they replace, so
 // these purely stylistic lints give way to keeping the same shape.
@@ -84,37 +87,41 @@ mod runtime {
 
     unsafe impl GlobalAlloc for CAllocator {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            if layout.align() <= MALLOC_ALIGN {
-                sys::malloc(layout.size()) as *mut u8
-            } else {
-                let mut out = core::ptr::null_mut();
-                if sys::posix_memalign(
-                    &mut out,
-                    layout.align().max(core::mem::size_of::<usize>()),
-                    layout.size(),
-                ) != 0
-                {
-                    return core::ptr::null_mut();
+            unsafe {
+                if layout.align() <= MALLOC_ALIGN {
+                    sys::malloc(layout.size()) as *mut u8
+                } else {
+                    let mut out = core::ptr::null_mut();
+                    if sys::posix_memalign(
+                        &mut out,
+                        layout.align().max(core::mem::size_of::<usize>()),
+                        layout.size(),
+                    ) != 0
+                    {
+                        return core::ptr::null_mut();
+                    }
+                    out as *mut u8
                 }
-                out as *mut u8
             }
         }
 
         unsafe fn dealloc(&self, ptr: *mut u8, _layout: Layout) {
-            sys::free(ptr as *mut core::ffi::c_void)
+            unsafe { sys::free(ptr as *mut core::ffi::c_void) }
         }
 
         unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-            if layout.align() <= MALLOC_ALIGN {
-                sys::realloc(ptr as *mut core::ffi::c_void, new_size) as *mut u8
-            } else {
-                let new_layout = Layout::from_size_align_unchecked(new_size, layout.align());
-                let new_ptr = self.alloc(new_layout);
-                if !new_ptr.is_null() {
-                    core::ptr::copy_nonoverlapping(ptr, new_ptr, layout.size().min(new_size));
-                    self.dealloc(ptr, layout);
+            unsafe {
+                if layout.align() <= MALLOC_ALIGN {
+                    sys::realloc(ptr as *mut core::ffi::c_void, new_size) as *mut u8
+                } else {
+                    let new_layout = Layout::from_size_align_unchecked(new_size, layout.align());
+                    let new_ptr = self.alloc(new_layout);
+                    if !new_ptr.is_null() {
+                        core::ptr::copy_nonoverlapping(ptr, new_ptr, layout.size().min(new_size));
+                        self.dealloc(ptr, layout);
+                    }
+                    new_ptr
                 }
-                new_ptr
             }
         }
     }

@@ -70,14 +70,16 @@ impl CHost {
     /// may be null, if nothing will be drawn) its functions, taking
     /// `handle`; all must outlive the host.
     pub unsafe fn new(fe: *mut frontend, api: *const DrawingApi, handle: *mut c_void) -> CHost {
-        if !api.is_null() {
-            assert!(
-                (*api).version == DRAWING_API_VERSION,
-                "Drawing API version mismatch: expected: {DRAWING_API_VERSION}, actual: {}",
-                (*api).version
-            );
+        unsafe {
+            if !api.is_null() {
+                assert!(
+                    (*api).version == DRAWING_API_VERSION,
+                    "Drawing API version mismatch: expected: {DRAWING_API_VERSION}, actual: {}",
+                    (*api).version
+                );
+            }
+            CHost { fe, api, dr: drawing { api: api as *const c_void, handle }, blitters: Vec::new() }
         }
-        CHost { fe, api, dr: drawing { api: api as *const c_void, handle }, blitters: Vec::new() }
     }
 
     fn api(&self) -> &DrawingApi {

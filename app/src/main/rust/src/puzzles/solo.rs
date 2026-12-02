@@ -4046,14 +4046,16 @@ mod tests {
     type Snapshot = (Vec<u8>, Vec<bool>, bool, bool);
 
     unsafe fn c_snapshot(state: *const ffi::game_state) -> Snapshot {
-        let s = &*(state as *const CState);
-        let cr = s.cr as usize;
-        (
-            core::slice::from_raw_parts(s.grid, cr * cr).to_vec(),
-            core::slice::from_raw_parts(s.pencil, cr * cr * cr).to_vec(),
-            s.completed,
-            s.cheated,
-        )
+        unsafe {
+            let s = &*(state as *const CState);
+            let cr = s.cr as usize;
+            (
+                core::slice::from_raw_parts(s.grid, cr * cr).to_vec(),
+                core::slice::from_raw_parts(s.pencil, cr * cr * cr).to_vec(),
+                s.completed,
+                s.cheated,
+            )
+        }
     }
 
     fn snapshot(state: &State) -> Snapshot {
@@ -4065,17 +4067,21 @@ mod tests {
     type Fixed = (usize, bool, bool, Vec<Vec<usize>>, Option<Vec<Vec<usize>>>, Option<Vec<u8>>, Vec<bool>);
 
     unsafe fn c_blocks(b: *const CBlocks) -> Vec<Vec<usize>> {
-        let b = &*b;
-        let which = core::slice::from_raw_parts(b.whichblock, b.area as usize);
-        (0..b.nr_blocks as usize)
-            .map(|i| {
-                let n = *b.nr_squares.add(i) as usize;
-                let squares: Vec<usize> =
-                    core::slice::from_raw_parts(*b.blocks.add(i), n).iter().map(|&s| s as usize).collect();
-                assert!(squares.iter().all(|&s| which[s] as usize == i));
-                squares
-            })
-            .collect()
+        unsafe {
+            let b = &*b;
+            let which = core::slice::from_raw_parts(b.whichblock, b.area as usize);
+            (0..b.nr_blocks as usize)
+                .map(|i| {
+                    let n = *b.nr_squares.add(i) as usize;
+                    let squares: Vec<usize> = core::slice::from_raw_parts(*b.blocks.add(i), n)
+                        .iter()
+                        .map(|&s| s as usize)
+                        .collect();
+                    assert!(squares.iter().all(|&s| which[s] as usize == i));
+                    squares
+                })
+                .collect()
+        }
     }
 
     fn c_fixed(p: &str, desc: &str) -> Fixed {

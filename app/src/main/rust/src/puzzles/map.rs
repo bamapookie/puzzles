@@ -2595,14 +2595,16 @@ mod tests {
     type Snapshot = (Vec<i32>, Vec<i32>, bool, bool);
 
     unsafe fn c_snapshot(state: *const ffi::game_state) -> Snapshot {
-        let s = &*(state as *const CState);
-        let n = s.p[2] as usize;
-        (
-            core::slice::from_raw_parts(s.colouring, n).to_vec(),
-            core::slice::from_raw_parts(s.pencil, n).to_vec(),
-            s.completed,
-            s.cheated,
-        )
+        unsafe {
+            let s = &*(state as *const CState);
+            let n = s.p[2] as usize;
+            (
+                core::slice::from_raw_parts(s.colouring, n).to_vec(),
+                core::slice::from_raw_parts(s.pencil, n).to_vec(),
+                s.completed,
+                s.cheated,
+            )
+        }
     }
 
     fn snapshot(state: &State) -> Snapshot {

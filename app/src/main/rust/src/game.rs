@@ -5,6 +5,11 @@
 //! mid-end expects, taking care of ownership and of converting strings.
 //! `export_game!` then publishes that table under the puzzle's C name.
 
+// This module is still in C's shape: nearly every function is an `unsafe
+// fn` over raw pointers, whose whole body would sit in one `unsafe`
+// block and say no more for it.
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use crate::ffi;
 use crate::random::RandomState;
 use crate::sys;

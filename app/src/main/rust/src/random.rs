@@ -8,8 +8,7 @@
 //! The C symbols exported at the bottom of this file replace `random.c`
 //! entirely.
 
-use crate::sys;
-use core::ffi::{c_char, c_int, c_uchar, c_ulong, c_void};
+use core::ffi::{c_int, c_ulong};
 
 /// SHA-1 state, laid out exactly as `SHA_State` in `puzzles.h` because C code
 /// (Mines' grid obfuscation) declares these on its own stack.
@@ -337,107 +336,6 @@ impl RandomState {
     }
 }
 
-// ---------------------------------------------------------------------------
-// C interface: the functions `random.c` used to provide.
-
-unsafe fn bytes<'a>(p: *const c_void, len: c_int) -> &'a [u8] {
-    if p.is_null() || len <= 0 {
-        &[]
-    } else {
-        core::slice::from_raw_parts(p as *const u8, len as usize)
-    }
-}
-
-fn boxed(state: RandomState) -> *mut RandomState {
-    unsafe {
-        let p = sys::c_alloc(core::mem::size_of::<RandomState>()) as *mut RandomState;
-        p.write(state);
-        p
-    }
-}
-
-/// # Safety
-/// `s` must point to writable storage for a `SHA_State`.
-#[no_mangle]
-pub unsafe extern "C" fn SHA_Init(s: *mut Sha1) {
-    s.write(Sha1::new());
-}
-
-/// # Safety
-/// `s` must have been initialised with `SHA_Init`; `p` must point to `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn SHA_Bytes(s: *mut Sha1, p: *const c_void, len: c_int) {
-    (*s).update(bytes(p, len));
-}
-
-/// # Safety
-/// `s` must have been initialised with `SHA_Init`; `output` must have room for 20 bytes.
-#[no_mangle]
-pub unsafe extern "C" fn SHA_Final(s: *mut Sha1, output: *mut c_uchar) {
-    let digest = (*s).finish();
-    core::ptr::copy_nonoverlapping(digest.as_ptr(), output, 20);
-}
-
-/// # Safety
-/// `p` must point to `len` bytes; `output` must have room for 20 bytes. The two may overlap.
-#[no_mangle]
-pub unsafe extern "C" fn SHA_Simple(p: *const c_void, len: c_int, output: *mut c_uchar) {
-    let digest = Sha1::digest(bytes(p, len));
-    core::ptr::copy_nonoverlapping(digest.as_ptr(), output, 20);
-}
-
-/// # Safety
-/// `seed` must point to `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn random_new(seed: *const c_char, len: c_int) -> *mut RandomState {
-    boxed(RandomState::new(bytes(seed as *const c_void, len)))
-}
-
-/// # Safety
-/// `tocopy` must be a live state from this module.
-#[no_mangle]
-pub unsafe extern "C" fn random_copy(tocopy: *mut RandomState) -> *mut RandomState {
-    boxed((*tocopy).clone())
-}
-
-/// # Safety
-/// `state` must be a live state from this module.
-#[no_mangle]
-pub unsafe extern "C" fn random_bits(state: *mut RandomState, bits: c_int) -> c_ulong {
-    (*state).bits(bits)
-}
-
-/// # Safety
-/// `state` must be a live state from this module.
-#[no_mangle]
-pub unsafe extern "C" fn random_upto(state: *mut RandomState, limit: c_ulong) -> c_ulong {
-    (*state).upto(limit)
-}
-
-/// # Safety
-/// `state` must be null or a state from this module that is not used again.
-#[no_mangle]
-pub unsafe extern "C" fn random_free(state: *mut RandomState) {
-    sys::free(state as *mut c_void);
-}
-
-/// Returns a string the caller releases with `sfree`.
-///
-/// # Safety
-/// `state` must be a live state from this module.
-#[no_mangle]
-pub unsafe extern "C" fn random_state_encode(state: *mut RandomState) -> *mut c_char {
-    sys::c_string(&(*state).encode())
-}
-
-/// # Safety
-/// `input` must be a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn random_state_decode(input: *const c_char) -> *mut RandomState {
-    let text = core::ffi::CStr::from_ptr(input).to_bytes();
-    boxed(RandomState::decode(text))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,7 +502,8 @@ mod tests {
 #[cfg(all(test, feature = "c-reference"))]
 mod reference_tests {
     use super::*;
-    use core::ffi::CStr;
+    use crate::sys;
+    use core::ffi::{c_char, c_uchar, c_void, CStr};
 
     extern "C" {
         fn cref_SHA_Init(s: *mut Sha1);

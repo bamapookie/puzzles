@@ -191,17 +191,19 @@ mod tests {
     }
 
     unsafe extern "C" fn c_neighbour(vertex: c_int, ctx: *mut c_void) -> c_int {
-        let ctx = &mut *(ctx as *mut Ctx);
-        if vertex >= 0 {
-            ctx.vertex = vertex as usize;
-            ctx.pos = 0;
+        unsafe {
+            let ctx = &mut *(ctx as *mut Ctx);
+            if vertex >= 0 {
+                ctx.vertex = vertex as usize;
+                ctx.pos = 0;
+            }
+            let list = &ctx.adjacency[ctx.vertex];
+            if ctx.pos >= list.len() {
+                return -1;
+            }
+            ctx.pos += 1;
+            list[ctx.pos - 1]
         }
-        let list = &ctx.adjacency[ctx.vertex];
-        if ctx.pos >= list.len() {
-            return -1;
-        }
-        ctx.pos += 1;
-        list[ctx.pos - 1]
     }
 
     fn random_graph(rs: &mut RandomState, n: usize, edges: usize) -> Vec<Vec<i32>> {
