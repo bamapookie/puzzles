@@ -10,15 +10,17 @@ They are made from [../UPSTREAM_BUGS.md](../UPSTREAM_BUGS.md), after every entry
 |---|---|---|
 | [tatham-1-memory-safety.md](tatham-1-memory-safety.md) | Simon Tatham | 27 |
 | [tatham-2-wrong-results.md](tatham-2-wrong-results.md) | Simon Tatham | 38 |
-| [tatham-3-hangs-and-limits.md](tatham-3-hangs-and-limits.md) | Simon Tatham | 34 |
+| [tatham-3-hangs-at-small-sizes.md](tatham-3-hangs-at-small-sizes.md) | Simon Tatham | 17 |
+| [tatham-4-limits-at-large-sizes.md](tatham-4-limits-at-large-sizes.md) | Simon Tatham | 17 |
 | [boyle-issues.md](boyle-issues.md) | Chris Boyle | 7 |
 
 ## Before sending
 
 - **Simon Tatham** takes reports by email, with patches where there are any; his puzzles page says
-  how. Memory safety first; the third part is mostly limits on size that he may well consider
-  working as designed, and could be cut down to the real hangs at small sizes (17, 19, 23, 26, 28,
-  67, 69, 73, 93).
+  how. Memory safety first. Part 3 holds the hangs at small sizes and
+  some small faults, which are likely to be taken. Part 4 holds the limits that only show on very
+  large boards, which he may well consider working as designed: it could be sent later, cut down,
+  or not at all.
 - **Chris Boyle's port** takes issues on GitHub. One issue for each item is suggested.
 - The patches in [patches/](patches/) are each vendored file's whole diff from the copy this project
   started from (Chris Boyle's `6b32b3fa`, which merged Simon Tatham's `790f585`) to this
