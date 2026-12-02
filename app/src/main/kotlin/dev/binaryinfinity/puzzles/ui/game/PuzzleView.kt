@@ -21,6 +21,7 @@ import dev.binaryinfinity.puzzles.engine.EngineEvents
 import dev.binaryinfinity.puzzles.engine.GameEngine
 import dev.binaryinfinity.puzzles.engine.Keys
 import dev.binaryinfinity.puzzles.ui.theme.BasePalette
+import dev.binaryinfinity.puzzles.ui.theme.Themes
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -166,6 +167,13 @@ class PuzzleView(context: Context) : View(context) {
     private val replayer = DrawReplayer()
     private var background = Palette.DARK_BACKGROUND
 
+    /**
+     * What shows round the puzzle. Where the puzzle draws past its board
+     * (a wrapping Net's rows again) that is the theme's colour for beyond
+     * the playing surface, which those rows are faded towards.
+     */
+    private fun surround(): Int = theme?.takeIf { overdraw > 0 }?.let { Themes.outside(it) } ?: background
+
     // Layout state, all in pixels.
     private var puzzleW = 0
     private var puzzleH = 0
@@ -245,7 +253,7 @@ class PuzzleView(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         replayer.resize(width, height)
         if (e == null) {
-            replayer.clear(background)
+            replayer.clear(surround())
             invalidate()
             return
         }
@@ -305,7 +313,7 @@ class PuzzleView(context: Context) : View(context) {
         // Anything queued was for the old viewport. It is about to be
         // painted over, but replay it so blitter bookkeeping stays right.
         e.takeDraw()?.let { replayer.replay(it) }
-        replayer.clear(background)
+        replayer.clear(surround())
         e.redraw(true)
         flush()
     }
@@ -393,7 +401,7 @@ class PuzzleView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val b = replayer.bitmap
         if (b == null || b.isRecycled) {
-            canvas.drawColor(background)
+            canvas.drawColor(surround())
         } else {
             canvas.drawBitmap(b, 0f, 0f, null)
         }

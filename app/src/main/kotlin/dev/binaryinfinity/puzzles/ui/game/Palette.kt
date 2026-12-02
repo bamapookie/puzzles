@@ -14,7 +14,7 @@ object Palette {
     private const val DERIVATION_BACKGROUND = 0xFFE9E7E2.toInt()
 
     /** Shown before there is a puzzle to ask. */
-    const val DARK_BACKGROUND = 0xFF101114.toInt()
+    const val DARK_BACKGROUND = 0xFF202226.toInt()
 
     /** The colours of [engine]'s puzzle in the theme [base]. */
     fun resolve(engine: GameEngine, base: BasePalette): IntArray {

@@ -124,7 +124,10 @@ done, dark and light squares, and ten colours for things told apart by colour), 
 `app/src/main/assets/palette_roles.json` says for each puzzle which of them each of its colours
 is: a base colour, a bevel worked out from the background (`HI`, `LO`), a fixed colour, or a mix
 of two (`BG~INK:25` is a quarter of the way from the background to the ink). `L|D` gives one
-answer for a light background and another for a dark one. `Themes.apply` does the sum.
+answer for a light background and another for a dark one. `OUT` is what lies beyond the playing
+surface (black in a dark theme, whose own background is a dark grey so that the two differ; the
+background darkened in a light one), and `@3:50` is the list's colour 3 half seen through over it:
+a wrapping Net's rows shown again past its edges are drawn so. `Themes.apply` does the sum.
 
 The themes the app comes with are in `app/src/main/assets/palettes.json`, a light and a dark form
 of each. "Material You" takes the structural colours from the app's own colour scheme, and

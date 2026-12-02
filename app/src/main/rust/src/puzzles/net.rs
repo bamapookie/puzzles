@@ -110,6 +110,10 @@ const COL_POWERED: usize = 5;
 const COL_BARRIER: usize = 6;
 const COL_ERR: usize = 7;
 const NCOLOURS: usize = 8;
+/// After the puzzle's own colours the app supplies them again faded, for
+/// the rows shown again (`TILE_GHOST`), and then this one: what lies
+/// beyond the playing surface, which they are faded towards.
+const COL_OUTSIDE: usize = 2 * NCOLOURS;
 
 const PREF_UNLOCKED_LOOPS: usize = 0;
 
@@ -2279,6 +2283,17 @@ impl Game for Net {
             let g = ds.ghost;
             ds.ghost_visible = vec![u32::MAX; ((w + 2 * g) * (h + 2 * g)) as usize];
             ds.visible.fill(u32::MAX);
+            if g > 0 {
+                // The margin round the rows shown again is beyond the
+                // playing surface too.
+                let ts = ds.tilesize;
+                let (aw, ah) = (
+                    WINDOW_OFFSET * 2 + ts * (w + 2 * g) + line_thick(ts),
+                    WINDOW_OFFSET * 2 + ts * (h + 2 * g) + line_thick(ts),
+                );
+                dr.rect(0, 0, aw, ah, COL_OUTSIDE as i32);
+                dr.update(0, 0, aw, ah);
+            }
         }
         if ds.ghost > 0 {
             // Each tile of the grid with what the ring round the grid
@@ -2735,7 +2750,8 @@ mod tests {
         };
         let used: Vec<usize> = drawn.lines().flat_map(colours).collect();
         assert!(used.iter().any(|&c| c >= NCOLOURS) && used.iter().any(|&c| c < NCOLOURS));
-        assert!(used.iter().all(|&c| c < 2 * NCOLOURS));
+        assert!(used.iter().all(|&c| c <= COL_OUTSIDE));
+        assert!(drawn.contains(&format!("rect 0 0 {w1} {h1} {COL_OUTSIDE}")));
 
         // A touch on them does nothing; one on the grid lands a tile
         // further in than before.

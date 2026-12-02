@@ -25,6 +25,9 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 ALIGN_VCENTRE, ALIGN_HCENTRE, ALIGN_HRIGHT = 0x100, 0x001, 0x002
+# How much black goes into a light background to make OUT, in percent (Themes.kt has the same).
+OUTSIDE_LIGHT = 35
+
 FONTS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -40,6 +43,7 @@ def font(size):
 
 class Painter:
     def __init__(self, scale):
+        self.surround = None
         self.scale = scale
         self.colours = []
         self.image = None
@@ -54,7 +58,7 @@ class Painter:
 
     def resize(self, w, h):
         s = self.scale
-        background = self.colours[0] if self.colours else (255, 255, 255)
+        background = self.surround or (self.colours[0] if self.colours else (255, 255, 255))
         self.image = Image.new("RGB", (max(1, w * s), max(1, h * s)), background)
         self.draw = ImageDraw.Draw(self.image)
         self.clip = None
@@ -179,6 +183,11 @@ def is_dark(c):
     return 299 * c[0] + 587 * c[1] + 114 * c[2] < 128 * 1000
 
 
+def outside(bg):
+    """What lies beyond the playing surface where a puzzle shows that (OUT)."""
+    return (0, 0, 0) if is_dark(bg) else mix(bg, (0, 0, 0), OUTSIDE_LIGHT)
+
+
 def themed(base, roles, own):
     """The colours of one puzzle in a theme; `own` are the puzzle's."""
     base = {k: rgb(v) for k, v in base.items() if not k.startswith("_")}
@@ -187,6 +196,7 @@ def themed(base, roles, own):
     white, black = (255, 255, 255), (0, 0, 0)
     base["HI"] = mix(bg, white, 35 if dark else 85)
     base["LO"] = mix(bg, white, 12) if dark else mix(bg, black, 20)
+    base["OUT"] = outside(bg)
 
     def one(role):
         if role.startswith("#"):
@@ -200,7 +210,11 @@ def themed(base, roles, own):
             role = role.split("|")[1 if dark else 0]
         if not role:
             continue
-        if "~" in role:
+        if role.startswith("@"):
+            # An earlier colour of the list, seen faintly over OUT.
+            index, percent = role[1:].split(":")
+            out[i] = mix(base["OUT"], out[int(index)], int(percent))
+        elif "~" in role:
             first, rest = role.split("~")
             second, percent = rest.split(":")
             out[i] = mix(one(first), one(second), int(percent))
@@ -209,8 +223,10 @@ def themed(base, roles, own):
     return out
 
 
-def paint(path, scale, palette):
+def paint(path, scale, palette, surround=False):
     p = Painter(scale)
+    if surround and palette:
+        p.surround = outside(rgb(palette[0]["BG"]))
     wanted = 0
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -246,6 +262,11 @@ def main():
     ap.add_argument("--theme", help="one of the themes in the app's palettes.json")
     ap.add_argument("--sheet", help="also write one picture of them all, to this file")
     ap.add_argument("--only", nargs="*", help="just these puzzles")
+    ap.add_argument(
+        "--outside",
+        action="store_true",
+        help="clear to the theme's colour for beyond the playing surface, as the app does round a wrapping Net",
+    )
     args = ap.parse_args()
 
     base = roles = None
@@ -258,7 +279,7 @@ def main():
     for name in sorted(os.listdir(args.dir)):
         if not name.endswith(".txt") or (args.only and name[:-4] not in args.only):
             continue
-        image = paint(os.path.join(args.dir, name), args.scale, (base, roles.get(name[:-4], [])) if base else None)
+        image = paint(os.path.join(args.dir, name), args.scale, (base, roles.get(name[:-4], [])) if base else None, args.outside)
         if image is None:
             print(f"{name}: nothing drawn", file=sys.stderr)
             continue

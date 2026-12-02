@@ -145,11 +145,13 @@ object Themes {
         val bg = base.background
         val hi = mix(bg, WHITE, if (dark) 35 else 85)
         val lo = if (dark) mix(bg, WHITE, 12) else mix(bg, BLACK, 20)
+        val beyond = outside(base)
 
         fun one(role: String): Int = when {
             role.startsWith("#") -> parse(role)
             role == "HI" -> hi
             role == "LO" -> lo
+            role == "OUT" -> beyond
             else -> BasePalette.NAMES.indexOf(role).let { if (it < 0) bg else base.colours[it] }
         }
 
@@ -163,7 +165,11 @@ object Themes {
             if (bar >= 0) role = if (dark) role.substring(bar + 1) else role.substring(0, bar)
             if (role.isEmpty()) continue
             val tilde = role.indexOf('~')
-            out[i] = if (tilde < 0) {
+            out[i] = if (role.startsWith("@")) {
+                // An earlier colour of the list, seen faintly over OUT.
+                val colon = role.indexOf(':')
+                mix(beyond, out[role.substring(1, colon).toInt()], role.substring(colon + 1).toInt())
+            } else if (tilde < 0) {
                 one(role)
             } else {
                 val colon = role.lastIndexOf(':')
@@ -172,6 +178,14 @@ object Themes {
         }
         return out
     }
+
+    /**
+     * What lies beyond the playing surface, where a puzzle shows that (a
+     * wrapping Net does, behind the rows it shows again): black in a dark
+     * theme, and the background darkened in a light one. `OUT` in the
+     * roles file.
+     */
+    fun outside(base: BasePalette): Int = if (base.dark) BLACK else mix(base.background, BLACK, 35)
 
     private const val WHITE = 0xFFFFFFFF.toInt()
     private const val BLACK = 0xFF000000.toInt()
