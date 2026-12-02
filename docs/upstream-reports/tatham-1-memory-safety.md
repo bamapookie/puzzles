@@ -66,7 +66,15 @@ the code at that commit; the ways to reproduce were run against the copy this pr
 - **Where:** tracks.c:2079-2096 (update_ui_drag), with drag_sx/sy = -1 set at :2264-2265
 - **What happens:** A drag that begins outside the grid reads out of bounds.
 - **To reproduce:** Press in the border outside the grid and drag onto it.
-- **Proposed fix:** in [patches/tracks.c.patch](patches/tracks.c.patch) (the file's whole diff; pick out the hunk).
+- **Proposed fix:** not in any file under patches/ (the copy this project started from already had it), so here it is. At the top of `update_ui_drag`, after the declarations:
+
+  ```c
+      if (ui->drag_sx < 0 || ui->drag_sy < 0) {
+          /* The drag started off the grid, so there is nothing to drag. */
+          ui->dragging = false;
+          return;
+      }
+  ```
 - **Note:** The code is identical in both trees.
 
 ### 9. `unequal.c`: `encode_params` indexes its table of difficulty letters with a difficulty that `decode_params` has set out of range (`DIFFCOUNT + 1`, for an unknown letter)

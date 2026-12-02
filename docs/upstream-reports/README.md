@@ -27,7 +27,8 @@ They are made from [../UPSTREAM_BUGS.md](../UPSTREAM_BUGS.md), after every entry
   repository's `main`, with paths as in Simon Tatham's tree. A file's diff holds every fix made to
   that file, so each needs splitting by item, and applying to his current head (50 commits later)
   has not been tried. `filling.c` and `tracks.c` already had the fixes for 7 and 8 when they were
-  first committed here, so those two fixes are in no patch.
+  first committed here, so those two fixes are in no patch: the items give them in full instead.
+  The Untangle patch (item 15) is partial, as its item says.
 - The ways to reproduce were run against the copy here, not against either current head. For the
   hangs and limits, "present" means the same algorithm with no new limit on size.
 - Already fixed by Simon Tatham, so left out: part (a) of 10 (`ecb576f`) and the leak in

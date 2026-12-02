@@ -12,7 +12,16 @@ to Simon Tatham is also present in the port, and would reach it by a merge from 
 - **Where:** filling.c:1503-1505 (inside #ifdef ANDROID)
 - **What happens:** A drag that leaves the grid moves the cursor off the board; later cursor-relative indexing reads out of bounds.
 - **To reproduce:** Press on a square and drag off the edge of the grid, then press a number.
-- **Proposed fix:** in [patches/filling.c.patch](patches/filling.c.patch) (the file's whole diff; pick out the hunk).
+- **Proposed fix:** not in any file under patches/ (the copy this project started from already had it), so here it is. Only move the cursor when the touch is on the grid:
+
+  ```c
+  #ifdef ANDROID
+          if (tx >= 0 && tx < w && ty >= 0 && ty < h) {
+              ui->cur_x = tx;
+              ui->cur_y = ty;
+          }
+  #else
+  ```
 
 ### 30. `signpost.c`: `android_cursor_visibility` hides the keyboard cursor without ending a drag begun from the keyboard, so the next mouse press arrives with `ui->dragging` still set and fails `assert(!ui->dragging)` in `interpret_move`
 

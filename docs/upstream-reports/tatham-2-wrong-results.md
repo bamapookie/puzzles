@@ -66,7 +66,7 @@ the code at that commit; the ways to reproduce were run against the copy this pr
 - **Where:** (a) untangle.c:241-321 (fallback arithmetic), (b) :398
 - **What happens:** Without `HAVE_STDINT_H` the crossing test uses fallback 64-bit arithmetic that assumes a 32-bit `long`, and gives wrong answers on graphs of about a hundred points and more where `long` is 64 bits. Separately, two edges lying along the same line but apart could be judged as crossing when their points have different denominators (a snapped point and one placed by Solve, say).
 - **To reproduce:** Build without `HAVE_STDINT_H` on a 64-bit platform and generate a 100-point game: edges are marked as crossing that are not.
-- **Proposed fix:** in [patches/untangle.c.patch](patches/untangle.c.patch) (the file's whole diff; pick out the hunk).
+- **Proposed fix:** partial. [patches/untangle.c.patch](patches/untangle.c.patch) corrects only the second fault (b), and only in the `HAVE_STDINT_H` branch; it leaves the fallback arithmetic (a) as it is, so applied to a CMake build as it stands it changes nothing. No patch is offered for (a). The simplest cure is for the build to define `HAVE_STDINT_H` where `<stdint.h>` exists (cmake/setup.cmake already tests for the header to set `NO_STDINT_H`), which is how this project builds the file; the fallback would then want the same common-denominator comparison, or removing.
 - **Note:** Not a matter of this project's build: cmake/setup.cmake:52-54 only ever defines NO_STDINT_H; nothing defines HAVE_STDINT_H, so every CMake build, Tatham's included, uses the faulty fallback.
 
 ### 24. `pattern.c`: Solve takes no notice of white squares given in a description
