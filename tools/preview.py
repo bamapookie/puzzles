@@ -51,6 +51,10 @@ class Painter:
         self.clip = None
         self.blits = {}
         self.sizes = {}
+        # A trial of a look: how wide a plain line is, in puzzle pixels
+        # (None for one, as now), or the tile size that makes it one more.
+        self.weight = None
+        self.hair = 1
 
     def col(self, index):
         index = int(index)
@@ -88,6 +92,9 @@ class Painter:
             return
         if name == "size":
             self.resize(int(words[1]), int(words[2]))
+            if self.weight and "tilesize" in words:
+                tile = int(words[words.index("tilesize") + 1])
+                self.hair = max(1.0, tile / self.weight)
         elif name == "clip":
             x, y, w, h = (int(v) * s for v in words[1:5])
             self.clip = (x, y, x + w, y + h)
@@ -105,7 +112,13 @@ class Painter:
             fill = self.col(words[5])
             if fill:
                 layer, d = self.target()
-                d.line((x1, y1, x2, y2), fill=fill, width=s)
+                width = max(1, round(s * self.hair))
+                d.line((x1, y1, x2, y2), fill=fill, width=width)
+                if width > s:
+                    # Round ends, so that corners meet.
+                    r = width / 2
+                    for cx, cy in ((x1, y1), (x2, y2)):
+                        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
                 self.commit(layer)
         elif name == "thickline":
             t = float(words[1]) * s
@@ -188,14 +201,16 @@ def outside(bg):
     return (0, 0, 0) if is_dark(bg) else mix(bg, (0, 0, 0), OUTSIDE_LIGHT)
 
 
-def themed(base, roles, own):
-    """The colours of one puzzle in a theme; `own` are the puzzle's."""
+def themed(base, roles, own, bevel=100):
+    """The colours of one puzzle in a theme; `own` are the puzzle's.
+    `bevel` is a trial of a look: how much of the raised and sunken edge
+    colours is kept, as a percentage."""
     base = {k: rgb(v) for k, v in base.items() if not k.startswith("_")}
     bg = base["BG"]
     dark = is_dark(bg)
     white, black = (255, 255, 255), (0, 0, 0)
-    base["HI"] = mix(bg, white, 35 if dark else 85)
-    base["LO"] = mix(bg, white, 12) if dark else mix(bg, black, 20)
+    base["HI"] = mix(bg, mix(bg, white, 35 if dark else 85), bevel)
+    base["LO"] = mix(bg, mix(bg, white, 12) if dark else mix(bg, black, 20), bevel)
     base["OUT"] = outside(bg)
 
     def one(role):
@@ -223,8 +238,9 @@ def themed(base, roles, own):
     return out
 
 
-def paint(path, scale, palette, surround=False):
-    p = Painter(scale)
+def paint(path, scale, palette, weight=None, bevel=100, smooth=1, surround=False):
+    p = Painter(scale * smooth)
+    p.weight = weight
     if surround and palette:
         p.surround = outside(rgb(palette[0]["BG"]))
     wanted = 0
@@ -236,7 +252,7 @@ def paint(path, scale, palette, surround=False):
                 p.colours.append((r, g, b))
                 wanted -= 1
                 if not wanted and palette:
-                    p.colours = themed(palette[0], palette[1], p.colours)
+                    p.colours = themed(palette[0], palette[1], p.colours, bevel)
                 continue
             words = line.split()
             if not words:
@@ -251,6 +267,8 @@ def paint(path, scale, palette, surround=False):
                 p.op(words, line)
             except (ValueError, IndexError):
                 pass
+    if smooth > 1 and p.image is not None:
+        p.image = p.image.resize((p.image.width // smooth, p.image.height // smooth), Image.LANCZOS)
     return p.image
 
 
@@ -267,6 +285,9 @@ def main():
         action="store_true",
         help="clear to the theme's colour for beyond the playing surface, as the app does round a wrapping Net",
     )
+    ap.add_argument("--smooth", type=int, default=1, help="draw this many times larger and scale down, as a screen's anti-aliasing would")
+    ap.add_argument("--weight", type=float, help="trial look: plain lines are as wide as the tile size divided by this")
+    ap.add_argument("--bevel", type=int, default=100, help="trial look: percentage of the raised and sunken edge colours kept")
     args = ap.parse_args()
 
     base = roles = None
@@ -279,7 +300,15 @@ def main():
     for name in sorted(os.listdir(args.dir)):
         if not name.endswith(".txt") or (args.only and name[:-4] not in args.only):
             continue
-        image = paint(os.path.join(args.dir, name), args.scale, (base, roles.get(name[:-4], [])) if base else None, args.outside)
+        image = paint(
+            os.path.join(args.dir, name),
+            args.scale,
+            (base, roles.get(name[:-4], [])) if base else None,
+            args.weight,
+            args.bevel,
+            args.smooth,
+            args.outside,
+        )
         if image is None:
             print(f"{name}: nothing drawn", file=sys.stderr)
             continue
