@@ -1,5 +1,6 @@
 package dev.binaryinfinity.puzzles
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,6 +14,7 @@ import dev.binaryinfinity.puzzles.data.SaveStore
 import dev.binaryinfinity.puzzles.data.Settings
 import dev.binaryinfinity.puzzles.ui.about.AboutScreen
 import dev.binaryinfinity.puzzles.ui.chooser.ChooserScreen
+import dev.binaryinfinity.puzzles.ui.chooser.Thumbnails
 import dev.binaryinfinity.puzzles.ui.game.GameScreen
 import dev.binaryinfinity.puzzles.ui.game.GameSession
 import dev.binaryinfinity.puzzles.ui.help.HelpScreen
@@ -149,6 +151,16 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             LauncherIcon.show(applicationContext, settings.lastPlayed.takeIf { settings.iconFollowsGame })
         }
+    }
+
+    /**
+     * The app has left the screen: what can be drawn again is let go, so
+     * that the process is small while it waits and less likely to be the
+     * one the system ends.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) Thumbnails.trim()
     }
 
     override fun onDestroy() {

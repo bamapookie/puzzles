@@ -119,6 +119,16 @@ where the secondary action is the common one. The choice is remembered per puzzl
 - Per-puzzle preferences use the collection's own preferences format.
 - App settings, favourites and saved custom types are in SharedPreferences.
 
+## Memory
+
+The app holds few large things, and each has a bound. The board's picture is one bitmap the size
+of the view, however far the board is zoomed. The chooser's pictures sit in a cache counted in
+bytes (an eighth of the heap, 48 MB at most), since on a tablet one picture is several megabytes.
+When the app leaves the screen (`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above) the chooser's
+pictures and the minimap's are let go and drawn again on return; the board's picture is kept, so
+the app comes back exactly as it was left. Engines are native memory and are closed as soon as
+their screen is.
+
 ## Testing
 
 - `cargo test --features c-reference` in `app/src/main/rust` plays every puzzle side by side with
