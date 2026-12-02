@@ -8,53 +8,114 @@
 //! need not take (updates, undo state) are dropped if it has no function
 //! for them. Printing is not built into the app and is left out.
 
-use crate::ffi::{blitter, drawing, midend};
+use crate::ffi::{blitter, drawing, frontend, midend};
 use crate::glyphs;
 use crate::midend::midend_rewrite_statusbar;
 use crate::sys;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::ffi::{c_char, c_int, c_void, CStr};
 
-/// The version of [`DrawingApi`] this code is written for.
-const DRAWING_API_VERSION: c_int = 1;
-
-/// The front end's functions, as `struct drawing_api` in `puzzles.h`.
-#[repr(C)]
-pub struct DrawingApi {
-    pub version: c_int,
-    pub draw_text:
-        Option<unsafe extern "C" fn(*mut drawing, c_int, c_int, c_int, c_int, c_int, c_int, *const c_char)>,
-    pub draw_rect: Option<unsafe extern "C" fn(*mut drawing, c_int, c_int, c_int, c_int, c_int)>,
-    pub draw_line: Option<unsafe extern "C" fn(*mut drawing, c_int, c_int, c_int, c_int, c_int)>,
-    pub draw_polygon: Option<unsafe extern "C" fn(*mut drawing, *const c_int, c_int, c_int, c_int)>,
-    pub draw_thick_polygon:
-        Option<unsafe extern "C" fn(*mut drawing, f32, *const c_int, c_int, c_int, c_int)>,
-    pub draw_circle: Option<unsafe extern "C" fn(*mut drawing, c_int, c_int, c_int, c_int, c_int)>,
-    pub draw_thick_circle: Option<unsafe extern "C" fn(*mut drawing, f32, f32, f32, f32, c_int, c_int)>,
-    pub draw_update: Option<unsafe extern "C" fn(*mut drawing, c_int, c_int, c_int, c_int)>,
-    pub clip: Option<unsafe extern "C" fn(*mut drawing, c_int, c_int, c_int, c_int)>,
-    pub unclip: Option<unsafe extern "C" fn(*mut drawing)>,
-    pub start_draw: Option<unsafe extern "C" fn(*mut drawing)>,
-    pub end_draw: Option<unsafe extern "C" fn(*mut drawing)>,
-    pub status_bar: Option<unsafe extern "C" fn(*mut drawing, *const c_char)>,
-    pub blitter_new: Option<unsafe extern "C" fn(*mut drawing, c_int, c_int) -> *mut blitter>,
-    pub blitter_free: Option<unsafe extern "C" fn(*mut drawing, *mut blitter)>,
-    pub blitter_save: Option<unsafe extern "C" fn(*mut drawing, *mut blitter, c_int, c_int)>,
-    pub blitter_load: Option<unsafe extern "C" fn(*mut drawing, *mut blitter, c_int, c_int)>,
-    /// The eight printing functions, which nothing here calls.
-    pub printing: [Option<unsafe extern "C" fn()>; 8],
-    pub text_fallback: Option<unsafe extern "C" fn(*mut drawing, *const *const c_char, c_int) -> *mut c_char>,
-    pub changed_state: Option<unsafe extern "C" fn(*mut drawing, c_int, c_int)>,
-    pub purging_states: Option<unsafe extern "C" fn(*mut drawing)>,
-    pub draw_thick_line: Option<unsafe extern "C" fn(*mut drawing, f32, f32, f32, f32, f32, c_int)>,
-    pub inertia_follow: Option<unsafe extern "C" fn(*mut drawing, bool)>,
+/// A saved piece of the picture, as the front end knows it: the number
+/// it gave it, and its size.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Blit {
+    pub id: c_int,
+    pub w: c_int,
+    pub h: c_int,
 }
 
-/// A drawing surface. The front end sees only the first two fields
-/// (`struct drawing`), through which it finds its own handle.
-#[repr(C)]
+/// A front end: what the mid-end and the puzzles ask of whatever is
+/// showing the game. This is `struct drawing_api` and the front end's
+/// handful of functions in `puzzles.h`, with the printing left out.
+///
+/// What has a body here is what a front end need not take.
+pub trait Host {
+    /// The background colour the puzzle works its own colours out from.
+    fn default_colour(&mut self) -> [f32; 3];
+    /// Asks for the mid-end's timer to be called from now on.
+    fn activate_timer(&mut self);
+    fn deactivate_timer(&mut self);
+    /// The game has just been won.
+    fn completed(&mut self) {}
+    /// Whether the flash at the end of a game is wanted.
+    fn allow_flash(&mut self) -> bool {
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_text(
+        &mut self,
+        x: c_int,
+        y: c_int,
+        fonttype: c_int,
+        fontsize: c_int,
+        align: c_int,
+        colour: c_int,
+        text: &CStr,
+    );
+    fn draw_rect(&mut self, x: c_int, y: c_int, w: c_int, h: c_int, colour: c_int);
+    fn draw_line(&mut self, x1: c_int, y1: c_int, x2: c_int, y2: c_int, colour: c_int);
+    /// A line of some thickness. A front end that cannot draw one says
+    /// `false`, and is given a polygon.
+    fn draw_thick_line(
+        &mut self,
+        _thickness: f32,
+        _x1: f32,
+        _y1: f32,
+        _x2: f32,
+        _y2: f32,
+        _colour: c_int,
+    ) -> bool {
+        false
+    }
+    /// A polygon, its corners as x and y in turn.
+    fn draw_polygon(&mut self, coords: &[c_int], fillcolour: c_int, outlinecolour: c_int);
+    fn draw_thick_polygon(
+        &mut self,
+        thickness: f32,
+        coords: &[c_int],
+        fillcolour: c_int,
+        outlinecolour: c_int,
+    );
+    fn draw_circle(&mut self, cx: c_int, cy: c_int, radius: c_int, fillcolour: c_int, outlinecolour: c_int);
+    fn draw_thick_circle(
+        &mut self,
+        thickness: f32,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        fillcolour: c_int,
+        outlinecolour: c_int,
+    );
+    /// A rectangle has been drawn in and may be shown.
+    fn draw_update(&mut self, _x: c_int, _y: c_int, _w: c_int, _h: c_int) {}
+    fn clip(&mut self, x: c_int, y: c_int, w: c_int, h: c_int);
+    fn unclip(&mut self);
+    fn start_draw(&mut self);
+    fn end_draw(&mut self);
+    fn status_bar(&mut self, text: &CStr);
+    /// Room for a `w` by `h` piece of the picture: the number it is to
+    /// be known by.
+    fn blitter_new(&mut self, w: c_int, h: c_int) -> c_int;
+    fn blitter_free(&mut self, blit: Blit);
+    fn blitter_save(&mut self, blit: Blit, x: c_int, y: c_int);
+    fn blitter_load(&mut self, blit: Blit, x: c_int, y: c_int);
+    /// Picks one of several ways of writing the same text. A front end
+    /// with no opinion is given the first that is plain ASCII.
+    fn text_fallback(&mut self, _options: &[&CStr]) -> Option<Vec<u8>> {
+        None
+    }
+    /// Whether there is now anything to undo or redo.
+    fn changed_state(&mut self, _can_undo: c_int, _can_redo: c_int) {}
+    /// The moves after the present one are about to be forgotten.
+    fn purging_states(&mut self) {}
+    fn inertia_follow(&mut self, _is_solved: bool) {}
+}
+
+/// A drawing surface: what a `*mut drawing` points to.
 struct DrawingInternal {
-    api: *const DrawingApi,
-    handle: *mut c_void,
+    host: *mut dyn Host,
     /// The mid-end the status bar goes through.
     me: *mut midend,
     /// The status text last sent on, allocated by the mid-end.
@@ -64,41 +125,44 @@ struct DrawingInternal {
     glyphs: c_int,
 }
 
-unsafe fn api<'a>(dr: *mut drawing) -> &'a DrawingApi {
-    &*(*(dr as *mut DrawingInternal)).api
+unsafe fn host<'a>(dr: *mut drawing) -> &'a mut dyn Host {
+    &mut *(*(dr as *mut DrawingInternal)).host
+}
+
+/// What a puzzle is given as its `frontend *`: where the mid-end keeps
+/// its host.
+pub type HostCell = *mut dyn Host;
+
+/// The background colour, for a puzzle that has only the `frontend *`
+/// it was handed. With none at all, a light grey.
+///
+/// # Safety
+/// `fe` must be null or what the mid-end gave the puzzle, and `output`
+/// room for three floats.
+pub unsafe fn frontend_default_colour(fe: *mut frontend, output: *mut f32) {
+    let bg = if fe.is_null() { [0.8; 3] } else { (**(fe as *mut HostCell)).default_colour() };
+    core::ptr::copy_nonoverlapping(bg.as_ptr(), output, 3);
 }
 
 /// # Safety
-/// `api` must outlive the drawing; `me` may be null if the status bar is
-/// never used.
-#[no_mangle]
-pub unsafe extern "C" fn drawing_new(
-    api: *const DrawingApi,
-    me: *mut midend,
-    handle: *mut c_void,
-) -> *mut drawing {
-    assert!(
-        (*api).version == DRAWING_API_VERSION,
-        "Drawing API version mismatch: expected: {DRAWING_API_VERSION}, actual: {}",
-        (*api).version
-    );
-    let dri = sys::c_alloc(core::mem::size_of::<DrawingInternal>()) as *mut DrawingInternal;
-    dri.write(DrawingInternal { api, handle, me, laststatus: core::ptr::null_mut(), glyphs: 0 });
-    dri as *mut drawing
+/// `host` must outlive the drawing, and not be in use by anything else
+/// while a call on the drawing runs; `me` may be null if the status bar
+/// is never used.
+pub unsafe fn drawing_new(host: *mut dyn Host, me: *mut midend) -> *mut drawing {
+    Box::into_raw(Box::new(DrawingInternal { host, me, laststatus: core::ptr::null_mut(), glyphs: 0 }))
+        as *mut drawing
 }
 
 /// # Safety
 /// `dr` must have come from [`drawing_new`] and not be used again.
-#[no_mangle]
-pub unsafe extern "C" fn drawing_free(dr: *mut drawing) {
-    let dri = dr as *mut DrawingInternal;
-    sys::free((*dri).laststatus as *mut c_void);
-    sys::free(dri as *mut c_void);
+pub unsafe fn drawing_free(dr: *mut drawing) {
+    let dri = Box::from_raw(dr as *mut DrawingInternal);
+    sys::free(dri.laststatus as *mut c_void);
 }
 
 // Safety, for all the calls below: `dr` must be a live drawing from
-// `drawing_new`, and the other pointers as the front end's function of
-// the same name requires.
+// `drawing_new`, and the other pointers as `puzzles.h` says of the
+// function of the same name.
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
@@ -133,7 +197,7 @@ pub unsafe fn plain_text(
     colour: c_int,
     text: *const c_char,
 ) {
-    (api(dr).draw_text.unwrap())(dr, x, y, fonttype, fontsize, align, colour, text)
+    host(dr).draw_text(x, y, fonttype, fontsize, align, colour, CStr::from_ptr(text))
 }
 
 /// Text that is only a label: a symbol that has to differ from the
@@ -171,7 +235,7 @@ pub unsafe fn drawing_set_glyphs(dr: *mut drawing, glyphs: c_int) -> bool {
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn draw_rect(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int, colour: c_int) {
-    (api(dr).draw_rect.unwrap())(dr, x, y, w, h, colour)
+    host(dr).draw_rect(x, y, w, h, colour)
 }
 
 #[no_mangle]
@@ -184,7 +248,7 @@ pub unsafe extern "C" fn draw_line(
     y2: c_int,
     colour: c_int,
 ) {
-    (api(dr).draw_line.unwrap())(dr, x1, y1, x2, y2, colour)
+    host(dr).draw_line(x1, y1, x2, y2, colour)
 }
 
 /// A line of some thickness, never under a pixel. A front end with no
@@ -202,10 +266,8 @@ pub unsafe extern "C" fn draw_thick_line(
     colour: c_int,
 ) {
     let thickness = if thickness < 1.0 { 1.0 } else { thickness };
-    let api = api(dr);
-    if let Some(f) = api.draw_thick_line {
-        f(dr, thickness, x1, y1, x2, y2, colour);
-    } else {
+    let host = host(dr);
+    if !host.draw_thick_line(thickness, x1, y1, x2, y2, colour) {
         let len = sys::sqrt(((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)) as f64) as f32;
         let tvhatx = (x2 - x1) / len * (thickness / 2.0 - 0.2);
         let tvhaty = (y2 - y1) / len * (thickness / 2.0 - 0.2);
@@ -219,7 +281,17 @@ pub unsafe extern "C" fn draw_thick_line(
             (x1 + tvhaty) as c_int,
             (y1 - tvhatx) as c_int,
         ];
-        (api.draw_polygon.unwrap())(dr, p.as_ptr(), 4, colour, colour);
+        host.draw_polygon(&p, colour, colour);
+    }
+}
+
+/// The corners of a polygon as a slice: none, if there are said to be
+/// fewer than one.
+unsafe fn corners<'a>(coords: *const c_int, npoints: c_int) -> &'a [c_int] {
+    if npoints <= 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(coords, 2 * npoints as usize)
     }
 }
 
@@ -232,7 +304,7 @@ pub unsafe extern "C" fn draw_polygon(
     fillcolour: c_int,
     outlinecolour: c_int,
 ) {
-    (api(dr).draw_polygon.unwrap())(dr, coords, npoints, fillcolour, outlinecolour)
+    host(dr).draw_polygon(corners(coords, npoints), fillcolour, outlinecolour)
 }
 
 #[no_mangle]
@@ -245,7 +317,7 @@ pub unsafe extern "C" fn draw_thick_polygon(
     fillcolour: c_int,
     outlinecolour: c_int,
 ) {
-    (api(dr).draw_thick_polygon.unwrap())(dr, thickness, coords, npoints, fillcolour, outlinecolour)
+    host(dr).draw_thick_polygon(thickness, corners(coords, npoints), fillcolour, outlinecolour)
 }
 
 #[no_mangle]
@@ -258,7 +330,7 @@ pub unsafe extern "C" fn draw_circle(
     fillcolour: c_int,
     outlinecolour: c_int,
 ) {
-    (api(dr).draw_circle.unwrap())(dr, cx, cy, radius, fillcolour, outlinecolour)
+    host(dr).draw_circle(cx, cy, radius, fillcolour, outlinecolour)
 }
 
 #[no_mangle]
@@ -272,39 +344,37 @@ pub unsafe extern "C" fn draw_thick_circle(
     fillcolour: c_int,
     outlinecolour: c_int,
 ) {
-    (api(dr).draw_thick_circle.unwrap())(dr, thickness, cx, cy, radius, fillcolour, outlinecolour)
+    host(dr).draw_thick_circle(thickness, cx, cy, radius, fillcolour, outlinecolour)
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn draw_update(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int) {
-    if let Some(f) = api(dr).draw_update {
-        f(dr, x, y, w, h);
-    }
+    host(dr).draw_update(x, y, w, h)
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn clip(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int) {
-    (api(dr).clip.unwrap())(dr, x, y, w, h)
+    host(dr).clip(x, y, w, h)
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn unclip(dr: *mut drawing) {
-    (api(dr).unclip.unwrap())(dr)
+    host(dr).unclip()
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn start_draw(dr: *mut drawing) {
-    (api(dr).start_draw.unwrap())(dr)
+    host(dr).start_draw()
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn end_draw(dr: *mut drawing) {
-    (api(dr).end_draw.unwrap())(dr)
+    host(dr).end_draw()
 }
 
 /// Picks, from several ways of writing the same text, one the front end
@@ -319,15 +389,16 @@ pub unsafe extern "C" fn text_fallback(
     strings: *const *const c_char,
     nstrings: c_int,
 ) -> *mut c_char {
+    let options: Vec<&CStr> =
+        (0..nstrings.max(0) as usize).map(|i| CStr::from_ptr(*strings.add(i))).collect();
     if !dr.is_null() {
-        if let Some(f) = api(dr).text_fallback {
-            return f(dr, strings, nstrings);
+        if let Some(chosen) = host(dr).text_fallback(&options) {
+            return sys::c_string(&chosen);
         }
     }
-    for i in 0..nstrings.max(0) as usize {
-        let s = CStr::from_ptr(*strings.add(i)).to_bytes();
-        if s.is_ascii() {
-            return sys::c_string(s);
+    for s in options {
+        if s.to_bytes().is_ascii() {
+            return sys::c_string(s.to_bytes());
         }
     }
     panic!("Should never get here");
@@ -339,13 +410,10 @@ pub unsafe extern "C" fn text_fallback(
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn status_bar(dr: *mut drawing, text: *const c_char) {
     let dri = dr as *mut DrawingInternal;
-    let Some(f) = (*(*dri).api).status_bar else {
-        return;
-    };
     assert!(!(*dri).me.is_null());
     let rewritten = midend_rewrite_statusbar((*dri).me, text);
     if (*dri).laststatus.is_null() || CStr::from_ptr(rewritten) != CStr::from_ptr((*dri).laststatus) {
-        f(dr, rewritten);
+        host(dr).status_bar(CStr::from_ptr(rewritten));
         sys::free((*dri).laststatus as *mut c_void);
         (*dri).laststatus = rewritten;
     } else {
@@ -356,25 +424,27 @@ pub unsafe extern "C" fn status_bar(dr: *mut drawing, text: *const c_char) {
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn blitter_new(dr: *mut drawing, w: c_int, h: c_int) -> *mut blitter {
-    (api(dr).blitter_new.unwrap())(dr, w, h)
+    let id = host(dr).blitter_new(w, h);
+    Box::into_raw(Box::new(Blit { id, w, h })) as *mut blitter
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn blitter_free(dr: *mut drawing, bl: *mut blitter) {
-    (api(dr).blitter_free.unwrap())(dr, bl)
+    let blit = Box::from_raw(bl as *mut Blit);
+    host(dr).blitter_free(*blit)
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn blitter_save(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
-    (api(dr).blitter_save.unwrap())(dr, bl, x, y)
+    host(dr).blitter_save(*(bl as *mut Blit), x, y)
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn blitter_load(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
-    (api(dr).blitter_load.unwrap())(dr, bl, x, y)
+    host(dr).blitter_load(*(bl as *mut Blit), x, y)
 }
 
 /// Tells the front end whether there is now anything to undo or redo.
@@ -385,9 +455,7 @@ pub unsafe extern "C" fn changed_state(dr: *mut drawing, can_undo: c_int, can_re
     if dr.is_null() {
         return;
     }
-    if let Some(f) = api(dr).changed_state {
-        f(dr, can_undo, can_redo);
-    }
+    host(dr).changed_state(can_undo, can_redo)
 }
 
 /// Tells the front end that the moves after the present one are about
@@ -398,15 +466,11 @@ pub unsafe extern "C" fn purging_states(dr: *mut drawing) {
     if dr.is_null() {
         return;
     }
-    if let Some(f) = api(dr).purging_states {
-        f(dr);
-    }
+    host(dr).purging_states()
 }
 
 #[no_mangle]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn inertia_follow(dr: *mut drawing, is_solved: bool) {
-    if let Some(f) = api(dr).inertia_follow {
-        f(dr, is_solved);
-    }
+    host(dr).inertia_follow(is_solved)
 }

@@ -31,7 +31,7 @@ fn run(args: &[&[u8]]) -> c_int {
         [name, b"--desc", desc] => (name, Recipe::Desc(desc)),
         _ => return refuse(USAGE),
     };
-    let game = match Game::generate(name, recipe) {
+    let mut game = match Game::generate(name, recipe) {
         Ok(game) => game,
         Err(why) => {
             sys::write_all(2, why.to_bytes());

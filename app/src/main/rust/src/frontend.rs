@@ -10,11 +10,11 @@
 //! This was `frontend/pfe.c`, with the parts of `jni_bridge.c` that put
 //! presets, configuration boxes and keys into text for the app.
 
-use crate::drawing::DrawingApi;
-use crate::ffi::{blitter, drawing, frontend, game};
+use crate::drawing::{Blit, Host};
+use crate::ffi::game;
 use crate::list::{gamelist, gamenames};
 use crate::midend::{self, Fresh, Kind, Play, Value};
-use crate::{misc, sys};
+use crate::sys;
 use alloc::boxed::Box;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -80,20 +80,9 @@ const BUFFER_KEPT: usize = 1 << 22;
 /// refused.
 pub type Refusal = &'static CStr;
 
-/// What every `Frontend` begins with. The tests' own front end (see
-/// `cref/harness.c`) is asked the same questions by the mid-end, under
-/// the same names, and tells by this which of the two it was meant for.
-#[cfg_attr(test, export_name = "pfe_marker")]
-pub static MARKER: u8 = 0;
-
-/// One game in the app, or one being generated.
-#[repr(C)]
+/// One game's front end: the viewport, what has been drawn and what has
+/// happened since the app last asked.
 pub struct Frontend {
-    marker: *const u8,
-    /// The mid-end, once a game has started.
-    pub me: Option<Play>,
-    pub game: *const game,
-
     /// The viewport in puzzle pixels. It may reach beyond the puzzle
     /// (a negative origin when the puzzle is centred, say).
     vx: c_int,
@@ -117,14 +106,6 @@ pub struct Frontend {
     next_blitter_id: c_int,
 }
 
-/// A saved piece of the picture. The pixels are the host's business;
-/// this is only the number it knows them by.
-struct Blitter {
-    id: c_int,
-    w: c_int,
-    h: c_int,
-}
-
 /// The monotonic clock, in seconds.
 pub fn now() -> f64 {
     let mut ts = sys::Timespec { tv_sec: 0, tv_nsec: 0 };
@@ -132,14 +113,9 @@ pub fn now() -> f64 {
     ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9
 }
 
-// ----------------------------------------------------------------------
-// What the mid-end and the puzzles ask of a front end. In the tests these
-// are reached through the tests' front end, which has the names.
-
-unsafe fn ours<'a>(fe: *mut frontend) -> Option<&'a mut Frontend> {
-    (fe as *mut Frontend).as_mut()
-}
-
+/// Something for the mid-end to make its random numbers from: the time.
+/// (The tests' own front end has the name there, and gives a count.)
+///
 /// # Safety
 /// `randseed` and `randseedsize` must be writable.
 pub unsafe extern "C" fn get_random_seed(randseed: *mut *mut c_void, randseedsize: *mut c_int) {
@@ -151,61 +127,36 @@ pub unsafe extern "C" fn get_random_seed(randseed: *mut *mut c_void, randseedsiz
     *randseedsize = size as c_int;
 }
 
-/// # Safety
-/// `fe` must be null or a `Frontend`, and `output` room for three floats.
-#[cfg_attr(test, export_name = "pfe_frontend_default_colour")]
-pub unsafe extern "C" fn frontend_default_colour(fe: *mut frontend, output: *mut f32) {
-    let bg = ours(fe).map_or([0.8; 3], |fe| fe.bg);
-    core::ptr::copy_nonoverlapping(bg.as_ptr(), output, 3);
-}
-
-/// # Safety
-/// `fe` must be null or a `Frontend`.
-#[cfg_attr(test, export_name = "pfe_activate_timer")]
-pub unsafe extern "C" fn activate_timer(fe: *mut frontend) {
-    let Some(fe) = ours(fe) else { return };
-    if fe.timer_active {
-        return;
-    }
-    fe.timer_active = true;
-    fe.last_time = now();
-    fe.events |= EV_TIMER_ON;
-    fe.events &= !EV_TIMER_OFF;
-}
-
-/// # Safety
-/// `fe` must be null or a `Frontend`.
-#[cfg_attr(test, export_name = "pfe_deactivate_timer")]
-pub unsafe extern "C" fn deactivate_timer(fe: *mut frontend) {
-    let Some(fe) = ours(fe) else { return };
-    if !fe.timer_active {
-        return;
-    }
-    fe.timer_active = false;
-    fe.events |= EV_TIMER_OFF;
-    fe.events &= !EV_TIMER_ON;
-}
-
-/// # Safety
-/// `fe` must be null or a `Frontend`.
-#[cfg_attr(test, export_name = "pfe_android_completed")]
-pub unsafe extern "C" fn android_completed(fe: *mut frontend) {
-    if let Some(fe) = ours(fe) {
-        fe.events |= EV_COMPLETED;
-    }
-}
-
-/// # Safety
-/// `fe` must be null or a `Frontend`.
-#[cfg_attr(test, export_name = "pfe_allow_flash")]
-pub unsafe extern "C" fn allow_flash(fe: *mut frontend) -> c_int {
-    ours(fe).map_or(1, |fe| fe.flash_allowed as c_int)
-}
-
 // ----------------------------------------------------------------------
 // The draw buffer.
 
+impl Default for Frontend {
+    fn default() -> Frontend {
+        Frontend::new()
+    }
+}
+
 impl Frontend {
+    /// A front end with nothing drawn and the whole plane in view.
+    pub fn new() -> Frontend {
+        Frontend {
+            vx: 0,
+            vy: 0,
+            vw: 1 << 30,
+            vh: 1 << 30,
+            cull: false,
+            clipped_out: false,
+            bg: [0.85; 3],
+            buf: Vec::new(),
+            events: 0,
+            timer_active: false,
+            last_time: 0.0,
+            status: None,
+            flash_allowed: true,
+            next_blitter_id: 0,
+        }
+    }
+
     fn put(&mut self, v: i32) {
         self.buf.push(v);
     }
@@ -237,532 +188,7 @@ impl Frontend {
             self.buf = Vec::new();
         }
     }
-}
 
-unsafe fn fe_of<'a>(dr: *mut drawing) -> &'a mut Frontend {
-    &mut *((*dr).handle as *mut Frontend)
-}
-
-unsafe extern "C" fn draw_text(
-    dr: *mut drawing,
-    x: c_int,
-    y: c_int,
-    fonttype: c_int,
-    fontsize: c_int,
-    align: c_int,
-    colour: c_int,
-    text: *const c_char,
-) {
-    let fe = fe_of(dr);
-    let text = CStr::from_ptr(text).to_bytes();
-    let n = text.len();
-    // A generous box: text is at most about its font size per glyph wide.
-    let half = fontsize as f32 * (n + 1) as f32;
-    let (xf, yf) = (x as f32, y as f32);
-    if fe.culled(xf - half, yf - fontsize as f32 * 2.0, xf + half, yf + fontsize as f32 * 2.0) {
-        return;
-    }
-    fe.buf.reserve(8 + n.div_ceil(4));
-    fe.put(OP_TEXT);
-    fe.put(x);
-    fe.put(y);
-    fe.put(fonttype);
-    fe.put(fontsize);
-    fe.put(align);
-    fe.put(colour);
-    fe.put(n as i32);
-    for chunk in text.chunks(4) {
-        let mut word = [0u8; 4];
-        word[..chunk.len()].copy_from_slice(chunk);
-        fe.put(i32::from_ne_bytes(word));
-    }
-}
-
-unsafe extern "C" fn draw_rect(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int, colour: c_int) {
-    let fe = fe_of(dr);
-    if fe.culled(x as f32, y as f32, x.wrapping_add(w) as f32, y.wrapping_add(h) as f32) {
-        return;
-    }
-    fe.buf.reserve(6);
-    fe.put(OP_RECT);
-    fe.put(x);
-    fe.put(y);
-    fe.put(w);
-    fe.put(h);
-    fe.put(colour);
-}
-
-unsafe extern "C" fn draw_thick_line(
-    dr: *mut drawing,
-    thickness: f32,
-    x1: f32,
-    y1: f32,
-    x2: f32,
-    y2: f32,
-    colour: c_int,
-) {
-    let fe = fe_of(dr);
-    let t = thickness + 1.0;
-    if fe.culled(x1.min(x2) - t, y1.min(y2) - t, x1.max(x2) + t, y1.max(y2) + t) {
-        return;
-    }
-    fe.buf.reserve(7);
-    fe.put(OP_LINE);
-    fe.put(colour);
-    fe.putf(thickness);
-    fe.putf(x1);
-    fe.putf(y1);
-    fe.putf(x2);
-    fe.putf(y2);
-}
-
-unsafe extern "C" fn draw_line(dr: *mut drawing, x1: c_int, y1: c_int, x2: c_int, y2: c_int, colour: c_int) {
-    draw_thick_line(dr, 1.0, x1 as f32, y1 as f32, x2 as f32, y2 as f32, colour);
-}
-
-unsafe extern "C" fn draw_thick_polygon(
-    dr: *mut drawing,
-    thickness: f32,
-    coords: *const c_int,
-    npoints: c_int,
-    fillcolour: c_int,
-    outlinecolour: c_int,
-) {
-    let fe = fe_of(dr);
-    if npoints <= 0 {
-        return;
-    }
-    let coords = core::slice::from_raw_parts(coords, 2 * npoints as usize);
-    let (mut minx, mut maxx, mut miny, mut maxy) = (coords[0], coords[0], coords[1], coords[1]);
-    for p in coords.chunks_exact(2) {
-        minx = minx.min(p[0]);
-        maxx = maxx.max(p[0]);
-        miny = miny.min(p[1]);
-        maxy = maxy.max(p[1]);
-    }
-    let t = thickness + 1.0;
-    if fe.culled(minx as f32 - t, miny as f32 - t, maxx as f32 + t, maxy as f32 + t) {
-        return;
-    }
-    fe.buf.reserve(5 + coords.len());
-    fe.put(OP_POLY);
-    fe.put(fillcolour);
-    fe.put(outlinecolour);
-    fe.putf(thickness);
-    fe.put(npoints);
-    fe.buf.extend_from_slice(coords);
-}
-
-unsafe extern "C" fn draw_polygon(
-    dr: *mut drawing,
-    coords: *const c_int,
-    npoints: c_int,
-    fillcolour: c_int,
-    outlinecolour: c_int,
-) {
-    draw_thick_polygon(dr, 1.0, coords, npoints, fillcolour, outlinecolour);
-}
-
-unsafe extern "C" fn draw_thick_circle(
-    dr: *mut drawing,
-    thickness: f32,
-    cx: f32,
-    cy: f32,
-    radius: f32,
-    fillcolour: c_int,
-    outlinecolour: c_int,
-) {
-    let fe = fe_of(dr);
-    let r = radius + thickness + 1.0;
-    if fe.culled(cx - r, cy - r, cx + r, cy + r) {
-        return;
-    }
-    fe.buf.reserve(7);
-    fe.put(OP_CIRCLE);
-    fe.put(fillcolour);
-    fe.put(outlinecolour);
-    fe.putf(thickness);
-    fe.putf(cx);
-    fe.putf(cy);
-    fe.putf(radius);
-}
-
-unsafe extern "C" fn draw_circle(
-    dr: *mut drawing,
-    cx: c_int,
-    cy: c_int,
-    radius: c_int,
-    fillcolour: c_int,
-    outlinecolour: c_int,
-) {
-    draw_thick_circle(dr, 1.0, cx as f32, cy as f32, radius as f32, fillcolour, outlinecolour);
-}
-
-unsafe extern "C" fn clip(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int) {
-    let fe = fe_of(dr);
-    // Clip regions don't nest in the puzzles' drawing: a new clip
-    // replaces the old one. If the rectangle is entirely off screen,
-    // everything until the next unclip can be dropped.
-    fe.clipped_out = false;
-    if fe.cull
-        && (x.wrapping_add(w) < fe.vx
-            || y.wrapping_add(h) < fe.vy
-            || x > fe.vx.wrapping_add(fe.vw)
-            || y > fe.vy.wrapping_add(fe.vh))
-    {
-        fe.clipped_out = true;
-        return;
-    }
-    fe.buf.reserve(5);
-    fe.put(OP_CLIP);
-    fe.put(x);
-    fe.put(y);
-    fe.put(w);
-    fe.put(h);
-}
-
-unsafe extern "C" fn unclip(dr: *mut drawing) {
-    let fe = fe_of(dr);
-    if fe.clipped_out {
-        fe.clipped_out = false;
-        return;
-    }
-    fe.put(OP_UNCLIP);
-}
-
-unsafe extern "C" fn start_draw(_dr: *mut drawing) {}
-
-unsafe extern "C" fn end_draw(dr: *mut drawing) {
-    let fe = fe_of(dr);
-    fe.clipped_out = false;
-    fe.events |= EV_DRAWN;
-}
-
-unsafe extern "C" fn status_bar(dr: *mut drawing, text: *const c_char) {
-    let fe = fe_of(dr);
-    let text = CStr::from_ptr(text).to_bytes();
-    if fe.status.as_deref() == Some(text) {
-        return;
-    }
-    fe.status = Some(text.to_vec());
-    fe.events |= EV_STATUS_CHANGED;
-}
-
-unsafe extern "C" fn blitter_new(dr: *mut drawing, w: c_int, h: c_int) -> *mut blitter {
-    let fe = fe_of(dr);
-    fe.next_blitter_id += 1;
-    Box::into_raw(Box::new(Blitter { id: fe.next_blitter_id, w, h })) as *mut blitter
-}
-
-unsafe extern "C" fn blitter_free(dr: *mut drawing, bl: *mut blitter) {
-    let fe = fe_of(dr);
-    let bl = Box::from_raw(bl as *mut Blitter);
-    fe.put(OP_BLIT_FREE);
-    fe.put(bl.id);
-}
-
-unsafe extern "C" fn blitter_save(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
-    let fe = fe_of(dr);
-    let bl = &*(bl as *mut Blitter);
-    fe.buf.reserve(6);
-    fe.put(OP_BLIT_SAVE);
-    fe.put(bl.id);
-    fe.put(bl.w);
-    fe.put(bl.h);
-    fe.put(x);
-    fe.put(y);
-}
-
-unsafe extern "C" fn blitter_load(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
-    let fe = fe_of(dr);
-    let bl = &*(bl as *mut Blitter);
-    fe.buf.reserve(4);
-    fe.put(OP_BLIT_LOAD);
-    fe.put(bl.id);
-    fe.put(x);
-    fe.put(y);
-}
-
-unsafe extern "C" fn text_fallback(
-    _dr: *mut drawing,
-    strings: *const *const c_char,
-    _nstrings: c_int,
-) -> *mut c_char {
-    // Android's text rendering copes with any UTF-8 the puzzles ask for.
-    misc::dupstr(*strings)
-}
-
-unsafe extern "C" fn changed_state(dr: *mut drawing, _can_undo: c_int, _can_redo: c_int) {
-    fe_of(dr).events |= EV_STATE_CHANGED;
-}
-
-unsafe extern "C" fn purging_states(dr: *mut drawing) {
-    fe_of(dr).events |= EV_PURGED;
-}
-
-unsafe extern "C" fn inertia_follow(dr: *mut drawing, is_solved: bool) {
-    let fe = fe_of(dr);
-    fe.events &= !(EV_INERTIA_SOLVED | EV_INERTIA_UNSOLVED);
-    fe.events |= if is_solved { EV_INERTIA_SOLVED } else { EV_INERTIA_UNSOLVED };
-}
-
-/// Drawing into the buffer.
-pub static DRAWING: DrawingApi = DrawingApi {
-    version: 1,
-    draw_text: Some(draw_text),
-    draw_rect: Some(draw_rect),
-    draw_line: Some(draw_line),
-    draw_polygon: Some(draw_polygon),
-    draw_thick_polygon: Some(draw_thick_polygon),
-    draw_circle: Some(draw_circle),
-    draw_thick_circle: Some(draw_thick_circle),
-    draw_update: None,
-    clip: Some(clip),
-    unclip: Some(unclip),
-    start_draw: Some(start_draw),
-    end_draw: Some(end_draw),
-    status_bar: Some(status_bar),
-    blitter_new: Some(blitter_new),
-    blitter_free: Some(blitter_free),
-    blitter_save: Some(blitter_save),
-    blitter_load: Some(blitter_load),
-    printing: [None; 8],
-    text_fallback: Some(text_fallback),
-    changed_state: Some(changed_state),
-    purging_states: Some(purging_states),
-    draw_thick_line: Some(draw_thick_line),
-    inertia_follow: Some(inertia_follow),
-};
-
-/// No drawing at all, for the generator process.
-pub static NULL_DRAWING: DrawingApi = DrawingApi {
-    version: 1,
-    draw_text: None,
-    draw_rect: None,
-    draw_line: None,
-    draw_polygon: None,
-    draw_thick_polygon: None,
-    draw_circle: None,
-    draw_thick_circle: None,
-    draw_update: None,
-    clip: None,
-    unclip: None,
-    start_draw: None,
-    end_draw: None,
-    status_bar: None,
-    blitter_new: None,
-    blitter_free: None,
-    blitter_save: None,
-    blitter_load: None,
-    printing: [None; 8],
-    text_fallback: None,
-    changed_state: None,
-    purging_states: None,
-    draw_thick_line: None,
-    inertia_follow: None,
-};
-
-// ----------------------------------------------------------------------
-// Finding a puzzle.
-
-/// The puzzle the app knows by `name`.
-pub fn game_by_name(name: &[u8]) -> Option<*const game> {
-    let at = gamenames.iter().position(|n| unsafe { CStr::from_ptr(n.0) }.to_bytes() == name)?;
-    Some(gamelist[at].0)
-}
-
-/// The name the app knows a puzzle by.
-pub fn internal_name(g: *const game) -> &'static CStr {
-    match gamelist.iter().position(|x| core::ptr::eq(x.0, g)) {
-        Some(at) => unsafe { CStr::from_ptr(gamenames[at].0) },
-        None => c"",
-    }
-}
-
-/// A copy of `bytes` with the NUL the C interfaces want after it.
-fn terminated(bytes: &[u8]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(bytes.len() + 1);
-    v.extend_from_slice(bytes);
-    v.push(0);
-    v
-}
-
-/// Checks the text of parameters for the puzzle called `name` without
-/// starting a game, and gives them back in full, as the puzzle writes
-/// them.
-pub fn validate(name: &[u8], params: Option<&[u8]>) -> Result<Vec<u8>, Refusal> {
-    let g = game_by_name(name).ok_or(c"Unknown puzzle")?;
-    // SAFETY: `g` is one of the puzzles; the parameters and their text
-    // are freed as the puzzle made them.
-    unsafe {
-        let p = ((*g).default_params.unwrap())();
-        if let Some(text) = params.filter(|p| !p.is_empty()) {
-            ((*g).decode_params.unwrap())(p, terminated(text).as_ptr() as *const c_char);
-        }
-        let refusal = ((*g).validate_params.unwrap())(p, true);
-        let ret = if refusal.is_null() {
-            let enc = ((*g).encode_params.unwrap())(p, true);
-            let ret = CStr::from_ptr(enc).to_bytes().to_vec();
-            sys::free(enc as *mut c_void);
-            Ok(ret)
-        } else {
-            Err(CStr::from_ptr(refusal))
-        };
-        ((*g).free_params.unwrap())(p);
-        ret
-    }
-}
-
-/// Which puzzle a saved game is of.
-pub fn identify(save: &[u8]) -> Result<*const game, Refusal> {
-    let name = midend::identify(save)?;
-    // SAFETY: the list is of the puzzles, whose names are C strings.
-    let found = gamelist.iter().find(|g| unsafe { CStr::from_ptr((*g.0).name) }.to_bytes() == name);
-    found.map(|g| g.0).ok_or(c"Saved game is for a puzzle this app doesn't have")
-}
-
-// ----------------------------------------------------------------------
-// A game's life. These take the front end by pointer, as the mid-end
-// does when it calls back in the middle of them.
-
-impl Frontend {
-    /// A front end with no game yet, to be given one by `start_from_id`
-    /// or `start_from_save` and released with `free`.
-    pub fn create() -> *mut Frontend {
-        Box::into_raw(Box::new(Frontend {
-            marker: &MARKER,
-            me: None,
-            game: core::ptr::null(),
-            vx: 0,
-            vy: 0,
-            vw: 1 << 30,
-            vh: 1 << 30,
-            cull: false,
-            clipped_out: false,
-            bg: [0.85; 3],
-            buf: Vec::new(),
-            events: 0,
-            timer_active: false,
-            last_time: 0.0,
-            status: None,
-            flash_allowed: true,
-            next_blitter_id: 0,
-        }))
-    }
-}
-
-/// A mid-end for the front end, of puzzle `g`, drawing through `api`.
-///
-/// # Safety
-/// `fe` must have come from `Frontend::create` and have no game yet, and
-/// `g` must be one of the puzzles. The mid-end must be dropped, or put
-/// into the front end, before the front end is freed.
-unsafe fn attach(fe: *mut Frontend, g: *const game, api: &'static DrawingApi) -> Fresh {
-    (*fe).game = g;
-    Fresh::new(fe as *mut frontend, g, Some(api), fe as *mut c_void)
-}
-
-/// The mid-end of a front end that has a game.
-///
-/// The borrow is of that one field: what the mid-end calls in the front
-/// end while it is being used touches the others.
-///
-/// # Safety
-/// `fe` must have a game, which must last for `'a`.
-unsafe fn me<'a>(fe: *mut Frontend) -> &'a Play {
-    (*fe).me.as_ref().expect("the front end has no game")
-}
-
-/// Starts a new game of the puzzle called `name`: from a game ID
-/// (parameters, with or without a seed or a description) if there is
-/// one, and with the player's preferences as saved.
-///
-/// # Safety
-/// `fe` must have come from `Frontend::create` and have no game yet.
-pub unsafe fn start_from_id(
-    fe: *mut Frontend,
-    name: &[u8],
-    id: Option<&[u8]>,
-    prefs: Option<&[u8]>,
-) -> Result<(), Refusal> {
-    let g = game_by_name(name).ok_or(c"Unknown puzzle")?;
-    let fresh = attach(fe, g, &DRAWING);
-    if let Some(prefs) = prefs.filter(|p| !p.is_empty()) {
-        // Preferences that cannot be read are done without.
-        let _ = fresh.load_prefs(prefs);
-    }
-    if let Some(id) = id.filter(|id| !id.is_empty()) {
-        fresh.game_id(id)?;
-    }
-    (*fe).me = Some(fresh.start());
-    Ok(())
-}
-
-/// Takes up a saved game.
-///
-/// # Safety
-/// `fe` must have come from `Frontend::create` and have no game yet.
-pub unsafe fn start_from_save(fe: *mut Frontend, save: &[u8], prefs: Option<&[u8]>) -> Result<(), Refusal> {
-    let g = identify(save)?;
-    let fresh = attach(fe, g, &DRAWING);
-    if let Some(prefs) = prefs.filter(|p| !p.is_empty()) {
-        let _ = fresh.load_prefs(prefs);
-    }
-    (*fe).me = Some(fresh.load(save)?);
-    Ok(())
-}
-
-/// # Safety
-/// `fe` must be null or have come from `Frontend::create`, and is not to
-/// be used again.
-pub unsafe fn free(fe: *mut Frontend) {
-    if fe.is_null() {
-        return;
-    }
-    // The mid-end goes first, while the front end it calls is whole.
-    let me = (*fe).me.take();
-    drop(me);
-    drop(Box::from_raw(fe));
-}
-
-/// Takes the player's preferences from their saved text, or says what
-/// is wrong with them.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn load_prefs(fe: *mut Frontend, prefs: &[u8]) -> Result<(), Refusal> {
-    if prefs.is_empty() {
-        return Ok(());
-    }
-    me(fe).set_prefs(prefs)
-}
-
-/// The player's preferences as text to save.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn save_prefs(fe: *mut Frontend) -> Vec<u8> {
-    me(fe).prefs()
-}
-
-/// The game as a save file.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn serialise(fe: *mut Frontend) -> Vec<u8> {
-    me(fe).serialise()
-}
-
-/// Asks the mid-end for the largest tile size at which the puzzle fits
-/// into `maxw` by `maxh`, and returns the size the puzzle then is.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn size(fe: *mut Frontend, maxw: c_int, maxh: c_int) -> (c_int, c_int) {
-    me(fe).size(maxw, maxh)
-}
-
-impl Frontend {
     /// Says which rectangle of the puzzle is on screen, and whether
     /// drawing outside it is to be dropped.
     pub fn set_viewport(&mut self, x: c_int, y: c_int, w: c_int, h: c_int, cull: bool) {
@@ -789,36 +215,326 @@ impl Frontend {
     }
 }
 
-/// Moves the game's animations and clock on by the time since the last
-/// tick.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn timer_tick(fe: *mut Frontend) {
-    if !(*fe).timer_active {
-        return;
+impl Host for Frontend {
+    fn default_colour(&mut self) -> [f32; 3] {
+        self.bg
     }
-    let t = now();
-    let elapsed = (t - (*fe).last_time) as f32;
-    (*fe).last_time = t;
-    me(fe).timer(elapsed);
+
+    fn activate_timer(&mut self) {
+        if self.timer_active {
+            return;
+        }
+        self.timer_active = true;
+        self.last_time = now();
+        self.events |= EV_TIMER_ON;
+        self.events &= !EV_TIMER_OFF;
+    }
+
+    fn deactivate_timer(&mut self) {
+        if !self.timer_active {
+            return;
+        }
+        self.timer_active = false;
+        self.events |= EV_TIMER_OFF;
+        self.events &= !EV_TIMER_ON;
+    }
+
+    fn completed(&mut self) {
+        self.events |= EV_COMPLETED;
+    }
+
+    fn allow_flash(&mut self) -> bool {
+        self.flash_allowed
+    }
+
+    fn draw_text(
+        &mut self,
+        x: c_int,
+        y: c_int,
+        fonttype: c_int,
+        fontsize: c_int,
+        align: c_int,
+        colour: c_int,
+        text: &CStr,
+    ) {
+        let text = text.to_bytes();
+        let n = text.len();
+        // A generous box: text is at most about its font size per glyph wide.
+        let half = fontsize as f32 * (n + 1) as f32;
+        let (xf, yf) = (x as f32, y as f32);
+        if self.culled(xf - half, yf - fontsize as f32 * 2.0, xf + half, yf + fontsize as f32 * 2.0) {
+            return;
+        }
+        self.buf.reserve(8 + n.div_ceil(4));
+        self.put(OP_TEXT);
+        self.put(x);
+        self.put(y);
+        self.put(fonttype);
+        self.put(fontsize);
+        self.put(align);
+        self.put(colour);
+        self.put(n as i32);
+        for chunk in text.chunks(4) {
+            let mut word = [0u8; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.put(i32::from_ne_bytes(word));
+        }
+    }
+
+    fn draw_rect(&mut self, x: c_int, y: c_int, w: c_int, h: c_int, colour: c_int) {
+        if self.culled(x as f32, y as f32, x.wrapping_add(w) as f32, y.wrapping_add(h) as f32) {
+            return;
+        }
+        self.buf.reserve(6);
+        self.put(OP_RECT);
+        self.put(x);
+        self.put(y);
+        self.put(w);
+        self.put(h);
+        self.put(colour);
+    }
+
+    fn draw_thick_line(&mut self, thickness: f32, x1: f32, y1: f32, x2: f32, y2: f32, colour: c_int) -> bool {
+        let t = thickness + 1.0;
+        if self.culled(x1.min(x2) - t, y1.min(y2) - t, x1.max(x2) + t, y1.max(y2) + t) {
+            return true;
+        }
+        self.buf.reserve(7);
+        self.put(OP_LINE);
+        self.put(colour);
+        self.putf(thickness);
+        self.putf(x1);
+        self.putf(y1);
+        self.putf(x2);
+        self.putf(y2);
+        true
+    }
+
+    fn draw_line(&mut self, x1: c_int, y1: c_int, x2: c_int, y2: c_int, colour: c_int) {
+        self.draw_thick_line(1.0, x1 as f32, y1 as f32, x2 as f32, y2 as f32, colour);
+    }
+
+    fn draw_thick_polygon(
+        &mut self,
+        thickness: f32,
+        coords: &[c_int],
+        fillcolour: c_int,
+        outlinecolour: c_int,
+    ) {
+        if coords.len() < 2 {
+            return;
+        }
+        let (mut minx, mut maxx, mut miny, mut maxy) = (coords[0], coords[0], coords[1], coords[1]);
+        for p in coords.chunks_exact(2) {
+            minx = minx.min(p[0]);
+            maxx = maxx.max(p[0]);
+            miny = miny.min(p[1]);
+            maxy = maxy.max(p[1]);
+        }
+        let t = thickness + 1.0;
+        if self.culled(minx as f32 - t, miny as f32 - t, maxx as f32 + t, maxy as f32 + t) {
+            return;
+        }
+        self.buf.reserve(5 + coords.len());
+        self.put(OP_POLY);
+        self.put(fillcolour);
+        self.put(outlinecolour);
+        self.putf(thickness);
+        self.put((coords.len() / 2) as c_int);
+        self.buf.extend_from_slice(coords);
+    }
+
+    fn draw_polygon(&mut self, coords: &[c_int], fillcolour: c_int, outlinecolour: c_int) {
+        self.draw_thick_polygon(1.0, coords, fillcolour, outlinecolour);
+    }
+
+    fn draw_thick_circle(
+        &mut self,
+        thickness: f32,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        fillcolour: c_int,
+        outlinecolour: c_int,
+    ) {
+        let r = radius + thickness + 1.0;
+        if self.culled(cx - r, cy - r, cx + r, cy + r) {
+            return;
+        }
+        self.buf.reserve(7);
+        self.put(OP_CIRCLE);
+        self.put(fillcolour);
+        self.put(outlinecolour);
+        self.putf(thickness);
+        self.putf(cx);
+        self.putf(cy);
+        self.putf(radius);
+    }
+
+    fn draw_circle(&mut self, cx: c_int, cy: c_int, radius: c_int, fillcolour: c_int, outlinecolour: c_int) {
+        self.draw_thick_circle(1.0, cx as f32, cy as f32, radius as f32, fillcolour, outlinecolour);
+    }
+
+    fn clip(&mut self, x: c_int, y: c_int, w: c_int, h: c_int) {
+        // Clip regions don't nest in the puzzles' drawing: a new clip
+        // replaces the old one. If the rectangle is entirely off screen,
+        // everything until the next unclip can be dropped.
+        self.clipped_out = false;
+        if self.cull
+            && (x.wrapping_add(w) < self.vx
+                || y.wrapping_add(h) < self.vy
+                || x > self.vx.wrapping_add(self.vw)
+                || y > self.vy.wrapping_add(self.vh))
+        {
+            self.clipped_out = true;
+            return;
+        }
+        self.buf.reserve(5);
+        self.put(OP_CLIP);
+        self.put(x);
+        self.put(y);
+        self.put(w);
+        self.put(h);
+    }
+
+    fn unclip(&mut self) {
+        if self.clipped_out {
+            self.clipped_out = false;
+            return;
+        }
+        self.put(OP_UNCLIP);
+    }
+
+    fn start_draw(&mut self) {}
+
+    fn end_draw(&mut self) {
+        self.clipped_out = false;
+        self.events |= EV_DRAWN;
+    }
+
+    fn status_bar(&mut self, text: &CStr) {
+        let text = text.to_bytes();
+        if self.status.as_deref() == Some(text) {
+            return;
+        }
+        self.status = Some(text.to_vec());
+        self.events |= EV_STATUS_CHANGED;
+    }
+
+    // A saved piece of the picture: the pixels are the app's business,
+    // and this is only the number it knows them by.
+    fn blitter_new(&mut self, _w: c_int, _h: c_int) -> c_int {
+        self.next_blitter_id += 1;
+        self.next_blitter_id
+    }
+
+    fn blitter_free(&mut self, blit: Blit) {
+        self.put(OP_BLIT_FREE);
+        self.put(blit.id);
+    }
+
+    fn blitter_save(&mut self, blit: Blit, x: c_int, y: c_int) {
+        self.buf.reserve(6);
+        self.put(OP_BLIT_SAVE);
+        self.put(blit.id);
+        self.put(blit.w);
+        self.put(blit.h);
+        self.put(x);
+        self.put(y);
+    }
+
+    fn blitter_load(&mut self, blit: Blit, x: c_int, y: c_int) {
+        self.buf.reserve(4);
+        self.put(OP_BLIT_LOAD);
+        self.put(blit.id);
+        self.put(x);
+        self.put(y);
+    }
+
+    fn text_fallback(&mut self, options: &[&CStr]) -> Option<Vec<u8>> {
+        // Android's text rendering copes with any UTF-8 the puzzles ask for.
+        options.first().map(|first| first.to_bytes().to_vec())
+    }
+
+    fn changed_state(&mut self, _can_undo: c_int, _can_redo: c_int) {
+        self.events |= EV_STATE_CHANGED;
+    }
+
+    fn purging_states(&mut self) {
+        self.events |= EV_PURGED;
+    }
+
+    fn inertia_follow(&mut self, is_solved: bool) {
+        self.events &= !(EV_INERTIA_SOLVED | EV_INERTIA_UNSOLVED);
+        self.events |= if is_solved { EV_INERTIA_SOLVED } else { EV_INERTIA_UNSOLVED };
+    }
 }
 
-/// What the game in play can do, as bits: 1 undo, 2 redo, 4 custom
-/// parameters, 8 solve, 16 a status bar, 32 a text form, 64 the timer
-/// is running.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn flags(fe: *mut Frontend) -> c_int {
-    let (me, g) = (me(fe), &*(*fe).game);
-    (me.can_undo() as c_int)
-        | (me.can_redo() as c_int) << 1
-        | (g.can_configure as c_int) << 2
-        | (g.can_solve as c_int) << 3
-        | (me.wants_statusbar() as c_int) << 4
-        | (g.can_format_as_text_ever as c_int) << 5
-        | ((*fe).timer_active as c_int) << 6
+// ----------------------------------------------------------------------
+// Finding a puzzle.
+
+/// The puzzle the app knows by `name`.
+pub fn game_by_name(name: &[u8]) -> Option<&'static game> {
+    // SAFETY: the lists are of the puzzles and their names, which are
+    // there for good.
+    let at = gamenames.iter().position(|n| unsafe { CStr::from_ptr(n.0) }.to_bytes() == name)?;
+    Some(unsafe { &*gamelist[at].0 })
+}
+
+/// The name the app knows a puzzle by.
+pub fn internal_name(g: &game) -> &'static CStr {
+    match gamelist.iter().position(|x| core::ptr::eq(x.0, g)) {
+        // SAFETY: as in `game_by_name`.
+        Some(at) => unsafe { CStr::from_ptr(gamenames[at].0) },
+        None => c"",
+    }
+}
+
+/// A copy of `bytes` with the NUL the puzzles want after it.
+fn terminated(bytes: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(bytes.len() + 1);
+    v.extend_from_slice(bytes);
+    v.push(0);
+    v
+}
+
+/// Checks the text of parameters for the puzzle called `name` without
+/// starting a game, and gives them back in full, as the puzzle writes
+/// them.
+pub fn validate(name: &[u8], params: Option<&[u8]>) -> Result<Vec<u8>, Refusal> {
+    let g = game_by_name(name).ok_or(c"Unknown puzzle")?;
+    // SAFETY: the puzzle's functions are called as `puzzles.h` says;
+    // the parameters and their text are freed as the puzzle made them.
+    unsafe {
+        let p = (g.default_params.unwrap())();
+        if let Some(text) = params.filter(|p| !p.is_empty()) {
+            (g.decode_params.unwrap())(p, terminated(text).as_ptr() as *const c_char);
+        }
+        let refusal = (g.validate_params.unwrap())(p, true);
+        let ret = if refusal.is_null() {
+            let enc = (g.encode_params.unwrap())(p, true);
+            let ret = CStr::from_ptr(enc).to_bytes().to_vec();
+            sys::free(enc as *mut c_void);
+            Ok(ret)
+        } else {
+            Err(CStr::from_ptr(refusal))
+        };
+        (g.free_params.unwrap())(p);
+        ret
+    }
+}
+
+/// Which puzzle a saved game is of.
+pub fn identify(save: &[u8]) -> Result<&'static game, Refusal> {
+    let name = midend::identify(save)?;
+    // SAFETY: as in `game_by_name`; a puzzle's name is a C string.
+    let found = gamelist.iter().find(|g| unsafe { CStr::from_ptr((*g.0).name) }.to_bytes() == name);
+    found.map(|g| unsafe { &*g.0 }).ok_or(c"Saved game is for a puzzle this app doesn't have")
+}
+
+/// The app's name for the puzzle a saved game is of.
+pub fn identified(save: &[u8]) -> Result<&'static CStr, Refusal> {
+    identify(save).map(internal_name)
 }
 
 // ----------------------------------------------------------------------
@@ -826,13 +542,16 @@ pub unsafe fn flags(fe: *mut Frontend) -> c_int {
 // separated by the ASCII unit separator and records by the record
 // separator.
 
+/// The mid-end of a game in the app.
+type Mid = Play<Frontend>;
+
 fn add_int(out: &mut Vec<u8>, v: c_int) {
     out.extend_from_slice(v.to_string().as_bytes());
 }
 
 /// The menu of presets: records of depth, title and encoded parameters
 /// (none for a submenu, whose entries follow it one level deeper).
-pub fn presets_text(me: &Play) -> Vec<u8> {
+fn presets_text(me: &mut Mid) -> Vec<u8> {
     let mut out = Vec::new();
     for preset in me.presets() {
         add_int(&mut out, preset.depth);
@@ -849,7 +568,7 @@ pub fn presets_text(me: &Play) -> Vec<u8> {
 /// type (`s`, `c` or `b`), name, keyword, value and choices. For a
 /// choice the value is the number of the one selected, and the choices
 /// are the puzzle's own list, which begins with its delimiter.
-pub fn config_text(me: &Play, which: c_int) -> Vec<u8> {
+fn config_text(me: &mut Mid, which: c_int) -> Vec<u8> {
     let mut out = Vec::new();
     let Some(config) = me.config(which) else {
         out.push(RS);
@@ -928,8 +647,7 @@ fn leading_int(text: &[u8]) -> c_int {
 ///  - for `CFG_SEED` and `CFG_DESC`, the whole game ID, to give the
 ///    generator;
 ///  - for `CFG_PREFS`, nothing: the preferences take effect in this game.
-///
-pub fn set_config(me: &Play, which: c_int, values: &[Option<Vec<u8>>]) -> Result<Option<Vec<u8>>, Refusal> {
+fn set_config(me: &mut Mid, which: c_int, values: &[Option<Vec<u8>>]) -> Result<Option<Vec<u8>>, Refusal> {
     let mut config = me.config(which).ok_or(c"No such settings")?;
     for (i, v) in values.iter().enumerate() {
         let (Some(kind), Some(v)) = (config.kind(i), v) else {
@@ -970,7 +688,7 @@ pub fn set_config(me: &Play, which: c_int, values: &[Option<Vec<u8>>]) -> Result
 /// mode (0 none, 1 arrows only, 2 arrows and select, 3 arrows and both
 /// selects, 4 with diagonals); then records of button code, label and
 /// whether the key needs the arrows.
-pub fn keys_text(me: &Play) -> Vec<u8> {
+fn keys_text(me: &mut Mid) -> Vec<u8> {
     let (arrow_mode, keys) = me.keys();
     let mut out = Vec::new();
     add_int(&mut out, arrow_mode);
@@ -987,7 +705,7 @@ pub fn keys_text(me: &Play) -> Vec<u8> {
 }
 
 // ----------------------------------------------------------------------
-// A game, owned.
+// A game.
 
 /// What a game is to be made from, apart from the puzzle's name.
 pub enum Recipe<'a> {
@@ -999,221 +717,200 @@ pub enum Recipe<'a> {
     Desc(&'a [u8]),
 }
 
-/// One game with its front end and mid-end, which are released when it
-/// is dropped. This is the safe face of everything above: it alone holds
-/// the pointer to the front end, and never lends it out, so that the
-/// pointer is good for as long as the `Game` is.
-///
-/// The functions above take the front end by pointer and not by
-/// reference because the mid-end calls back into it in the middle of
-/// them; a `Game` keeps to that inside, and what it hands out is copied.
-pub struct Game(core::ptr::NonNull<Frontend>);
-
-impl Drop for Game {
-    fn drop(&mut self) {
-        // SAFETY: the front end is this game's alone.
-        unsafe { free(self.0.as_ptr()) }
-    }
-}
+/// One game in the app, or one being generated: a mid-end and the front
+/// end it draws into, which are released when this is dropped.
+pub struct Game(Mid);
 
 impl Game {
-    fn fe(&self) -> *mut Frontend {
-        self.0.as_ptr()
+    /// A mid-end for the puzzle called `name` with the player's
+    /// preferences as saved, if they can be read.
+    fn fresh(g: &'static game, prefs: Option<&[u8]>) -> Fresh<Frontend> {
+        let mut fresh = Fresh::new(Frontend::new(), g);
+        if let Some(prefs) = prefs.filter(|p| !p.is_empty()) {
+            // Preferences that cannot be read are done without.
+            let _ = fresh.load_prefs(prefs);
+        }
+        fresh
     }
 
-    fn me(&self) -> &Play {
-        // SAFETY: the pointer is good, and a `Game` is made only with a
-        // game started (see `new`, `load` and `generate`).
-        unsafe { me(self.fe()) }
-    }
-
-    /// A front end with nothing in it yet, owned from the start so that
-    /// it is released if starting a game in it fails.
-    fn empty() -> Game {
-        // `Box::into_raw` never gives null.
-        Game(core::ptr::NonNull::new(Frontend::create()).unwrap())
-    }
-
-    /// A new game of the puzzle called `name` for the app: see
-    /// `start_from_id`.
+    /// A new game of the puzzle called `name`: from a game ID
+    /// (parameters, with or without a seed or a description) if there is
+    /// one, and with the player's preferences as saved.
     pub fn new(name: &[u8], id: Option<&[u8]>, prefs: Option<&[u8]>) -> Result<Game, Refusal> {
-        let game = Game::empty();
-        // SAFETY: the front end is new and has no game.
-        unsafe { start_from_id(game.fe(), name, id, prefs) }?;
-        Ok(game)
+        let mut fresh = Game::fresh(game_by_name(name).ok_or(c"Unknown puzzle")?, prefs);
+        if let Some(id) = id.filter(|id| !id.is_empty()) {
+            fresh.game_id(id)?;
+        }
+        Ok(Game(fresh.start()))
     }
 
     /// A saved game taken up again.
     pub fn load(save: &[u8], prefs: Option<&[u8]>) -> Result<Game, Refusal> {
-        let game = Game::empty();
-        // SAFETY: as in `new`.
-        unsafe { start_from_save(game.fe(), save, prefs) }?;
-        Ok(game)
+        Ok(Game(Game::fresh(identify(save)?, prefs).load(save)?))
     }
 
-    /// A new game that will never be drawn, for the generator.
+    /// A new game for the generator, which will never draw it.
     pub fn generate(name: &[u8], recipe: Recipe) -> Result<Game, Refusal> {
-        let g = game_by_name(name).ok_or(c"Puzzle name not recognised")?;
-        let game = Game::empty();
-        // SAFETY: the front end is new, `g` is one of the puzzles, and
-        // the mid-end is dropped or put into the front end.
-        unsafe {
-            let fresh = attach(game.fe(), g, &NULL_DRAWING);
-            match recipe {
-                Recipe::Params(text) => fresh.set_params(text.filter(|t| !t.is_empty()))?,
-                Recipe::Seed(text) => fresh.seed(text)?,
-                Recipe::Desc(text) => fresh.desc(text)?,
-            }
-            (*game.fe()).me = Some(fresh.start());
+        let mut fresh = Game::fresh(game_by_name(name).ok_or(c"Puzzle name not recognised")?, None);
+        match recipe {
+            Recipe::Params(text) => fresh.set_params(text.filter(|t| !t.is_empty()))?,
+            Recipe::Seed(text) => fresh.seed(text)?,
+            Recipe::Desc(text) => fresh.desc(text)?,
         }
-        Ok(game)
+        Ok(Game(fresh.start()))
     }
 
     /// A number that stands for the game, for a caller that cannot hold
     /// the game itself (the JVM). The game lives until the number comes
     /// back as a `Handle` and is destroyed.
     pub fn into_handle(self) -> i64 {
-        core::mem::ManuallyDrop::new(self).fe() as isize as i64
+        Box::into_raw(Box::new(self)) as isize as i64
     }
 
     /// The name the app knows the puzzle by.
     pub fn name(&self) -> &'static CStr {
-        // SAFETY: the pointer is good.
-        internal_name(unsafe { (*self.fe()).game })
+        internal_name(self.0.game())
     }
 
     /// Sets the background the puzzle works its colours out from, as
     /// 0xRRGGBB.
     pub fn set_background(&mut self, rgb: i32) {
         let part = |shift: u32| ((rgb >> shift) & 0xff) as f32 / 255.0;
-        // SAFETY: the pointer is good, and nothing else is using it.
-        unsafe { (*self.fe()).bg = [part(16), part(8), part(0)] }
+        self.0.host_mut().bg = [part(16), part(8), part(0)];
     }
 
     pub fn set_flash_allowed(&mut self, allowed: bool) {
-        // SAFETY: as above.
-        unsafe { (*self.fe()).flash_allowed = allowed }
+        self.0.host_mut().flash_allowed = allowed;
     }
 
     /// The puzzle's colours, three numbers from 0 to 1 for each.
     pub fn colours(&mut self) -> Vec<f32> {
-        self.me().colours()
+        self.0.colours()
     }
 
     /// Fits the puzzle into `maxw` by `maxh`: its width, height and tile
     /// size then.
     pub fn size(&mut self, maxw: c_int, maxh: c_int) -> [c_int; 3] {
-        let (w, h) = self.me().size(maxw, maxh);
-        [w, h, self.me().tilesize()]
+        let (w, h) = self.0.size(maxw, maxh);
+        [w, h, self.0.tilesize()]
     }
 
+    /// See `Frontend::set_viewport`.
     pub fn set_viewport(&mut self, x: c_int, y: c_int, w: c_int, h: c_int, cull: bool) {
-        // SAFETY: nothing else is using the front end.
-        unsafe { (*self.fe()).set_viewport(x, y, w, h, cull) }
+        self.0.host_mut().set_viewport(x, y, w, h, cull);
     }
 
     /// A key, a click or a touch. What the mid-end made of it.
     pub fn key(&mut self, x: c_int, y: c_int, button: c_int) -> c_int {
-        self.me().key(x, y, button)
+        self.0.key(x, y, button)
     }
 
     /// Draws what has changed, or everything.
     pub fn redraw(&mut self, everything: bool) {
         if everything {
-            self.me().force_redraw();
+            self.0.force_redraw();
         } else {
-            self.me().redraw();
+            self.0.redraw();
         }
     }
 
+    /// Moves the game's animations and clock on by the time since the
+    /// last tick.
     pub fn timer_tick(&mut self) {
-        // SAFETY: the game has started.
-        unsafe { timer_tick(self.fe()) }
+        if !self.0.host().timer_active {
+            return;
+        }
+        let t = now();
+        let elapsed = (t - self.0.host().last_time) as f32;
+        self.0.host_mut().last_time = t;
+        self.0.timer(elapsed);
     }
 
     pub fn reset_timer_baseline(&mut self) {
-        // SAFETY: nothing else is using the front end.
-        unsafe { (*self.fe()).reset_timer_baseline() }
+        self.0.host_mut().reset_timer_baseline();
     }
 
     /// Hands what has been drawn since the last time to `take`, and
     /// forgets it. `None`, without calling `take`, if nothing has been.
     pub fn take_draw<R>(&mut self, take: impl FnOnce(&[i32]) -> R) -> Option<R> {
-        // SAFETY: nothing draws while `take` runs: drawing happens only
-        // inside calls on this game, which is borrowed until it returns.
-        unsafe {
-            let fe = self.fe();
-            if (*fe).buf.is_empty() {
-                return None;
-            }
-            let ret = take(&(*fe).buf);
-            (*fe).clear_buffer();
-            Some(ret)
+        let fe = self.0.host_mut();
+        if fe.buf.is_empty() {
+            return None;
         }
+        let ret = take(&fe.buf);
+        fe.clear_buffer();
+        Some(ret)
     }
 
     pub fn take_events(&mut self) -> c_int {
-        // SAFETY: nothing else is using the front end.
-        unsafe { (*self.fe()).take_events() }
+        self.0.host_mut().take_events()
     }
 
     /// The status bar's text.
-    pub fn status(&self) -> Vec<u8> {
-        // SAFETY: nothing else is using the front end.
-        unsafe { (*self.fe()).status().to_vec() }
+    pub fn status(&self) -> &[u8] {
+        self.0.host().status()
     }
 
-    /// See `flags`.
-    pub fn flags(&self) -> c_int {
-        // SAFETY: the game has started.
-        unsafe { flags(self.fe()) }
+    /// What the game in play can do, as bits: 1 undo, 2 redo, 4 custom
+    /// parameters, 8 solve, 16 a status bar, 32 a text form, 64 the
+    /// timer is running.
+    pub fn flags(&mut self) -> c_int {
+        let g = self.0.game();
+        (self.0.can_undo() as c_int)
+            | (self.0.can_redo() as c_int) << 1
+            | (g.can_configure as c_int) << 2
+            | (g.can_solve as c_int) << 3
+            | (self.0.wants_statusbar() as c_int) << 4
+            | (g.can_format_as_text_ever as c_int) << 5
+            | (self.0.host().timer_active as c_int) << 6
     }
 
     /// Whether the game is won (above zero), lost (below) or in play.
-    pub fn completed(&self) -> c_int {
-        self.me().status()
+    pub fn completed(&mut self) -> c_int {
+        self.0.status()
     }
 
     /// Solves the game, or says why not.
     pub fn solve(&mut self) -> Result<(), Refusal> {
-        self.me().solve()
+        self.0.solve()
     }
 
     pub fn restart(&mut self) {
-        self.me().restart()
+        self.0.restart()
     }
 
     /// The game as a save file.
-    pub fn serialise(&self) -> Vec<u8> {
-        self.me().serialise()
+    pub fn serialise(&mut self) -> Vec<u8> {
+        self.0.serialise()
     }
 
-    pub fn save_prefs(&self) -> Vec<u8> {
-        self.me().prefs()
+    /// The player's preferences as text to save.
+    pub fn save_prefs(&mut self) -> Vec<u8> {
+        self.0.prefs()
     }
 
     /// See `presets_text`.
-    pub fn presets(&self) -> Vec<u8> {
-        presets_text(self.me())
+    pub fn presets(&mut self) -> Vec<u8> {
+        presets_text(&mut self.0)
     }
 
     /// The parameters in play as text, in full or only what shapes the
     /// puzzle.
-    pub fn params(&self, full: bool) -> Vec<u8> {
-        self.me().params(full)
+    pub fn params(&mut self, full: bool) -> Vec<u8> {
+        self.0.params(full)
     }
 
-    pub fn game_id(&self) -> Option<Vec<u8>> {
-        self.me().game_id()
+    pub fn game_id(&mut self) -> Option<Vec<u8>> {
+        self.0.game_id()
     }
 
-    pub fn seed(&self) -> Option<Vec<u8>> {
-        self.me().random_seed()
+    pub fn seed(&mut self) -> Option<Vec<u8>> {
+        self.0.random_seed()
     }
 
     /// See `config_text`.
     pub fn config(&mut self, which: c_int) -> Vec<u8> {
-        config_text(self.me(), which)
+        config_text(&mut self.0, which)
     }
 
     /// See `set_config`.
@@ -1222,35 +919,35 @@ impl Game {
         which: c_int,
         values: &[Option<Vec<u8>>],
     ) -> Result<Option<Vec<u8>>, Refusal> {
-        set_config(self.me(), which, values)
+        set_config(&mut self.0, which, values)
     }
 
     /// See `keys_text`.
-    pub fn keys(&self) -> Vec<u8> {
-        keys_text(self.me())
+    pub fn keys(&mut self) -> Vec<u8> {
+        keys_text(&mut self.0)
     }
 
     /// What one of the two select keys would do now, in a word or two.
-    pub fn key_label(&self, button: c_int) -> Option<&'static CStr> {
+    pub fn key_label(&mut self, button: c_int) -> Option<&'static CStr> {
         if button != crate::ffi::CURSOR_SELECT && button != crate::ffi::CURSOR_SELECT2 {
             return None;
         }
-        Some(self.me().key_label(button))
+        Some(self.0.key_label(button))
     }
 
     /// Where the keyboard cursor is: x, y, width and height. `None` if
     /// the puzzle has none showing.
-    pub fn cursor(&self) -> Option<[c_int; 4]> {
-        self.me().cursor()
+    pub fn cursor(&mut self) -> Option<[c_int; 4]> {
+        self.0.cursor()
     }
 
     pub fn set_cursor_visible(&mut self, visible: bool) {
-        self.me().set_cursor_visible(visible)
+        self.0.set_cursor_visible(visible)
     }
 
     /// The game written out as text, if this puzzle can do that now.
-    pub fn text(&self) -> Option<Vec<u8>> {
-        self.me().text()
+    pub fn text(&mut self) -> Option<Vec<u8>> {
+        self.0.text()
     }
 }
 
@@ -1262,54 +959,34 @@ impl Game {
 /// calls about one game run at once, is what the app's side promises
 /// (`NativeBridge`, and the one place the natives are registered).
 /// Granted that, everything here is safe: a handle is used up by what
-/// is done with it, so one call has one game.
+/// is done with it, and the game is lent out only for as long as that
+/// takes.
 #[repr(transparent)]
 pub struct Handle(i64);
 
-/// A game on loan from the JVM for one call: it is not released at the
-/// end of it.
-pub struct Lent(core::mem::ManuallyDrop<Game>);
-
-impl core::ops::Deref for Lent {
-    type Target = Game;
-    fn deref(&self) -> &Game {
-        &self.0
-    }
-}
-
-impl core::ops::DerefMut for Lent {
-    fn deref_mut(&mut self) -> &mut Game {
-        &mut self.0
-    }
-}
-
 impl Handle {
-    fn owned(self) -> Game {
-        // SAFETY: see `Handle`: the number is a front end's address.
-        Game(unsafe { core::ptr::NonNull::new_unchecked(self.0 as isize as *mut Frontend) })
+    fn game(&self) -> *mut Game {
+        self.0 as isize as *mut Game
     }
 
-    /// The game, for this call.
-    pub fn game(self) -> Lent {
-        Lent(core::mem::ManuallyDrop::new(self.owned()))
+    /// Does `what` with the game.
+    pub fn with<R>(self, what: impl FnOnce(&mut Game) -> R) -> R {
+        // SAFETY: see `Handle`: the number is the address of a game in a
+        // box, which nothing else is using.
+        what(unsafe { &mut *self.game() })
     }
 
     /// Releases the game. Its number means nothing afterwards.
     pub fn destroy(self) {
-        drop(self.owned());
+        // SAFETY: as in `with`.
+        drop(unsafe { Box::from_raw(self.game()) });
     }
-}
-
-/// The app's name for the puzzle a saved game is of.
-pub fn identified(save: &[u8]) -> Result<&'static CStr, Refusal> {
-    identify(save).map(internal_name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ffi;
-    use core::ptr::null_mut;
     use std::collections::HashSet;
 
     /// Walks a draw buffer, checking that it parses and that every
@@ -1372,20 +1049,19 @@ mod tests {
         p.to_string_lossy().into_owned()
     }
 
-    /// A game of the puzzle called `name`, drawn once at 1000 by 1400.
-    unsafe fn started(name: &[u8], id: Option<&[u8]>) -> (*mut Frontend, i32, i32, i32) {
+    /// A game of the puzzle called `name`, sized to 1000 by 1400: the
+    /// game, how many colours it has, and its width and height.
+    fn started(name: &[u8], id: Option<&[u8]>) -> (Game, i32, i32, i32) {
         let who = String::from_utf8_lossy(name).into_owned();
-        let fe = Frontend::create();
-        if let Err(e) = start_from_id(fe, name, id, None) {
-            panic!("{who}: {}", text(e));
-        }
-        let mut ncolours = 0;
-        let colours = midend::midend_colours(me(fe).as_ptr(), &mut ncolours);
+        let mut game = match Game::new(name, id, None) {
+            Ok(game) => game,
+            Err(e) => panic!("{who}: {}", text(e)),
+        };
+        let ncolours = game.colours().len() as i32 / 3;
         assert!(ncolours > 0, "{who}: no colours");
-        sys::free(colours as *mut c_void);
-        let (w, h) = size(fe, 1000, 1400);
+        let [w, h, _] = game.size(1000, 1400);
         assert!(w > 0 && h > 0 && w <= 1000 && h <= 1400, "{who}: size {w}x{h}");
-        (fe, ncolours, w, h)
+        (game, ncolours, w, h)
     }
 
     /// What `hosttest.c` did with the C front end: every puzzle is
@@ -1396,106 +1072,101 @@ mod tests {
     fn every_puzzle_plays_through_the_front_end() {
         for name in names() {
             let who = String::from_utf8_lossy(name).into_owned();
-            unsafe {
-                let (fe, ncolours, w, h) = started(name, None);
-                let me = me(fe);
-                let g = (*fe).game;
-                (*fe).set_viewport(0, 0, w, h, false);
-                me.force_redraw();
-                assert!((*fe).take_events() & EV_DRAWN != 0, "{who}: a forced redraw drew nothing");
-                let full_ops = check_buffer(&(*fe).buf, ncolours, &who);
-                let full_len = (*fe).buf.len();
-                assert!(full_ops > 0, "{who}: nothing drawn");
-                (*fe).clear_buffer();
+            let (mut game, ncolours, w, h) = started(name, None);
+            let g = game.0.game();
+            game.set_viewport(0, 0, w, h, false);
+            game.redraw(true);
+            assert!(game.take_events() & EV_DRAWN != 0, "{who}: a forced redraw drew nothing");
+            let (full_ops, full_len) =
+                game.take_draw(|buf| (check_buffer(buf, ncolours, &who), buf.len())).unwrap();
+            assert!(full_ops > 0, "{who}: nothing drawn");
 
-                // Through a viewport on the top left sixteenth, no more
-                // is drawn than for the whole board.
-                (*fe).set_viewport(0, 0, w / 4, h / 4, true);
-                me.force_redraw();
-                (*fe).take_events();
-                check_buffer(&(*fe).buf, ncolours, &who);
-                assert!((*fe).buf.len() <= full_len, "{who}: more drawn through a small viewport");
-                (*fe).clear_buffer();
-                (*fe).set_viewport(0, 0, w, h, false);
+            // Through a viewport on the top left sixteenth, no more
+            // is drawn than for the whole board.
+            game.set_viewport(0, 0, w / 4, h / 4, true);
+            game.redraw(true);
+            game.take_events();
+            let len = game.take_draw(|buf| {
+                check_buffer(buf, ncolours, &who);
+                buf.len()
+            });
+            assert!(len.unwrap_or(0) <= full_len, "{who}: more drawn through a small viewport");
+            game.set_viewport(0, 0, w, h, false);
 
-                let mut rng = Rng(12345);
-                let buttons = [ffi::LEFT_BUTTON, ffi::RIGHT_BUTTON, ffi::MIDDLE_BUTTON];
-                let keys = [
-                    ffi::CURSOR_UP,
-                    ffi::CURSOR_DOWN,
-                    ffi::CURSOR_LEFT,
-                    ffi::CURSOR_RIGHT,
-                    ffi::CURSOR_SELECT,
-                    ffi::CURSOR_SELECT2,
-                    b'1' as c_int,
-                    b'2' as c_int,
-                    b'3' as c_int,
-                    b' ' as c_int,
-                    8,
-                ];
-                for _ in 0..300 {
-                    let r = rng.upto(10);
-                    if r < 6 {
-                        let (x, y) = (rng.upto(w), rng.upto(h));
-                        let b = buttons[rng.upto(3) as usize];
-                        me.key(x, y, b);
-                        if rng.upto(2) != 0 {
-                            let (dx, dy) = (rng.upto(w), rng.upto(h));
-                            me.key(dx, dy, b + (ffi::LEFT_DRAG - ffi::LEFT_BUTTON));
-                        }
-                        me.key(x, y, b + (ffi::LEFT_RELEASE - ffi::LEFT_BUTTON));
-                    } else if r < 8 {
-                        me.key(0, 0, keys[rng.upto(11) as usize]);
-                    } else {
-                        // The mid-end's own undo and redo keys.
-                        let undo = ffi::CURSOR_SELECT2 + 5;
-                        me.key(0, 0, if r < 9 { undo } else { undo + 1 });
+            let mut rng = Rng(12345);
+            let buttons = [ffi::LEFT_BUTTON, ffi::RIGHT_BUTTON, ffi::MIDDLE_BUTTON];
+            let keys = [
+                ffi::CURSOR_UP,
+                ffi::CURSOR_DOWN,
+                ffi::CURSOR_LEFT,
+                ffi::CURSOR_RIGHT,
+                ffi::CURSOR_SELECT,
+                ffi::CURSOR_SELECT2,
+                b'1' as c_int,
+                b'2' as c_int,
+                b'3' as c_int,
+                b' ' as c_int,
+                8,
+            ];
+            for _ in 0..300 {
+                let r = rng.upto(10);
+                if r < 6 {
+                    let (x, y) = (rng.upto(w), rng.upto(h));
+                    let b = buttons[rng.upto(3) as usize];
+                    game.key(x, y, b);
+                    if rng.upto(2) != 0 {
+                        let (dx, dy) = (rng.upto(w), rng.upto(h));
+                        game.key(dx, dy, b + (ffi::LEFT_DRAG - ffi::LEFT_BUTTON));
                     }
-                    for _ in 0..3 {
-                        if (*fe).timer_active {
-                            me.timer(0.05);
-                        }
+                    game.key(x, y, b + (ffi::LEFT_RELEASE - ffi::LEFT_BUTTON));
+                } else if r < 8 {
+                    game.key(0, 0, keys[rng.upto(11) as usize]);
+                } else {
+                    // The mid-end's own undo and redo keys.
+                    let undo = ffi::CURSOR_SELECT2 + 5;
+                    game.key(0, 0, if r < 9 { undo } else { undo + 1 });
+                }
+                for _ in 0..3 {
+                    if game.0.host().timer_active {
+                        game.0.timer(0.05);
                     }
-                    check_buffer(&(*fe).buf, ncolours, &who);
-                    (*fe).clear_buffer();
-                    (*fe).take_events();
                 }
-
-                let save = serialise(fe);
-                assert!(!save.is_empty(), "{who}: empty save");
-                let again = Frontend::create();
-                if let Err(e) = start_from_save(again, &save, None) {
-                    panic!("{who}: reload: {}", text(e));
-                }
-                assert!(save == serialise(again), "{who}: a save read back is written differently");
-                assert!(identify(&save) == Ok(g), "{who}: its save is not known for its own");
-                free(again);
-
-                if (*g).can_solve {
-                    let _ = me.solve();
-                    for _ in 0..100 {
-                        if (*fe).timer_active {
-                            me.timer(0.1);
-                        }
-                    }
-                    check_buffer(&(*fe).buf, ncolours, &who);
-                    (*fe).clear_buffer();
-                }
-
-                let presets = presets_text(me);
-                let with_params = presets
-                    .split(|&c| c == RS)
-                    .filter(|r| r.split(|&c| c == US).nth(2).is_some_and(|p| !p.is_empty()));
-                assert!(with_params.count() > 0 || !(*g).can_configure, "{who}: no presets");
-
-                let keys = keys_text(me);
-                assert!(keys.first().is_some_and(|c| (b'0'..=b'4').contains(c)), "{who}: keys {keys:?}");
-
-                let prefs = save_prefs(fe);
-                assert!(load_prefs(fe, &prefs).is_ok(), "{who}: its preferences are not read back");
-                assert!(flags(fe) & !127 == 0);
-                free(fe);
+                game.take_draw(|buf| check_buffer(buf, ncolours, &who));
+                game.take_events();
             }
+
+            let save = game.serialise();
+            assert!(!save.is_empty(), "{who}: empty save");
+            let mut again = match Game::load(&save, None) {
+                Ok(again) => again,
+                Err(e) => panic!("{who}: reload: {}", text(e)),
+            };
+            assert!(save == again.serialise(), "{who}: a save read back is written differently");
+            assert!(core::ptr::eq(identify(&save).unwrap(), g), "{who}: its save is not known for its own");
+            drop(again);
+
+            if g.can_solve {
+                let _ = game.solve();
+                for _ in 0..100 {
+                    if game.0.host().timer_active {
+                        game.0.timer(0.1);
+                    }
+                }
+                game.take_draw(|buf| check_buffer(buf, ncolours, &who));
+            }
+
+            let presets = game.presets();
+            let with_params = presets
+                .split(|&c| c == RS)
+                .filter(|r| r.split(|&c| c == US).nth(2).is_some_and(|p| !p.is_empty()));
+            assert!(with_params.count() > 0 || !g.can_configure, "{who}: no presets");
+
+            let keys = game.keys();
+            assert!(keys.first().is_some_and(|c| (b'0'..=b'4').contains(c)), "{who}: keys {keys:?}");
+
+            let prefs = game.save_prefs();
+            assert!(game.0.set_prefs(&prefs).is_ok(), "{who}: its preferences are not read back");
+            assert!(game.flags() & !127 == 0);
         }
     }
 
@@ -1503,153 +1174,140 @@ mod tests {
     /// on the middle of it.
     #[test]
     fn a_viewport_saves_most_of_the_drawing_of_a_large_board() {
-        unsafe {
-            let fe = Frontend::create();
-            start_from_id(fe, b"net", Some(b"40x40w#viewport"), None).unwrap();
-            let (w, h) = size(fe, 6000, 6000);
-            (*fe).set_viewport(0, 0, w, h, false);
-            me(fe).force_redraw();
-            let full = (*fe).buf.len();
-            (*fe).clear_buffer();
-            (*fe).set_viewport(w / 3, h / 3, 1080, 1920, true);
-            me(fe).force_redraw();
-            let seen = (*fe).buf.len();
-            assert!(seen > 0 && seen * 4 < full, "{seen} of {full} words");
-            free(fe);
-        }
+        let mut game = Game::new(b"net", Some(b"40x40w#viewport"), None).unwrap();
+        let [w, h, _] = game.size(6000, 6000);
+        game.set_viewport(0, 0, w, h, false);
+        game.redraw(true);
+        let full = game.take_draw(|buf| buf.len()).unwrap();
+        game.set_viewport(w / 3, h / 3, 1080, 1920, true);
+        game.redraw(true);
+        let seen = game.take_draw(|buf| buf.len()).unwrap();
+        assert!(seen > 0 && seen * 4 < full, "{seen} of {full} words");
     }
 
     #[test]
     fn text_is_packed_into_words_and_dropped_off_screen() {
-        unsafe {
-            let fe = Frontend::create();
-            let mut dr = drawing { api: core::ptr::null(), handle: fe as *mut c_void };
-            draw_text(&mut dr, 10, 20, 1, 12, 0x101, 3, c"Hello".as_ptr());
-            let mut want = vec![OP_TEXT, 10, 20, 1, 12, 0x101, 3, 5];
-            want.push(i32::from_ne_bytes(*b"Hell"));
-            want.push(i32::from_ne_bytes([b'o', 0, 0, 0]));
-            assert_eq!((*fe).buf, want);
-            draw_text(&mut dr, 0, 0, 1, 12, 0, 3, c"".as_ptr());
-            assert_eq!((*fe).buf.len(), want.len() + 8);
-            (*fe).clear_buffer();
+        let mut fe = Frontend::new();
+        fe.draw_text(10, 20, 1, 12, 0x101, 3, c"Hello");
+        let mut want = vec![OP_TEXT, 10, 20, 1, 12, 0x101, 3, 5];
+        want.push(i32::from_ne_bytes(*b"Hell"));
+        want.push(i32::from_ne_bytes([b'o', 0, 0, 0]));
+        assert_eq!(fe.buf, want);
+        fe.draw_text(0, 0, 1, 12, 0, 3, c"");
+        assert_eq!(fe.buf.len(), want.len() + 8);
+        fe.clear_buffer();
 
-            (*fe).set_viewport(1000, 1000, 100, 100, true);
-            draw_text(&mut dr, 10, 20, 1, 12, 0x101, 3, c"Hello".as_ptr());
-            draw_rect(&mut dr, 0, 0, 999, 999, 1);
-            draw_thick_circle(&mut dr, 2.0, 500.0, 500.0, 100.0, 1, 2);
-            // A clip that is off screen takes what is drawn in it away
-            // too, wherever that is, and its unclip.
-            clip(&mut dr, 0, 0, 10, 10);
-            draw_rect(&mut dr, 1050, 1050, 5, 5, 1);
-            unclip(&mut dr);
-            assert!((*fe).buf.is_empty(), "{:?}", (*fe).buf);
-            draw_rect(&mut dr, 1050, 1050, 5, 5, 1);
-            draw_thick_line(&mut dr, 1.5, 0.0, 0.0, 2000.0, 2000.0, 2);
-            assert_eq!((&(*fe).buf)[..6], [OP_RECT, 1050, 1050, 5, 5, 1]);
-            assert_eq!((&(*fe).buf)[6..9], [OP_LINE, 2, 1.5f32.to_bits() as i32]);
-            assert_eq!((*fe).buf.len(), 13);
-            free(fe);
-        }
+        fe.set_viewport(1000, 1000, 100, 100, true);
+        fe.draw_text(10, 20, 1, 12, 0x101, 3, c"Hello");
+        fe.draw_rect(0, 0, 999, 999, 1);
+        fe.draw_thick_circle(2.0, 500.0, 500.0, 100.0, 1, 2);
+        // A clip that is off screen takes what is drawn in it away
+        // too, wherever that is, and its unclip.
+        fe.clip(0, 0, 10, 10);
+        fe.draw_rect(1050, 1050, 5, 5, 1);
+        fe.unclip();
+        assert!(fe.buf.is_empty(), "{:?}", fe.buf);
+        fe.draw_rect(1050, 1050, 5, 5, 1);
+        assert!(fe.draw_thick_line(1.5, 0.0, 0.0, 2000.0, 2000.0, 2));
+        assert_eq!(fe.buf[..6], [OP_RECT, 1050, 1050, 5, 5, 1]);
+        assert_eq!(fe.buf[6..9], [OP_LINE, 2, 1.5f32.to_bits() as i32]);
+        assert_eq!(fe.buf.len(), 13);
+        // A polygon with no corners is nothing.
+        fe.clear_buffer();
+        fe.draw_polygon(&[], 1, 1);
+        assert!(fe.buf.is_empty());
     }
 
     #[test]
     fn events_are_reported_once() {
-        unsafe {
-            let (fe, _, _, _) = started(b"mines", Some(b"9x9n10#events"));
-            let me = me(fe);
-            me.force_redraw();
-            let ev = (*fe).take_events();
-            assert!(ev & EV_DRAWN != 0 && ev & EV_STATUS_CHANGED != 0, "{ev}");
-            assert_eq!((*fe).take_events(), 0);
-            assert!(!(*fe).status().is_empty());
-            // The first click starts the clock.
-            me.key(100, 100, ffi::LEFT_BUTTON);
-            me.key(100, 100, ffi::LEFT_RELEASE);
-            let ev = (*fe).take_events();
-            assert!(ev & EV_TIMER_ON != 0 && ev & EV_STATE_CHANGED != 0, "{ev}");
-            assert!(flags(fe) & 64 != 0 && flags(fe) & 1 != 0);
-            timer_tick(fe);
-            free(fe);
-        }
+        let (mut game, _, _, _) = started(b"mines", Some(b"9x9n10#events"));
+        game.redraw(true);
+        let ev = game.take_events();
+        assert!(ev & EV_DRAWN != 0 && ev & EV_STATUS_CHANGED != 0, "{ev}");
+        assert_eq!(game.take_events(), 0);
+        assert!(!game.status().is_empty());
+        // The first click starts the clock.
+        game.key(100, 100, ffi::LEFT_BUTTON);
+        game.key(100, 100, ffi::LEFT_RELEASE);
+        let ev = game.take_events();
+        assert!(ev & EV_TIMER_ON != 0 && ev & EV_STATE_CHANGED != 0, "{ev}");
+        assert!(game.flags() & 64 != 0 && game.flags() & 1 != 0);
+        game.timer_tick();
     }
 
     #[test]
     fn the_background_and_the_flash_are_the_apps_to_choose() {
-        unsafe {
-            let (fe, _, _, _) = started(b"fifteen", Some(b"4x4#bg"));
-            (*fe).bg = [0.25, 0.5, 0.75];
-            let mut n = 0;
-            let colours = midend::midend_colours(me(fe).as_ptr(), &mut n);
-            assert_eq!(core::slice::from_raw_parts(colours, 3), [0.25, 0.5, 0.75]);
-            sys::free(colours as *mut c_void);
-            let mut out = [0f32; 3];
-            frontend_default_colour(null_mut(), out.as_mut_ptr());
-            assert_eq!(out, [0.8; 3]);
-            assert_eq!(allow_flash(fe as *mut frontend), 1);
-            (*fe).flash_allowed = false;
-            assert_eq!(allow_flash(fe as *mut frontend), 0);
-            free(fe);
-        }
+        let (mut game, _, _, _) = started(b"fifteen", Some(b"4x4#bg"));
+        game.0.host_mut().bg = [0.25, 0.5, 0.75];
+        assert_eq!(game.colours()[..3], [0.25, 0.5, 0.75]);
+        game.set_background(0xff0080);
+        assert_eq!(game.colours()[..3], [1.0, 0.0, 128.0 / 255.0]);
+        // A puzzle with no front end to ask is given a light grey.
+        let mut out = [0f32; 3];
+        unsafe { crate::drawing::frontend_default_colour(core::ptr::null_mut(), out.as_mut_ptr()) };
+        assert_eq!(out, [0.8; 3]);
+        assert!(game.0.host_mut().allow_flash());
+        game.set_flash_allowed(false);
+        assert!(!game.0.host_mut().allow_flash());
     }
 
     #[test]
     fn presets_boxes_and_keys_are_written_as_records() {
-        unsafe {
-            let (fe, _, _, _) = started(b"solo", Some(b"3x3#records"));
-            let presets = String::from_utf8(presets_text(me(fe))).unwrap();
-            let first = presets.split('\x1e').next().unwrap();
-            let fields: Vec<&str> = first.split('\x1f').collect();
-            assert_eq!(fields.len(), 3, "{first:?}");
-            assert_eq!(fields[0], "0");
-            assert!(presets.ends_with('\x1e'));
-            let depths: HashSet<&str> = presets
-                .split('\x1e')
-                .filter(|r| !r.is_empty())
-                .map(|r| r.split('\x1f').next().unwrap())
-                .collect();
-            assert!(depths.iter().all(|d| d.parse::<u32>().is_ok()), "{depths:?}");
+        let (mut game, _, _, _) = started(b"solo", Some(b"3x3#records"));
+        let presets = String::from_utf8(game.presets()).unwrap();
+        let first = presets.split('\x1e').next().unwrap();
+        let fields: Vec<&str> = first.split('\x1f').collect();
+        assert_eq!(fields.len(), 3, "{first:?}");
+        assert_eq!(fields[0], "0");
+        assert!(presets.ends_with('\x1e'));
+        let depths: HashSet<&str> = presets
+            .split('\x1e')
+            .filter(|r| !r.is_empty())
+            .map(|r| r.split('\x1f').next().unwrap())
+            .collect();
+        assert!(depths.iter().all(|d| d.parse::<u32>().is_ok()), "{depths:?}");
 
-            let settings = String::from_utf8(config_text(me(fe), CFG_SETTINGS)).unwrap();
-            let records: Vec<&str> = settings.split('\x1e').collect();
-            assert!(records[0].contains("Solo"), "{:?}", records[0]);
-            assert_eq!(records.last(), Some(&""));
-            let mut values = Vec::new();
-            for r in &records[1..records.len() - 1] {
-                let f: Vec<&str> = r.split('\x1f').collect();
-                assert_eq!(f.len(), 5, "{r:?}");
-                assert!(["s", "c", "b"].contains(&f[0]));
-                assert_eq!(f[2], "", "only preferences have keywords");
-                if f[0] == "c" {
-                    assert!(f[3].parse::<usize>().unwrap() < f[4].matches(&f[4][..1]).count());
-                }
-                values.push(Some(f[3].as_bytes().to_vec()));
+        let settings = String::from_utf8(game.config(CFG_SETTINGS)).unwrap();
+        let records: Vec<&str> = settings.split('\x1e').collect();
+        assert!(records[0].contains("Solo"), "{:?}", records[0]);
+        assert_eq!(records.last(), Some(&""));
+        let mut values = Vec::new();
+        for r in &records[1..records.len() - 1] {
+            let f: Vec<&str> = r.split('\x1f').collect();
+            assert_eq!(f.len(), 5, "{r:?}");
+            assert!(["s", "c", "b"].contains(&f[0]));
+            assert_eq!(f[2], "", "only preferences have keywords");
+            if f[0] == "c" {
+                assert!(f[3].parse::<usize>().unwrap() < f[4].matches(&f[4][..1]).count());
             }
-            // Handed back untouched, the box gives the game's own parameters.
-            assert_eq!(set_config(me(fe), CFG_SETTINGS, &values).unwrap().unwrap(), me(fe).params(true));
-            values[0] = Some(b"1".to_vec());
-            let refused = set_config(me(fe), CFG_SETTINGS, &values).unwrap_err();
-            assert!(!text(refused).is_empty());
-
-            // A seed alone is completed with the parameters; a whole ID is kept.
-            let id = set_config(me(fe), CFG_SEED, &[Some(b"abc".to_vec())]).unwrap().unwrap();
-            assert!(id.ends_with(b"#abc") && id.len() > 4, "{}", String::from_utf8_lossy(&id));
-            let id = set_config(me(fe), CFG_SEED, &[Some(b"2x2#abc".to_vec())]).unwrap().unwrap();
-            assert_eq!(id, b"2x2#abc");
-            assert!(set_config(me(fe), CFG_DESC, &[Some(b"nonsense".to_vec())]).is_err());
-
-            let prefs = String::from_utf8(config_text(me(fe), CFG_PREFS)).unwrap();
-            let pref = prefs.split('\x1e').nth(1).unwrap();
-            assert!(!pref.split('\x1f').nth(2).unwrap().is_empty(), "{pref:?}");
-            assert_eq!(set_config(me(fe), CFG_PREFS, &[None]), Ok(None));
-
-            let keys = String::from_utf8(keys_text(me(fe))).unwrap();
-            let mut records = keys.split('\x1e');
-            assert!(records.next().unwrap().parse::<u32>().unwrap() <= 4);
-            let key: Vec<&str> = records.next().unwrap().split('\x1f').collect();
-            assert_eq!(key.len(), 3, "{key:?}");
-            assert!(key[0].parse::<i32>().is_ok() && ["0", "1"].contains(&key[2]));
-            free(fe);
+            values.push(Some(f[3].as_bytes().to_vec()));
         }
+        // Handed back untouched, the box gives the game's own parameters.
+        assert_eq!(game.set_config(CFG_SETTINGS, &values).unwrap().unwrap(), game.params(true));
+        values[0] = Some(b"1".to_vec());
+        let refused = game.set_config(CFG_SETTINGS, &values).unwrap_err();
+        assert!(!text(refused).is_empty());
+
+        // A seed alone is completed with the parameters; a whole ID is kept.
+        let id = game.set_config(CFG_SEED, &[Some(b"abc".to_vec())]).unwrap().unwrap();
+        assert!(id.ends_with(b"#abc") && id.len() > 4, "{}", String::from_utf8_lossy(&id));
+        let id = game.set_config(CFG_SEED, &[Some(b"2x2#abc".to_vec())]).unwrap().unwrap();
+        assert_eq!(id, b"2x2#abc");
+        assert!(game.set_config(CFG_DESC, &[Some(b"nonsense".to_vec())]).is_err());
+        assert!(game.set_config(17, &[]).is_err());
+        assert_eq!(game.config(17), [RS]);
+
+        let prefs = String::from_utf8(game.config(CFG_PREFS)).unwrap();
+        let pref = prefs.split('\x1e').nth(1).unwrap();
+        assert!(!pref.split('\x1f').nth(2).unwrap().is_empty(), "{pref:?}");
+        assert_eq!(game.set_config(CFG_PREFS, &[None]), Ok(None));
+
+        let keys = String::from_utf8(game.keys()).unwrap();
+        let mut records = keys.split('\x1e');
+        assert!(records.next().unwrap().parse::<u32>().unwrap() <= 4);
+        let key: Vec<&str> = records.next().unwrap().split('\x1f').collect();
+        assert_eq!(key.len(), 3, "{key:?}");
+        assert!(key[0].parse::<i32>().is_ok() && ["0", "1"].contains(&key[2]));
 
         assert_eq!(validate(b"net", Some(b"7x7w")).unwrap(), b"7x7w");
         assert!(validate(b"net", Some(b"")).is_ok());
@@ -1661,72 +1319,12 @@ mod tests {
     }
 
     #[test]
-    fn a_save_of_no_known_puzzle_is_refused() {
+    fn what_cannot_be_started_is_refused() {
         assert!(identify(b"not a save").is_err());
-        unsafe {
-            let fe = Frontend::create();
-            assert!(start_from_save(fe, b"not a save", None).is_err());
-            free(fe);
-            let fe = Frontend::create();
-            assert_eq!(text(start_from_id(fe, b"nosuch", None, None).unwrap_err()), "Unknown puzzle");
-            free(fe);
-            let fe = Frontend::create();
-            assert!(start_from_id(fe, b"net", Some(b"0x0"), None).is_err());
-            free(fe);
-        }
-    }
-
-    /// The owned `Game` is what the bridge and the generator use: it
-    /// must do what the functions it wraps do.
-    #[test]
-    fn a_game_does_what_its_front_end_does() {
+        assert!(identified(b"not a save").is_err());
+        assert!(Game::load(b"not a save", None).is_err());
         assert_eq!(Game::new(b"nosuch", None, None).err(), Some(c"Unknown puzzle"));
         assert!(Game::new(b"net", Some(b"0x0"), None).is_err());
-        assert!(Game::load(b"not a save", None).is_err());
-        assert!(identified(b"not a save").is_err());
-        assert_eq!(validate(b"nosuch", None), Err(c"Unknown puzzle"));
-
-        let mut game = Game::new(b"net", Some(b"5x5#game"), None).unwrap();
-        assert_eq!(game.name(), c"net");
-        assert_eq!(game.params(false), b"5x5");
-        assert_eq!(validate(b"net", Some(b"5x5")).unwrap(), game.params(true));
-        game.set_background(0x808080);
-        let ncolours = game.colours().len() / 3;
-        assert!(ncolours > 0);
-        let [w, h, tile] = game.size(600, 600);
-        assert!(w > 0 && w <= 600 && h > 0 && h <= 600 && tile > 0);
-        game.redraw(true);
-        let ops = game.take_draw(|buf| check_buffer(buf, ncolours as i32, "net")).unwrap();
-        assert!(ops > 0);
-        assert!(game.take_draw(|_| ()).is_none(), "the drawing is taken once");
-        assert_eq!(game.completed(), 0);
-        assert!(!game.keys().is_empty() || game.key_label(crate::ffi::CURSOR_SELECT).is_some());
-        assert_eq!(game.key_label(0), None);
-
-        // A save comes back as the same game, by way of the number the
-        // JVM would hold.
-        let save = game.serialise();
-        assert_eq!(identified(&save), Ok(c"net"));
-        let id = game.game_id();
-        let again = Handle(Game::load(&save, None).unwrap().into_handle());
-        assert_eq!(again.game().game_id(), id);
-        let again = Handle(game.into_handle());
-        let mut lent = again.game();
-        assert_eq!(lent.game_id(), id);
-        assert!(lent.solve().is_ok());
-        lent.redraw(false);
-        assert!(lent.completed() > 0);
-        let Lent(game) = lent;
-        Handle(core::mem::ManuallyDrop::into_inner(game).into_handle()).destroy();
-
-        // The generator's three ways in.
-        let made = Game::generate(b"net", Recipe::Params(Some(b"3x3"))).unwrap();
-        assert_eq!(made.params(false), b"3x3");
-        let seeded = Game::generate(b"net", Recipe::Seed(b"3x3#abc")).unwrap();
-        assert_eq!(seeded.seed().as_deref(), Some(&b"3x3#abc"[..]));
-        let desc = seeded.game_id().unwrap();
-        let described = Game::generate(b"net", Recipe::Desc(&desc)).unwrap();
-        assert_eq!(described.game_id(), Some(desc));
         assert_eq!(
             Game::generate(b"nosuch", Recipe::Params(None)).err(),
             Some(c"Puzzle name not recognised")
@@ -1734,29 +1332,62 @@ mod tests {
         assert!(Game::generate(b"net", Recipe::Params(Some(b"0x0"))).is_err());
     }
 
+    /// A game by way of the number the JVM holds for it, and the
+    /// generator's three ways of making one.
+    #[test]
+    fn a_game_goes_through_its_handle() {
+        let mut game = Game::new(b"net", Some(b"5x5#game"), None).unwrap();
+        assert_eq!(game.name(), c"net");
+        assert_eq!(game.params(false), b"5x5");
+        assert_eq!(validate(b"net", Some(b"5x5")).unwrap(), game.params(true));
+        assert_eq!(game.completed(), 0);
+        assert_eq!(game.key_label(0), None);
+        assert!(game.key_label(ffi::CURSOR_SELECT).is_some());
+
+        // A save comes back as the same game.
+        let save = game.serialise();
+        assert_eq!(identified(&save), Ok(c"net"));
+        let id = game.game_id();
+        assert_eq!(Game::load(&save, None).unwrap().game_id(), id);
+
+        let number = game.into_handle();
+        assert_eq!(Handle(number).with(|game| game.game_id()), id);
+        Handle(number).with(|game| {
+            assert!(game.solve().is_ok());
+            game.redraw(false);
+            assert!(game.completed() > 0);
+        });
+        Handle(number).destroy();
+
+        let mut made = Game::generate(b"net", Recipe::Params(Some(b"3x3"))).unwrap();
+        assert_eq!(made.params(false), b"3x3");
+        let mut seeded = Game::generate(b"net", Recipe::Seed(b"3x3#abc")).unwrap();
+        assert_eq!(seeded.seed().as_deref(), Some(&b"3x3#abc"[..]));
+        let desc = seeded.game_id().unwrap();
+        let mut described = Game::generate(b"net", Recipe::Desc(&desc)).unwrap();
+        assert_eq!(described.game_id(), Some(desc));
+    }
+
     /// A configuration box goes back only to the puzzle it came from,
     /// and as the kind of box it is.
     #[test]
     fn a_box_is_only_its_own_puzzles() {
-        unsafe {
-            let (net, _, _, _) = started(b"net", Some(b"5x5#box"));
-            let (solo, _, _, _) = started(b"solo", Some(b"3x3#box"));
-            let mut settings = me(net).config(CFG_SETTINGS).unwrap();
-            assert!(me(net).config(17).is_none());
-            assert!(!settings.is_empty() && settings.entry(settings.len()).is_none());
-            assert!(me(net).encoded_params(&settings).is_ok());
-            assert!(me(solo).encoded_params(&settings).is_err());
-            assert!(me(solo).set_config(&settings).is_err());
-            let prefs = me(net).config(CFG_PREFS).unwrap();
-            assert!(me(net).encoded_params(&prefs).is_err());
-            assert!(me(net).set_config(&prefs).is_ok());
-            // An item takes only its own kind of value.
-            let text = (0..settings.len()).find(|&i| settings.kind(i) == Some(Kind::Text)).unwrap();
-            assert!(!settings.set_flag(text, true) && !settings.set_choice(text, 1));
-            assert!(settings.set_text(text, b"7"));
-            assert!(matches!(settings.entry(text).unwrap().value, Value::Text(b"7")));
-            free(net);
-            free(solo);
-        }
+        let (mut net, _, _, _) = started(b"net", Some(b"5x5#box"));
+        let (mut solo, _, _, _) = started(b"solo", Some(b"3x3#box"));
+        let (net, solo) = (&mut net.0, &mut solo.0);
+        let mut settings = net.config(CFG_SETTINGS).unwrap();
+        assert!(net.config(17).is_none());
+        assert!(!settings.is_empty() && settings.entry(settings.len()).is_none());
+        assert!(net.encoded_params(&settings).is_ok());
+        assert!(solo.encoded_params(&settings).is_err());
+        assert!(solo.set_config(&settings).is_err());
+        let prefs = net.config(CFG_PREFS).unwrap();
+        assert!(net.encoded_params(&prefs).is_err());
+        assert!(net.set_config(&prefs).is_ok());
+        // An item takes only its own kind of value.
+        let text = (0..settings.len()).find(|&i| settings.kind(i) == Some(Kind::Text)).unwrap();
+        assert!(!settings.set_flag(text, true) && !settings.set_choice(text, 1));
+        assert!(settings.set_text(text, b"7"));
+        assert!(matches!(settings.entry(text).unwrap().value, Value::Text(b"7")));
     }
 }

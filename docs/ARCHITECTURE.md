@@ -32,6 +32,25 @@ under the JNI, have been moved to Rust one module at a time, each port checked a
 replaces for identical behaviour. [RUST_PORT.md](RUST_PORT.md) describes how. No C is built into
 the app now.
 
+## Inside the engine: where the unsafe code is
+
+The Rust began as a port of C, one module at a time, and kept C's shapes while there was C on the
+other side of them. Now that the app is Rust throughout, its layers meet through ordinary Rust
+types:
+
+- `jvm.rs` is the only place that calls into the JVM. The native methods in `jni.rs` are safe
+  functions over types that only the JVM can fill in.
+- `frontend::Game` owns one game. It holds a `midend::Play`, which owns the mid-end and the front
+  end (`Frontend`) the mid-end draws into. `midend::Fresh` is a mid-end that has no game yet, so
+  nothing that needs a game can be asked of one that has none.
+- The mid-end and the puzzles reach the front end through the trait `drawing::Host`. `Frontend`
+  implements it for the app. In the tests, `chost.rs` implements it over the C interface of
+  `puzzles.h`, so that the tests' own C front end can play the Rust puzzles on the Rust mid-end
+  and be compared with the original.
+
+The mid-end's inside and the puzzles' tables of functions are still in C's shape, with raw
+pointers, because the comparison tests drive them through the original's interface.
+
 ## Drawing: a command buffer, not callbacks
 
 The puzzles draw through a small API (rectangles, lines, polygons, circles, text, clipping and
