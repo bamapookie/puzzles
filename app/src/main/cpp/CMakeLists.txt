@@ -75,15 +75,19 @@ endif()
 set(BRIDGE_LINK_OPTIONS LINKER:-u,JNI_OnLoad)
 set(GENERATOR_LINK_OPTIONS LINKER:-u,puzzlesgen_main LINKER:--defsym=main=puzzlesgen_main)
 
+# Devices with 16 KB memory pages load only what is laid out for them. NDK
+# r28 and later do this without being asked; earlier ones need telling.
+set(PAGE_LINK_OPTIONS LINKER:-z,max-page-size=16384 LINKER:-z,common-page-size=16384)
+
 if(ANDROID)
   add_library(puzzles SHARED ${NOTHING})
-  target_link_options(puzzles PRIVATE ${BRIDGE_LINK_OPTIONS})
+  target_link_options(puzzles PRIVATE ${BRIDGE_LINK_OPTIONS} ${PAGE_LINK_OPTIONS})
   target_link_libraries(puzzles PRIVATE puzzles_rs log)
 
   # Only executables with library-like file names get packaged and
   # extracted on device.
   add_executable(libpuzzlesgen.so ${NOTHING})
-  target_link_options(libpuzzlesgen.so PRIVATE ${GENERATOR_LINK_OPTIONS})
+  target_link_options(libpuzzlesgen.so PRIVATE ${GENERATOR_LINK_OPTIONS} ${PAGE_LINK_OPTIONS})
   target_link_libraries(libpuzzlesgen.so PRIVATE puzzles_rs log)
 else()
   enable_testing()
