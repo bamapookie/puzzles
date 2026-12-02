@@ -2807,10 +2807,12 @@ mod tests {
 
     /// A message the C handed back: a string constant, or null for none.
     unsafe fn message(p: *const c_char) -> Option<&'static CStr> {
-        if p.is_null() {
-            None
-        } else {
-            Some(CStr::from_ptr(p))
+        unsafe {
+            if p.is_null() {
+                None
+            } else {
+                Some(CStr::from_ptr(p))
+            }
         }
     }
 

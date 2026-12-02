@@ -131,12 +131,14 @@ mod tests {
     }
 
     unsafe extern "C" fn c_cmp(a: *mut c_void, b: *mut c_void) -> c_int {
-        // Ordered by tens then units in reverse, so that the order is not
-        // simply numeric.
-        match rust_cmp(&*(a as *const i32), &*(b as *const i32)) {
-            Ordering::Less => -1,
-            Ordering::Equal => 0,
-            Ordering::Greater => 1,
+        unsafe {
+            // Ordered by tens then units in reverse, so that the order is not
+            // simply numeric.
+            match rust_cmp(&*(a as *const i32), &*(b as *const i32)) {
+                Ordering::Less => -1,
+                Ordering::Equal => 0,
+                Ordering::Greater => 1,
+            }
         }
     }
 

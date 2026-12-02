@@ -19,15 +19,15 @@ macro_rules! games {
         const COUNT: usize = [$(stringify!($name)),*].len();
 
         /// The puzzles' tables of functions.
-        #[no_mangle]
+        #[allow(non_upper_case_globals)]
         pub static gamelist: [Fixed<game>; COUNT] =
             [$(Fixed(core::ptr::addr_of!($name) as *const game)),*];
 
-        #[no_mangle]
+        #[allow(non_upper_case_globals)]
         pub static gamecount: c_int = COUNT as c_int;
 
         /// The names the app knows the puzzles by, in the same order.
-        #[no_mangle]
+        #[allow(non_upper_case_globals)]
         pub static gamenames: [Fixed<c_char>; COUNT] =
             [$(Fixed(concat!(stringify!($name), "\0").as_ptr() as *const c_char)),*];
     };

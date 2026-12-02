@@ -49,7 +49,9 @@ types:
   and be compared with the original.
 
 The mid-end's inside and the puzzles' tables of functions are still in C's shape, with raw
-pointers, because the comparison tests drive them through the original's interface.
+pointers, because the comparison tests drive them through the original's interface. Their C names
+are exported in the test build only: the app's library exports `JNI_OnLoad`, the generator's
+`main` and the puzzles' tables, and nothing else.
 
 ## Drawing: a command buffer, not callbacks
 

@@ -16,6 +16,10 @@
 //! through a raw pointer, and no reference to the whole of it is ever
 //! held across a call out.
 
+// This module is still in C's shape: nearly every function is an `unsafe
+// fn` over raw pointers, whose whole body would sit in one `unsafe`
+// block and say no more for it.
+#![allow(unsafe_op_in_unsafe_fn)]
 // A borrow of part of the mid-end through the raw pointer is written out
 // wherever one is made, so that each can be seen to end before the next
 // call out.
@@ -318,7 +322,7 @@ fn assert_printable_ascii(s: &[u8]) {
 ///
 /// # Safety
 /// `me` must be a live mid-end, here and in every function below.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_reset_tilesize(me: *mut Midend) {
     (*me).preferred_tilesize = g(me).preferred_tilesize;
     (*me).preferred_tilesize_dpr = 1.0;
@@ -421,14 +425,14 @@ pub unsafe fn midend_create(host: HostCell, ourgame: *const game, draws: bool) -
     me
 }
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_which_game(me: *mut Midend) -> *const game {
     (*me).ourgame
 }
 
 /// Forgets the moves that had been undone.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_purge_states(me: *mut Midend) {
     while nstates(me) > (*me).statepos {
@@ -469,7 +473,7 @@ unsafe fn midend_free_preset_menu(me: *mut Midend, menu: *mut PresetMenu) {
 
 /// # Safety
 /// `me` must be a live mid-end, and is not to be used again.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_free(me: *mut Midend) {
     midend_free_game(me);
     for &p in &(*me).encoded_presets {
@@ -579,7 +583,7 @@ unsafe fn convert_tilesize(me: *mut Midend, old_tilesize: c_int, old_dpr: f64, n
 ///
 /// # Safety
 /// `x` and `y` must point to the space available.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_size(
     me: *mut Midend,
     x: *mut c_int,
@@ -610,7 +614,7 @@ pub unsafe extern "C" fn midend_size(
     *y = (*me).winheight;
 }
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_tilesize(me: *mut Midend) -> c_int {
     (*me).tilesize
@@ -618,14 +622,14 @@ pub unsafe extern "C" fn midend_tilesize(me: *mut Midend) -> c_int {
 
 /// # Safety
 /// `params` must be parameters of this mid-end's puzzle; they are copied.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_set_params(me: *mut Midend, params: *mut game_params) {
     (g(me).free_params.unwrap())((*me).params);
     (*me).params = (g(me).dup_params.unwrap())(params);
 }
 
 /// A copy of the parameters for the next game, for the caller to free.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_get_params(me: *mut Midend) -> *mut game_params {
     (g(me).dup_params.unwrap())((*me).params)
@@ -641,7 +645,7 @@ unsafe fn midend_set_timer(me: *mut Midend) {
 }
 
 /// Draws everything again from nothing.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_force_redraw(me: *mut Midend) {
     if !(*me).drawstate.is_null() {
@@ -665,7 +669,7 @@ unsafe fn serialised(me: *mut Midend) -> Vec<u8> {
 
 /// Starts a new game: from the description or seed a game ID has just
 /// given, or else from a seed made up here.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_new_game(me: *mut Midend) {
     (&mut (*me).newgame_undo).clear();
@@ -764,7 +768,7 @@ pub unsafe extern "C" fn midend_new_game(me: *mut Midend) {
 ///
 /// # Safety
 /// `read` must fill the buffer it is given, or return false at the end.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_load_prefs(
     me: *mut Midend,
     read: ReadFn,
@@ -780,20 +784,20 @@ pub unsafe extern "C" fn midend_load_prefs(
 ///
 /// # Safety
 /// `write` must take the bytes it is given.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_save_prefs(me: *mut Midend, write: WriteFn, wctx: *mut c_void) {
     midend_serialise_prefs(me, null_mut(), &mut |bytes| {
         write(wctx, bytes.as_ptr() as *const c_void, bytes.len() as c_int)
     });
 }
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_can_undo(me: *mut Midend) -> bool {
     (*me).statepos > 1 || !(&(*me).newgame_undo).is_empty()
 }
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_can_redo(me: *mut Midend) -> bool {
     (*me).statepos < nstates(me) || !(&(*me).newgame_redo).is_empty()
@@ -937,7 +941,7 @@ unsafe fn midend_finish_move(me: *mut Midend) {
 }
 
 /// Cuts short any animation in progress.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_stop_anim(me: *mut Midend) {
     if !(*me).oldstate.is_null() || (*me).anim_time != 0.0 {
@@ -947,7 +951,7 @@ pub unsafe extern "C" fn midend_stop_anim(me: *mut Midend) {
 }
 
 /// Starts the game again, as one more move that can be undone.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_restart_game(me: *mut Midend) {
     assert!((*me).statepos >= 1);
@@ -1152,7 +1156,7 @@ unsafe fn key_effect(me: *mut Midend, x: c_int, y: c_int, button: c_int) -> (c_i
 /// everything but the cursor keys and Tab, the keypad mark off
 /// everything but digits, Return and space become the two select keys,
 /// and Delete becomes backspace.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_process_key(me: *mut Midend, x: c_int, y: c_int, mut button: c_int) -> c_int {
     let mut ret = PKR_UNUSED;
@@ -1240,7 +1244,7 @@ pub unsafe extern "C" fn midend_process_key(me: *mut Midend, x: c_int, y: c_int,
 ///
 /// # Safety
 /// `n` and `arrow_mode` may be null; the keys are freed with `free_keys`.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_request_keys(
     me: *mut Midend,
     n: *mut c_int,
@@ -1254,7 +1258,7 @@ pub unsafe extern "C" fn midend_request_keys(
 ///
 /// # Safety
 /// `ourgame` and `params` must belong together.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_request_keys_by_game(
     n: *mut c_int,
     ourgame: *const game,
@@ -1286,7 +1290,7 @@ pub unsafe extern "C" fn midend_request_keys_by_game(
 }
 
 /// What one of the two select keys would do just now, for its label.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_current_key_label(me: *mut Midend, button: c_int) -> *const c_char {
     assert!(button == ffi::CURSOR_SELECT || button == ffi::CURSOR_SELECT2);
@@ -1299,7 +1303,7 @@ pub unsafe extern "C" fn midend_current_key_label(me: *mut Midend, button: c_int
 // ----------------------------------------------------------------------
 // Drawing and time.
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_redraw(me: *mut Midend) {
     assert!(!(*me).drawing.is_null());
@@ -1352,7 +1356,7 @@ pub unsafe extern "C" fn midend_redraw(me: *mut Midend) {
 }
 
 /// Stops an animation part of the way through, for a picture of it.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_freeze_timer(me: *mut Midend, tprop: f32) {
     (*me).anim_pos = (*me).anim_time * tprop;
@@ -1362,7 +1366,7 @@ pub unsafe extern "C" fn midend_freeze_timer(me: *mut Midend, tprop: f32) {
 
 /// Moves time on by `tplus` seconds: animations, flashes and the clock
 /// of a timed game.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_timer(me: *mut Midend, tplus: f32) {
     let need_redraw = (*me).anim_time > 0.0 || (*me).flash_time > 0.0;
@@ -1414,7 +1418,7 @@ fn scan_hex2(s: &[u8]) -> Option<(u32, &[u8])> {
 ///
 /// # Safety
 /// `ncolours` must point to somewhere to put the count.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_colours(me: *mut Midend, ncolours: *mut c_int) -> *mut f32 {
     let ret = (g(me).colours.unwrap())(core::ptr::addr_of_mut!((*me).host) as *mut frontend, ncolours);
     assert!(*ncolours >= 1);
@@ -1441,7 +1445,7 @@ pub unsafe extern "C" fn midend_colours(me: *mut Midend, ncolours: *mut c_int) -
 // ----------------------------------------------------------------------
 // Presets.
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub extern "C" fn preset_menu_new() -> *mut PresetMenu {
     unsafe {
         let menu = sys::c_alloc(core::mem::size_of::<PresetMenu>()) as *mut PresetMenu;
@@ -1466,7 +1470,7 @@ unsafe fn preset_menu_add(menu: *mut PresetMenu, title: *mut c_char) -> *mut Pre
 
 /// # Safety
 /// `parent` must be a menu; `title` becomes the menu's to free.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn preset_menu_add_submenu(
     parent: *mut PresetMenu,
     title: *mut c_char,
@@ -1478,7 +1482,7 @@ pub unsafe extern "C" fn preset_menu_add_submenu(
 
 /// # Safety
 /// `parent` must be a menu; `title` and `params` become the menu's.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn preset_menu_add_preset(
     parent: *mut PresetMenu,
     title: *mut c_char,
@@ -1492,7 +1496,7 @@ pub unsafe extern "C" fn preset_menu_add_preset(
 ///
 /// # Safety
 /// `menu` must be a menu.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn preset_menu_lookup_by_id(menu: *mut PresetMenu, id: c_int) -> *mut game_params {
     for i in 0..(*menu).n_entries as usize {
         let entry = (*menu).entries.add(i);
@@ -1589,7 +1593,7 @@ unsafe fn preset_menu_encode_params(me: *mut Midend, menu: *mut PresetMenu) {
 ///
 /// # Safety
 /// `id_limit` may be null.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_get_presets(me: *mut Midend, id_limit: *mut c_int) -> *mut PresetMenu {
     if !(*me).preset_menu.is_null() {
         return (*me).preset_menu;
@@ -1628,7 +1632,7 @@ pub unsafe extern "C" fn midend_get_presets(me: *mut Midend, id_limit: *mut c_in
 }
 
 /// The number of the preset the parameters for the next game are, or -1.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_which_preset(me: *mut Midend) -> c_int {
     let encoding = encode_params(me, (*me).params, true);
@@ -1637,14 +1641,14 @@ pub unsafe extern "C" fn midend_which_preset(me: *mut Midend) -> c_int {
     found.map_or(-1, |i| i as c_int)
 }
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_wants_statusbar(me: *mut Midend) -> bool {
     g(me).wants_statusbar
 }
 
 /// Asks to be told whenever the game ID changes.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_request_id_changes(
     me: *mut Midend,
@@ -1659,7 +1663,7 @@ pub unsafe extern "C" fn midend_request_id_changes(
 ///
 /// # Safety
 /// Each of the four may be null.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_get_cursor_location(
     me: *mut Midend,
     x_out: *mut c_int,
@@ -1687,7 +1691,7 @@ pub unsafe extern "C" fn midend_get_cursor_location(
 ///
 /// # Safety
 /// `desc` must be a C string, and `privdesc` one or null.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_supersede_game_desc(
     me: *mut Midend,
     desc: *const c_char,
@@ -1725,7 +1729,7 @@ unsafe fn new_config(n: usize) -> *mut config_item {
 ///
 /// # Safety
 /// `wintitle` must point to somewhere to put the title.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_get_config(
     me: *mut Midend,
     which: c_int,
@@ -1780,7 +1784,7 @@ pub unsafe extern "C" fn midend_get_config(
 ///
 /// # Safety
 /// `id` must be a C string.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_game_id_int(
     me: *mut Midend,
     id: *const c_char,
@@ -1905,7 +1909,7 @@ pub unsafe extern "C" fn midend_game_id_int(
 
 /// # Safety
 /// `id` must be a C string.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_game_id(me: *mut Midend, id: *const c_char) -> *const c_char {
     midend_game_id_int(me, id, DEF_PARAMS, 0)
 }
@@ -1921,7 +1925,7 @@ unsafe fn joined(parstr: *mut c_char, sep: u8, rest: *const c_char) -> *mut c_ch
 }
 
 /// The game ID with the description in it, for the caller to free.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_get_game_id(me: *mut Midend) -> *mut c_char {
     assert!(!(*me).desc.is_null());
@@ -1929,7 +1933,7 @@ pub unsafe extern "C" fn midend_get_game_id(me: *mut Midend) -> *mut c_char {
 }
 
 /// This game's parameters as text, for the caller to free.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_get_current_params(me: *mut Midend, full: c_int) -> *mut c_char {
     (g(me).encode_params.unwrap())((*me).curparams, full != 0)
@@ -1937,7 +1941,7 @@ pub unsafe extern "C" fn midend_get_current_params(me: *mut Midend, full: c_int)
 
 /// The game ID with the seed in it, for the caller to free, or null if
 /// the game did not come from a seed.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_get_random_seed(me: *mut Midend) -> *mut c_char {
     if (*me).seedstr.is_null() {
@@ -1952,7 +1956,7 @@ pub unsafe extern "C" fn midend_get_random_seed(me: *mut Midend) -> *mut c_char 
 /// # Safety
 /// `cfg` must be a settings box of this puzzle; `encoded` somewhere to
 /// put the answer, which is the caller's to free.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_config_to_encoded_params(
     me: *mut Midend,
     cfg: *mut config_item,
@@ -1974,7 +1978,7 @@ pub unsafe extern "C" fn midend_config_to_encoded_params(
 ///
 /// # Safety
 /// `cfg` must be a box of the kind `which` says.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_set_config(
     me: *mut Midend,
     which: c_int,
@@ -2004,14 +2008,14 @@ pub unsafe extern "C" fn midend_set_config(
     null()
 }
 
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_can_format_as_text_now(me: *mut Midend) -> bool {
     g(me).can_format_as_text_ever && (g(me).can_format_as_text_now.unwrap())((*me).params)
 }
 
 /// The position as text, for the caller to free, or null.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_text_format(me: *mut Midend) -> *mut c_char {
     if g(me).can_format_as_text_ever
@@ -2025,7 +2029,7 @@ pub unsafe extern "C" fn midend_text_format(me: *mut Midend) -> *mut c_char {
 }
 
 /// Solves the game, as one more move. Returns why not, or null.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_solve(me: *mut Midend) -> *const c_char {
     if !g(me).can_solve {
@@ -2089,7 +2093,7 @@ pub unsafe extern "C" fn midend_solve(me: *mut Midend) -> *const c_char {
 
 /// +1 if the game is solved, -1 if it is lost, 0 otherwise. A mid-end
 /// with no game at all counts as solved.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_status(me: *mut Midend) -> c_int {
     if (*me).statepos == 0 {
@@ -2104,7 +2108,7 @@ pub unsafe extern "C" fn midend_status(me: *mut Midend) -> c_int {
 ///
 /// # Safety
 /// `text` must be a C string.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_rewrite_statusbar(me: *mut Midend, text: *const c_char) -> *mut c_char {
     // The clock calls this with the text kept here, to bring the time
     // up to date.
@@ -2211,7 +2215,7 @@ unsafe fn serialise(me: *mut Midend, out: &mut dyn FnMut(&[u8])) {
 
 /// # Safety
 /// `write` must take the bytes it is given.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_serialise(me: *mut Midend, write: WriteFn, wctx: *mut c_void) {
     serialise(me, &mut |bytes| write(wctx, bytes.as_ptr() as *const c_void, bytes.len() as c_int));
 }
@@ -2563,7 +2567,7 @@ unsafe fn deserialise_into(
 ///
 /// # Safety
 /// `read` must fill the buffer it is given, or return false at the end.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn midend_deserialise(
     me: *mut Midend,
     read: ReadFn,
@@ -2582,7 +2586,7 @@ pub unsafe extern "C" fn midend_deserialise(
 ///
 /// # Safety
 /// `name` must point to somewhere to put the answer; `read` as above.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn identify_game(
     name: *mut *mut c_char,
     read: ReadFn,
@@ -2616,7 +2620,7 @@ pub unsafe extern "C" fn identify_game(
 }
 
 /// The parameters of the preset numbered `id` as text; the mid-end's.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_android_preset_menu_get_encoded_params(
     me: *mut Midend,
@@ -2627,7 +2631,7 @@ pub unsafe extern "C" fn midend_android_preset_menu_get_encoded_params(
 }
 
 /// Shows or hides the keyboard cursor, in puzzles that can.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_android_cursor_visibility(me: *mut Midend, visible: c_int) {
     if let Some(f) = g(me).android_cursor_visibility {

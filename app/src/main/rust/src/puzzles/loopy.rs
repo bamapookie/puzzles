@@ -3061,16 +3061,18 @@ mod tests {
     type Snapshot = (Vec<i8>, Vec<u8>, Vec<bool>, bool, bool, bool, i32);
 
     unsafe fn c_snapshot(state: *const ffi::game_state, num_faces: usize, num_edges: usize) -> Snapshot {
-        let s = &*(state as *const CState);
-        (
-            core::slice::from_raw_parts(s.clues, num_faces).to_vec(),
-            core::slice::from_raw_parts(s.lines, num_edges).to_vec(),
-            core::slice::from_raw_parts(s.line_errors, num_edges).to_vec(),
-            s.exactly_one_loop,
-            s.solved,
-            s.cheated,
-            s.grid_type,
-        )
+        unsafe {
+            let s = &*(state as *const CState);
+            (
+                core::slice::from_raw_parts(s.clues, num_faces).to_vec(),
+                core::slice::from_raw_parts(s.lines, num_edges).to_vec(),
+                core::slice::from_raw_parts(s.line_errors, num_edges).to_vec(),
+                s.exactly_one_loop,
+                s.solved,
+                s.cheated,
+                s.grid_type,
+            )
+        }
     }
 
     fn snapshot(state: &State) -> Snapshot {

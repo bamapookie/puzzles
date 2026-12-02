@@ -6,6 +6,11 @@
 //! The rest of `misc.c` either has a Rust version where it is used
 //! (`util`, `game`, `RandomState::shuffle`) or served only the C puzzles.
 
+// This module is still in C's shape: nearly every function is an `unsafe
+// fn` over raw pointers, whose whole body would sit in one `unsafe`
+// block and say no more for it.
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use crate::ffi::{self, config_item, frontend, key_label};
 use crate::random::Sha1;
 use crate::sys;
@@ -15,11 +20,8 @@ use core::ffi::{c_char, c_int, c_void, CStr};
 /// `interpret_move` returns one of these, by address, to say that only
 /// the `game_ui` changed, that nothing did, or that the key was not for
 /// the puzzle at all. One byte each, so that each has its own address.
-#[no_mangle]
 pub static mut MOVE_UI_UPDATE: [c_char; 1] = [0];
-#[no_mangle]
 pub static mut MOVE_NO_EFFECT: [c_char; 1] = [0];
-#[no_mangle]
 pub static mut MOVE_UNUSED: [c_char; 1] = [0];
 
 /// Stops with a message, as the C does when memory runs out.
@@ -33,7 +35,7 @@ unsafe fn out_of_memory(message: &'static CStr) -> ! {
 
 /// # Safety
 /// As `malloc`.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn smalloc(size: usize) -> *mut c_void {
     if size > isize::MAX as usize {
         out_of_memory(c"allocation too large");
@@ -47,7 +49,7 @@ pub unsafe extern "C" fn smalloc(size: usize) -> *mut c_void {
 
 /// # Safety
 /// `p` must be null or have come from `smalloc`, `srealloc` or `malloc`.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn sfree(p: *mut c_void) {
     if !p.is_null() {
         sys::free(p);
@@ -56,8 +58,7 @@ pub unsafe extern "C" fn sfree(p: *mut c_void) {
 
 /// # Safety
 /// As `realloc`, with a null `p` allowed.
-#[no_mangle]
-pub unsafe extern "C" fn srealloc(p: *mut c_void, size: usize) -> *mut c_void {
+pub unsafe fn srealloc(p: *mut c_void, size: usize) -> *mut c_void {
     if size > isize::MAX as usize {
         out_of_memory(c"allocation too large");
     }
@@ -70,7 +71,7 @@ pub unsafe extern "C" fn srealloc(p: *mut c_void, size: usize) -> *mut c_void {
 
 /// # Safety
 /// `s` must be a C string.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn dupstr(s: *const c_char) -> *mut c_char {
     sys::c_string(CStr::from_ptr(s).to_bytes())
 }
@@ -80,7 +81,7 @@ pub unsafe extern "C" fn dupstr(s: *const c_char) -> *mut c_char {
 /// # Safety
 /// `cfg` must be null or a list ending in `C_END` that was allocated as
 /// the puzzles allocate them.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn free_cfg(cfg: *mut config_item) {
     if cfg.is_null() {
         return;
@@ -99,7 +100,7 @@ pub unsafe extern "C" fn free_cfg(cfg: *mut config_item) {
 ///
 /// # Safety
 /// `keys` must be null or `nkeys` keys from `midend_request_keys`.
-#[no_mangle]
+#[cfg_attr(test, no_mangle)]
 pub unsafe extern "C" fn free_keys(keys: *mut key_label, nkeys: c_int) {
     for i in 0..nkeys.max(0) as usize {
         sfree((*keys.add(i)).label as *mut c_void);
@@ -149,8 +150,7 @@ pub fn obfuscate(bmp: &mut [u8], bits: usize, decode: bool) {
 
 /// # Safety
 /// `bmp` must point to enough bytes to hold `bits` bits.
-#[no_mangle]
-pub unsafe extern "C" fn obfuscate_bitmap(bmp: *mut u8, bits: c_int, decode: bool) {
+pub unsafe fn obfuscate_bitmap(bmp: *mut u8, bits: c_int, decode: bool) {
     let bits = bits.max(0) as usize;
     if bits == 0 {
         return;
@@ -165,8 +165,7 @@ pub unsafe extern "C" fn obfuscate_bitmap(bmp: *mut u8, bits: c_int, decode: boo
 ///
 /// # Safety
 /// `name` must be a C string.
-#[no_mangle]
-pub unsafe extern "C" fn getenv_bool(name: *const c_char, dflt: c_int) -> c_int {
+pub unsafe fn getenv_bool(name: *const c_char, dflt: c_int) -> c_int {
     let env = sys::getenv(name);
     if env.is_null() {
         return dflt;
@@ -190,8 +189,7 @@ fn colour_mix(src1: [f32; 3], src2: [f32; 3], p: f32) -> [f32; 3] {
 ///
 /// # Safety
 /// `ret` must hold three numbers for each index given.
-#[no_mangle]
-pub unsafe extern "C" fn game_mkhighlight_specific(
+pub unsafe fn game_mkhighlight_specific(
     _fe: *mut frontend,
     ret: *mut f32,
     background: c_int,
@@ -250,8 +248,7 @@ pub unsafe extern "C" fn game_mkhighlight_specific(
 ///
 /// # Safety
 /// `ret` must hold three numbers for each index given.
-#[no_mangle]
-pub unsafe extern "C" fn game_mkhighlight(
+pub unsafe fn game_mkhighlight(
     fe: *mut frontend,
     ret: *mut f32,
     background: c_int,

@@ -8,6 +8,11 @@
 //! need not take (updates, undo state) are dropped if it has no function
 //! for them. Printing is not built into the app and is left out.
 
+// This module is still in C's shape: nearly every function is an `unsafe
+// fn` over raw pointers, whose whole body would sit in one `unsafe`
+// block and say no more for it.
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use crate::ffi::{blitter, drawing, frontend, midend};
 use crate::glyphs;
 use crate::midend::midend_rewrite_statusbar;
@@ -164,9 +169,8 @@ pub unsafe fn drawing_free(dr: *mut drawing) {
 // `drawing_new`, and the other pointers as `puzzles.h` says of the
 // function of the same name.
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_text(
+pub unsafe fn draw_text(
     dr: *mut drawing,
     x: c_int,
     y: c_int,
@@ -232,31 +236,21 @@ pub unsafe fn drawing_set_glyphs(dr: *mut drawing, glyphs: c_int) -> bool {
     changed
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_rect(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int, colour: c_int) {
+pub unsafe fn draw_rect(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int, colour: c_int) {
     host(dr).draw_rect(x, y, w, h, colour)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_line(
-    dr: *mut drawing,
-    x1: c_int,
-    y1: c_int,
-    x2: c_int,
-    y2: c_int,
-    colour: c_int,
-) {
+pub unsafe fn draw_line(dr: *mut drawing, x1: c_int, y1: c_int, x2: c_int, y2: c_int, colour: c_int) {
     host(dr).draw_line(x1, y1, x2, y2, colour)
 }
 
 /// A line of some thickness, never under a pixel. A front end with no
 /// function for it gets a filled polygon; the 0.2 taken off its half
 /// width makes up for the polygon's whole-number corners.
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_thick_line(
+pub unsafe fn draw_thick_line(
     dr: *mut drawing,
     thickness: f32,
     x1: f32,
@@ -295,9 +289,8 @@ unsafe fn corners<'a>(coords: *const c_int, npoints: c_int) -> &'a [c_int] {
     }
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_polygon(
+pub unsafe fn draw_polygon(
     dr: *mut drawing,
     coords: *const c_int,
     npoints: c_int,
@@ -307,9 +300,8 @@ pub unsafe extern "C" fn draw_polygon(
     host(dr).draw_polygon(corners(coords, npoints), fillcolour, outlinecolour)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_thick_polygon(
+pub unsafe fn draw_thick_polygon(
     dr: *mut drawing,
     thickness: f32,
     coords: *mut c_int,
@@ -320,9 +312,8 @@ pub unsafe extern "C" fn draw_thick_polygon(
     host(dr).draw_thick_polygon(thickness, corners(coords, npoints), fillcolour, outlinecolour)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_circle(
+pub unsafe fn draw_circle(
     dr: *mut drawing,
     cx: c_int,
     cy: c_int,
@@ -333,9 +324,8 @@ pub unsafe extern "C" fn draw_circle(
     host(dr).draw_circle(cx, cy, radius, fillcolour, outlinecolour)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_thick_circle(
+pub unsafe fn draw_thick_circle(
     dr: *mut drawing,
     thickness: f32,
     cx: f32,
@@ -347,33 +337,28 @@ pub unsafe extern "C" fn draw_thick_circle(
     host(dr).draw_thick_circle(thickness, cx, cy, radius, fillcolour, outlinecolour)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn draw_update(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int) {
+pub unsafe fn draw_update(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int) {
     host(dr).draw_update(x, y, w, h)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn clip(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int) {
+pub unsafe fn clip(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int) {
     host(dr).clip(x, y, w, h)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn unclip(dr: *mut drawing) {
+pub unsafe fn unclip(dr: *mut drawing) {
     host(dr).unclip()
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn start_draw(dr: *mut drawing) {
+pub unsafe fn start_draw(dr: *mut drawing) {
     host(dr).start_draw()
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn end_draw(dr: *mut drawing) {
+pub unsafe fn end_draw(dr: *mut drawing) {
     host(dr).end_draw()
 }
 
@@ -382,13 +367,8 @@ pub unsafe extern "C" fn end_draw(dr: *mut drawing) {
 /// a drawing at all), or else the first that is plain ASCII, of which
 /// the caller must have given at least one. The answer is the caller's
 /// to free.
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn text_fallback(
-    dr: *mut drawing,
-    strings: *const *const c_char,
-    nstrings: c_int,
-) -> *mut c_char {
+pub unsafe fn text_fallback(dr: *mut drawing, strings: *const *const c_char, nstrings: c_int) -> *mut c_char {
     let options: Vec<&CStr> =
         (0..nstrings.max(0) as usize).map(|i| CStr::from_ptr(*strings.add(i))).collect();
     if !dr.is_null() {
@@ -406,9 +386,8 @@ pub unsafe extern "C" fn text_fallback(
 
 /// Sets the status bar, by way of the mid-end, and only if the text
 /// that comes back is not what is there already.
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn status_bar(dr: *mut drawing, text: *const c_char) {
+pub unsafe fn status_bar(dr: *mut drawing, text: *const c_char) {
     let dri = dr as *mut DrawingInternal;
     assert!(!(*dri).me.is_null());
     let rewritten = midend_rewrite_statusbar((*dri).me, text);
@@ -421,37 +400,32 @@ pub unsafe extern "C" fn status_bar(dr: *mut drawing, text: *const c_char) {
     }
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn blitter_new(dr: *mut drawing, w: c_int, h: c_int) -> *mut blitter {
+pub unsafe fn blitter_new(dr: *mut drawing, w: c_int, h: c_int) -> *mut blitter {
     let id = host(dr).blitter_new(w, h);
     Box::into_raw(Box::new(Blit { id, w, h })) as *mut blitter
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn blitter_free(dr: *mut drawing, bl: *mut blitter) {
+pub unsafe fn blitter_free(dr: *mut drawing, bl: *mut blitter) {
     let blit = Box::from_raw(bl as *mut Blit);
     host(dr).blitter_free(*blit)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn blitter_save(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
+pub unsafe fn blitter_save(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
     host(dr).blitter_save(*(bl as *mut Blit), x, y)
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn blitter_load(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
+pub unsafe fn blitter_load(dr: *mut drawing, bl: *mut blitter, x: c_int, y: c_int) {
     host(dr).blitter_load(*(bl as *mut Blit), x, y)
 }
 
 /// Tells the front end whether there is now anything to undo or redo.
 /// A mid-end made without a drawing has nobody to tell.
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn changed_state(dr: *mut drawing, can_undo: c_int, can_redo: c_int) {
+pub unsafe fn changed_state(dr: *mut drawing, can_undo: c_int, can_redo: c_int) {
     if dr.is_null() {
         return;
     }
@@ -460,17 +434,15 @@ pub unsafe extern "C" fn changed_state(dr: *mut drawing, can_undo: c_int, can_re
 
 /// Tells the front end that the moves after the present one are about
 /// to be forgotten.
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn purging_states(dr: *mut drawing) {
+pub unsafe fn purging_states(dr: *mut drawing) {
     if dr.is_null() {
         return;
     }
     host(dr).purging_states()
 }
 
-#[no_mangle]
 #[allow(clippy::missing_safety_doc)]
-pub unsafe extern "C" fn inertia_follow(dr: *mut drawing, is_solved: bool) {
+pub unsafe fn inertia_follow(dr: *mut drawing, is_solved: bool) {
     host(dr).inertia_follow(is_solved)
 }
