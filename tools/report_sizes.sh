@@ -22,7 +22,7 @@ if [ -n "$apk" ]; then
     echo "| Part | Size (uncompressed) |"
     echo "| --- | --- |"
     unzip -l "$apk" | awk '
-        $4 ~ /^lib\// { split($4, p, "/"); part = "lib/" p[2] }
+        $4 ~ /^lib\/[^\/]+\/./ { split($4, p, "/"); part = "lib/" p[2] }
         $4 ~ /^classes.*\.dex$/ { part = "dex" }
         $4 ~ /^assets\// { part = "assets" }
         $4 ~ /^res\// || $4 == "resources.arsc" { part = "resources" }
