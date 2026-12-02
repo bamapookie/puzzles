@@ -40,6 +40,16 @@ object Keys {
     const val APP_EXTRAS_ON = 0x0221
     const val APP_EXTRAS_OFF = 0x0222
 
+    /**
+     * Tell the engine what to draw in place of text: this code plus 1
+     * for dots in place of numbers, plus 2 for icons in place of symbols
+     * that are only labels, plus 3 for both, and by itself for neither.
+     * The engine's mid-end takes it, for every puzzle alike.
+     */
+    const val APP_GLYPHS = 0x0224
+    const val GLYPH_DOTS = 1
+    const val GLYPH_ICONS = 2
+
     /** What [GameEngine.key] answers when the key changed something. */
     const val RESULT_SOME_EFFECT = 1
 

@@ -77,6 +77,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.binaryinfinity.puzzles.engine.ConfigKind
+import dev.binaryinfinity.puzzles.engine.Keys
 import dev.binaryinfinity.puzzles.ui.theme.BasePalette
 import kotlinx.coroutines.launch
 
@@ -201,6 +202,8 @@ fun GameScreen(
             update = { v ->
                 v.swapButtons = session.swapButtons
                 v.hapticsEnabled = settings.haptics
+                v.glyphs = (if (settings.dotsForNumbers) Keys.GLYPH_DOTS else 0) or
+                    (if (settings.iconsForLabels) Keys.GLYPH_ICONS else 0)
                 v.keepScreenOn = settings.keepScreenOn
                 v.minimapMode = settings.minimapMode
                 v.armedKey = if (canArm) armedKey else 0

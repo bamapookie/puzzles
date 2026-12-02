@@ -1132,6 +1132,20 @@ unsafe fn key_effect(me: *mut Midend, x: c_int, y: c_int, button: c_int) -> (c_i
 pub unsafe extern "C" fn midend_process_key(me: *mut Midend, x: c_int, y: c_int, mut button: c_int) -> c_int {
     let mut ret = PKR_UNUSED;
 
+    // The app's own, and not for the puzzle: what to draw in place of
+    // text. Everything is drawn again if that has changed.
+    if (ffi::APP_GLYPHS..ffi::APP_GLYPHS + 4).contains(&button) {
+        if (*me).drawing.is_null()
+            || !crate::drawing::drawing_set_glyphs((*me).drawing, button - ffi::APP_GLYPHS)
+        {
+            return PKR_NO_EFFECT;
+        }
+        if !(*me).drawstate.is_null() {
+            midend_force_redraw(me);
+        }
+        return PKR_SOME_EFFECT;
+    }
+
     if is_mouse_drag(button) || is_mouse_release(button) {
         if (*me).pressed_mouse_button != 0 {
             if is_mouse_drag(button) {
@@ -2886,6 +2900,8 @@ mod tests {
         cref_tents cref_towers cref_tracks cref_twiddle cref_undead cref_unequal cref_unruly cref_untangle
     }
 
+    use core::ffi::CStr;
+
     fn rust_games() -> Vec<&'static GameTable> {
         gamelist.iter().map(|g| unsafe { &*(g.0 as *const GameTable) }).collect()
     }
@@ -2894,7 +2910,7 @@ mod tests {
     /// through ordinary play and through everything the mid-end does
     /// for itself, and requires the two never to differ.
     fn compare(c: &'static GameTable, rust: &'static GameTable, seed: u32) {
-        let name = unsafe { core::ffi::CStr::from_ptr(rust.0.name) }.to_string_lossy();
+        let name = unsafe { CStr::from_ptr(rust.0.name) }.to_string_lossy();
         let what = format!("{name} seed {seed}");
         let game_seed = format!("midend{seed}");
         let mut a = Session::new(c, None, &game_seed);
@@ -2934,6 +2950,12 @@ mod tests {
             if std::env::var_os("PUZZLES_PREVIEW_EXTRAS").is_some() {
                 // What only the app asks for (see `ffi::APP_EXTRAS_ON`).
                 s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+            }
+            if let Some(glyphs) =
+                std::env::var("PUZZLES_PREVIEW_GLYPHS").ok().and_then(|v| v.parse::<i32>().ok())
+            {
+                // Dots for numbers (1), icons for labels (2) or both (3).
+                s.key(-1, -1, crate::ffi::APP_GLYPHS + glyphs);
             }
             // A new size makes the puzzle draw everything again.
             s.fit(i32::MAX, i32::MAX, false, 1.0);
@@ -2977,9 +2999,15 @@ mod tests {
         // anything to show for them, before it is first drawn and after,
         // and while a game is going on.
         for game in rust_games() {
-            let name = unsafe { core::ffi::CStr::from_ptr(game.0.name) }.to_string_lossy();
+            let name = unsafe { CStr::from_ptr(game.0.name) }.to_string_lossy();
             let mut s = Session::new(game, None, "calm");
-            let events = [crate::ffi::APP_EXTRAS_OFF, crate::ffi::APP_EXTRAS_ON, crate::ffi::TAP];
+            let events = [
+                crate::ffi::APP_EXTRAS_OFF,
+                crate::ffi::APP_EXTRAS_ON,
+                crate::ffi::TAP,
+                crate::ffi::APP_GLYPHS + 3,
+                crate::ffi::APP_GLYPHS,
+            ];
             for &event in &events {
                 s.key(-1, -1, event);
             }
@@ -3008,13 +3036,53 @@ mod tests {
     }
 
     #[test]
+    fn the_app_can_have_dots_and_icons_in_place_of_text() {
+        // The app's own; the original has nothing like it.
+        let game = |name: &CStr| {
+            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == name).unwrap()
+        };
+        // What is written, after the app has asked for `glyphs`.
+        let written = |name: &CStr, glyphs: i32| -> Vec<String> {
+            let mut s = Session::new(game(name), None, "glyphs");
+            s.fit(400, 400, false, 1.0);
+            let before = s.transcript().len();
+            s.key(-1, -1, crate::ffi::APP_GLYPHS + glyphs);
+            s.transcript()[before..]
+                .lines()
+                .filter(|l| l.starts_with("text "))
+                .map(|l| l.rsplit(' ').next().unwrap().to_string())
+                .collect()
+        };
+        let has_digit = |texts: &[String]| texts.iter().any(|t| t.bytes().any(|b| b.is_ascii_digit()));
+
+        // Asking for what is already so draws nothing.
+        assert!(written(c"Towers", 0).is_empty());
+        // Towers counts: dots take the place of every digit, icons of none.
+        assert!(!has_digit(&written(c"Towers", 1)));
+        assert!(has_digit(&written(c"Towers", 2)));
+        // Solo's digits are only symbols: icons take their place, dots do not.
+        assert!(has_digit(&written(c"Solo", 1)));
+        assert!(!has_digit(&written(c"Solo", 2)));
+        // A killer Solo adds its digits up, so there they are numbers.
+        let killer = |glyphs: i32| {
+            let mut s = Session::new(game(c"Solo"), Some("3x3kdu"), "glyphs");
+            s.fit(400, 400, false, 1.0);
+            let before = s.transcript().len();
+            s.key(-1, -1, crate::ffi::APP_GLYPHS + glyphs);
+            s.transcript()[before..]
+                .lines()
+                .any(|l| l.starts_with("text ") && l.bytes().rev().take(1).all(|b| b.is_ascii_digit()))
+        };
+        assert!(killer(2));
+        assert!(!killer(1));
+    }
+
+    #[test]
     fn the_app_can_have_short_endings_slowed_down() {
         // The app's own; the original has nothing like it. A 4x4 Flood
         // in three colours flashes for 0.27 seconds when it is won.
-        let game = rust_games()
-            .into_iter()
-            .find(|g| unsafe { core::ffi::CStr::from_ptr(g.0.name) } == c"Flood")
-            .unwrap();
+        let game =
+            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == c"Flood").unwrap();
         let frames = |long: bool| {
             let mut s = Session::new(game, Some("4x4c3m0"), "ending");
             if long {

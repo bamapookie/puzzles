@@ -429,7 +429,7 @@ fn draw_peg(dr: &mut Drawing, m: &Metrics, cx: i32, cy: i32, moving: bool, label
     }
 
     if labelled && col != 0 {
-        dr.text(
+        dr.label(
             cx + m.pegrad,
             cy + m.pegrad,
             ffi::FONT_VARIABLE,

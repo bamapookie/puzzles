@@ -31,6 +31,7 @@ pub mod dsf;
 pub mod ffi;
 pub mod findloop;
 pub mod game;
+pub mod glyphs;
 pub mod grid;
 pub mod hat;
 pub mod latin;

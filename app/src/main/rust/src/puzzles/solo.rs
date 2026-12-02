@@ -3052,15 +3052,15 @@ fn draw_number(dr: &mut Drawing, ds: &mut DrawState, state: &State, x: usize, y:
             COL_USER
         };
         let mut buf = [0u8; 4];
-        dr.text(
-            tx + ts / 2,
-            ty + ts / 2,
-            ffi::FONT_VARIABLE,
-            ts / 2,
-            ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
-            colour,
-            digit_char(state.grid[sq] as usize).encode_utf8(&mut buf),
-        );
+        let symbol = digit_char(state.grid[sq] as usize).encode_utf8(&mut buf);
+        let (cx, cy, align) = (tx + ts / 2, ty + ts / 2, ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE);
+        if state.killer {
+            // Here the digits add up, so they are numbers.
+            dr.text(cx, cy, ffi::FONT_VARIABLE, ts / 2, align, colour, symbol);
+        } else {
+            // Otherwise they only have to differ.
+            dr.label(cx, cy, ffi::FONT_VARIABLE, ts / 2, align, colour, symbol);
+        }
     } else {
         let marks = &state.pencil[sq * cr..(sq + 1) * cr];
         let npencil = marks.iter().filter(|&&m| m).count() as i32;
@@ -3113,15 +3113,14 @@ fn draw_number(dr: &mut Drawing, ds: &mut DrawState, state: &State, x: usize, y:
                 let j = j as i32;
                 let (dx, dy) = (j % pw, j / pw);
                 let mut buf = [0u8; 4];
-                dr.text(
-                    pl + fontsize * (2 * dx + 1) / 2,
-                    pt + fontsize * (2 * dy + 1) / 2,
-                    ffi::FONT_VARIABLE,
-                    fontsize,
-                    ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
-                    COL_PENCIL,
-                    digit_char(i + 1).encode_utf8(&mut buf),
-                );
+                let symbol = digit_char(i + 1).encode_utf8(&mut buf);
+                let (cx, cy) = (pl + fontsize * (2 * dx + 1) / 2, pt + fontsize * (2 * dy + 1) / 2);
+                let align = ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE;
+                if state.killer {
+                    dr.text(cx, cy, ffi::FONT_VARIABLE, fontsize, align, COL_PENCIL, symbol);
+                } else {
+                    dr.label(cx, cy, ffi::FONT_VARIABLE, fontsize, align, COL_PENCIL, symbol);
+                }
             }
         }
     }

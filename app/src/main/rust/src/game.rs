@@ -237,6 +237,23 @@ impl Drawing {
     ) {
         with_c_str(text, |p| unsafe { ffi::draw_text(self.0, x, y, fonttype, fontsize, align, colour, p) })
     }
+    /// Text that is only a label: a symbol that has to differ from the
+    /// others and means nothing by its value (see `glyphs`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn label(
+        &mut self,
+        x: i32,
+        y: i32,
+        fonttype: i32,
+        fontsize: i32,
+        align: i32,
+        colour: i32,
+        text: &str,
+    ) {
+        with_c_str(text, |p| unsafe {
+            crate::drawing::draw_label(self.0, x, y, fonttype, fontsize, align, colour, p)
+        })
+    }
     pub fn clip(&mut self, x: i32, y: i32, w: i32, h: i32) {
         unsafe { ffi::clip(self.0, x, y, w, h) }
     }
