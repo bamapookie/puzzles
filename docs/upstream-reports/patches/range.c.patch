@@ -1,0 +1,19 @@
+diff --git a/range.c b/range.c
+index f3a61b6..ad0d90b 100644
+--- a/range.c
++++ b/range.c
+@@ -463,6 +463,14 @@ static move *solver_reasoning_connectedness(game_state *state,
+     }
+ 
+     for (i = 0; i < n && state->grid[i] == BLACK; ++i);
++    if (i == n) {
++        /* Every square is black (a player can arrange this before
++         * asking for a hint): there is nothing to search, and the
++         * lines below would run off the ends of both arrays. */
++        sfree(dfs_parent);
++        sfree(dfs_depth);
++        return buf;
++    }
+ 
+     dfs_parent[i].r = i / w;
+     dfs_parent[i].c = i % w; /* `dfs root`.parent == `dfs root` */
