@@ -13,6 +13,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::ffi::CStr;
 use core::fmt::Write;
 
@@ -139,8 +140,10 @@ pub struct Ui {
     /// ones they match in the solution, one after another as the game
     /// ends.
     extras: bool,
-    /// An ending has begun and nothing has happened since.
-    ending: bool,
+    /// An ending has begun, and neither has anything happened since nor
+    /// has it been seen to run its course. A cell, as it is the drawing
+    /// that sees that.
+    ending: Cell<bool>,
 }
 
 /// Sizes and positions, fixed once the tile size is known.
@@ -811,7 +814,7 @@ impl Game for Guess {
             taps: false,
             armed: 0,
             extras: false,
-            ending: false,
+            ending: Cell::new(false),
         }
     }
 
@@ -859,7 +862,7 @@ impl Game for Guess {
     }
 
     fn changed_state(ui: &mut Ui, old: Option<&State>, new: &State) -> bool {
-        ui.ending = false;
+        ui.ending.set(false);
         if old.is_some_and(|old| new.next_go < old.next_go) {
             ui.hint = None;
         }
@@ -927,10 +930,15 @@ impl Game for Guess {
         // Anything else cuts an ending short, but for the app saying that
         // taps are coming, which it does after every move.
         let announcement = button == ffi::TAP && x < 0 && y < 0;
-        let cut_short = !announcement && core::mem::take(&mut ui.ending);
+        if !announcement {
+            ui.ending.set(false);
+        }
 
         if from.solved != 0 {
-            return if cut_short { Move::UiUpdate } else { Move::Unused };
+            // Unused even when it cut the ending short, so that a key
+            // the mid-end has a use for (undo, a new game) still gets
+            // there. While the ending runs it is drawn again anyway.
+            return Move::Unused;
         }
 
         let Some(ds) = ds else { return Move::Unused };
@@ -1317,12 +1325,17 @@ impl Game for Guess {
         let last = if state.solved > 0 { state.next_go } else { state.next_go - 1 };
         let mut right = Vec::new();
         if solved && ui.extras && (0..state.params.nguesses).contains(&last) {
-            let shown = if flashtime > 0.0 {
+            let shown = if !ui.ending.get() {
+                // Over, or cut short by a touch or a key.
+                usize::MAX
+            } else if flashtime > 0.0 {
                 ds.ending_seen = true;
                 (flashtime / ending_step(state.params.npegs)) as usize
-            } else if ui.ending && !ds.ending_seen {
+            } else if !ds.ending_seen {
                 0
             } else {
+                // It has run its course.
+                ui.ending.set(false);
                 usize::MAX
             };
             let row = &state.guesses[last as usize];
@@ -1457,7 +1470,7 @@ impl Game for Guess {
     fn flash_length(old: &State, new: &State, dir: i32, ui: &mut Ui) -> f32 {
         // The original has no flash; the app has the ending shown.
         if ui.extras && dir > 0 && old.solved == 0 && new.solved != 0 {
-            ui.ending = true;
+            ui.ending.set(true);
             ending_step(new.params.npegs) * (new.params.npegs + 1) as f32
         } else {
             0.0
@@ -1989,7 +2002,14 @@ mod tests {
         ));
         // A step before the first peg and one for each.
         assert_eq!(Guess::flash_length(&state, &won, 1, &mut ui), 5.0 * ENDING_STEP);
-        assert!(ui.ending);
+        assert!(ui.ending.get());
+        // A key cuts it short, and is still the mid-end's to use.
+        assert!(matches!(Guess::interpret_move(&won, &mut ui, None, 0, 0, b'u' as i32), Move::Unused));
+        assert!(!ui.ending.get());
+        ui.ending.set(true);
+        // The app saying that taps are coming does not.
+        Guess::interpret_move(&won, &mut ui, None, -1, -1, ffi::TAP);
+        assert!(ui.ending.get());
         // Nothing when a finished game is come back to, or left.
         assert_eq!(Guess::flash_length(&won, &state, -1, &mut ui), 0.0);
         // A long row is hurried.
@@ -2036,6 +2056,14 @@ mod tests {
                 }
             }
             assert_ne!(s.status(), 0);
+            // Undo works at the first press once the ending is over.
+            let mut again = Session::new(&guess, Some("c2p4g2Bm"), "ending");
+            again.load(&s.save()).unwrap();
+            again.fit(400, 400, false, 1.0);
+            again.key(0, 0, b'u' as i32);
+            assert_eq!(again.status(), 0);
+            s.key(0, 0, b'u' as i32);
+            assert_eq!(s.status(), 0);
             counts
         };
         assert!(rings(false).iter().all(|&n| n == 0));
