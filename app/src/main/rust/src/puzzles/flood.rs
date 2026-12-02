@@ -73,6 +73,9 @@ pub struct Ui {
     cx: i32,
     cy: i32,
     flash_type: Flash,
+    /// Whether a fill is shown spreading from the corner: only when the
+    /// app has asked (`APP_EXTRAS_ON`).
+    extras: bool,
 }
 
 pub struct DrawState {
@@ -221,6 +224,49 @@ fn fill(w: i32, h: i32, grid: &mut [u8], x0: i32, y0: i32, newcolour: u8, queue:
 }
 
 /// Whether the grid is all one colour.
+/// The longest a fill takes to spread, however far it goes.
+const SPREAD_TIME: f32 = 0.4;
+/// What each step outward takes, when that comes to less.
+const SPREAD_STEP: f32 = 0.035;
+
+/// How a fill spreads between two positions: for each square that differs,
+/// how many steps it is from the corner through the others that differ
+/// (-1 for those that stay as they are), and the most steps of any.
+fn spread(old: &State, new: &State) -> (Vec<i32>, i32) {
+    let (w, h) = (new.w, new.h);
+    let mut dist = vec![-1i32; new.grid.len()];
+    let start = (FILLY * w + FILLX) as usize;
+    if old.grid.len() != new.grid.len() || old.grid[start] == new.grid[start] {
+        return (dist, -1);
+    }
+    let mut queue = Vec::with_capacity(dist.len());
+    dist[start] = 0;
+    queue.push(start);
+    let mut head = 0;
+    let mut furthest = 0;
+    while head < queue.len() {
+        let pos = queue[head];
+        head += 1;
+        furthest = dist[pos];
+        for next in neighbours(w, h, pos as i32) {
+            if dist[next] < 0 && old.grid[next] != new.grid[next] {
+                dist[next] = dist[pos] + 1;
+                queue.push(next);
+            }
+        }
+    }
+    (dist, furthest)
+}
+
+/// How long the fill between two positions takes to spread.
+fn spread_time(furthest: i32) -> f32 {
+    if furthest < 0 {
+        0.0
+    } else {
+        (SPREAD_STEP * (furthest + 1) as f32).min(SPREAD_TIME)
+    }
+}
+
 fn completed(grid: &[u8]) -> bool {
     grid.iter().all(|&c| c == grid[0])
 }
@@ -577,7 +623,7 @@ impl Game for Flood {
 
     fn new_ui(_state: Option<&State>) -> Ui {
         let visible = unsafe { ffi::getenv_bool(c"PUZZLES_SHOW_CURSOR".as_ptr(), 0) } != 0;
-        Ui { cursor_visible: visible, cx: FILLX, cy: FILLY, flash_type: Flash::Victory }
+        Ui { cursor_visible: visible, cx: FILLX, cy: FILLY, flash_type: Flash::Victory, extras: false }
     }
 
     fn request_keys(_params: &Params) -> (Vec<KeyLabel>, i32) {
@@ -612,6 +658,17 @@ impl Game for Flood {
     ) -> Move {
         let (w, h) = (state.w, state.h);
         let (mut tx, mut ty, mut mv) = (-1, -1, -1);
+
+        // The app asks for fills to be shown spreading, which nothing else
+        // sends: everywhere else a fill is drawn at once, as in the C.
+        if button == ffi::APP_EXTRAS_ON || button == ffi::APP_EXTRAS_OFF {
+            let extras = button == ffi::APP_EXTRAS_ON;
+            if ui.extras == extras {
+                return Move::NoEffect;
+            }
+            ui.extras = extras;
+            return Move::UiUpdate;
+        }
         let mut nullret = Move::NoEffect;
 
         if button == ffi::LEFT_BUTTON {
@@ -749,11 +806,11 @@ impl Game for Flood {
     fn redraw(
         dr: &mut Drawing,
         ds: &mut DrawState,
-        _oldstate: Option<&State>,
+        oldstate: Option<&State>,
         state: &State,
         _dir: i32,
         ui: &Ui,
-        _animtime: f32,
+        animtime: f32,
         flashtime: f32,
     ) {
         let (w, h) = (state.w, state.h);
@@ -818,6 +875,21 @@ impl Game for Flood {
             for (shown, &real) in grid.iter_mut().zip(&state.grid) {
                 if *shown == marker && real != next {
                     *shown = real;
+                }
+            }
+        }
+
+        if let Some(old) = oldstate.filter(|_| ui.extras) {
+            // A fill on its way: the squares it has not reached yet are
+            // still as they were.
+            let (dist, furthest) = spread(old, state);
+            let total = spread_time(furthest);
+            if total > 0.0 && animtime < total {
+                let reached = animtime / total * (furthest + 1) as f32;
+                for (pos, &d) in dist.iter().enumerate() {
+                    if d >= 0 && d as f32 > reached {
+                        grid[pos] = old.grid[pos];
+                    }
                 }
             }
         }
@@ -901,8 +973,11 @@ impl Game for Flood {
         dr.status_bar(&format!("{}{} / {} moves", prefix, state.moves, state.movelimit));
     }
 
-    fn anim_length(_old: &State, _new: &State, _dir: i32, _ui: &mut Ui) -> f32 {
-        0.0
+    fn anim_length(old: &State, new: &State, _dir: i32, ui: &mut Ui) -> f32 {
+        if !ui.extras {
+            return 0.0;
+        }
+        spread_time(spread(old, new).1)
     }
 
     fn flash_length(old: &State, new: &State, dir: i32, ui: &mut Ui) -> f32 {
@@ -1220,5 +1295,60 @@ mod tests {
         assert_eq!(search(3, 2, &grid, 0, 0, &mut scratch), Reach { dist: 3, number: 2, control: 2 });
         // A finished grid is entirely under control.
         assert_eq!(search(3, 2, &[4; 6], 0, 0, &mut scratch), Reach { dist: 1, number: 6, control: 6 });
+    }
+
+    #[test]
+    fn a_fill_is_shown_spreading_only_for_the_app() {
+        // The app's own; the original has nothing like it.
+        // 0 0 1
+        // 1 0 2
+        // 0 1 0
+        let state = game(3, 3, "001102010,9");
+        let after = play(&state, "M1");
+        let mut ui = Flood::new_ui(Some(&state));
+        assert_eq!(Flood::anim_length(&state, &after, 1, &mut ui), 0.0);
+
+        assert!(matches!(
+            Flood::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_ON),
+            Move::UiUpdate
+        ));
+        assert!(matches!(
+            Flood::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_ON),
+            Move::NoEffect
+        ));
+        // Outward from the corner through the squares that change.
+        let (dist, furthest) = spread(&state, &after);
+        assert_eq!(dist, [0, 1, -1, -1, 2, -1, -1, -1, -1]);
+        assert_eq!(furthest, 2);
+        let time = Flood::anim_length(&state, &after, 1, &mut ui);
+        assert!(time > 0.0 && time <= SPREAD_TIME);
+        // An undo spreads the old colour back the same way.
+        assert_eq!(Flood::anim_length(&after, &state, -1, &mut ui), time);
+        // Asking for a solution changes no square.
+        let solved = play(&state, &Flood::solve(&state, &state, None).unwrap());
+        assert_eq!(Flood::anim_length(&state, &solved, 1, &mut ui), 0.0);
+
+        assert!(matches!(
+            Flood::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_OFF),
+            Move::UiUpdate
+        ));
+        assert_eq!(Flood::anim_length(&state, &after, 1, &mut ui), 0.0);
+    }
+
+    #[test]
+    fn spreading_fills_play_the_same_game() {
+        let mut plain = Session::new(&flood, Some("8x8c4m5"), "spread");
+        let mut shown = Session::new(&flood, Some("8x8c4m5"), "spread");
+        shown.key(-1, -1, ffi::APP_EXTRAS_ON);
+        for s in [&mut plain, &mut shown] {
+            let (ts, _, _) = s.fit(300, 300, false, 1.0);
+            for (x, y) in [(7, 7), (3, 4), (1, 0), (0, 1), (5, 2)] {
+                s.key(ts / 2 + ts * x + ts / 2, ts / 2 + ts * y + ts / 2, ffi::LEFT_BUTTON);
+                s.key(ts / 2 + ts * x + ts / 2, ts / 2 + ts * y + ts / 2, ffi::LEFT_RELEASE);
+            }
+        }
+        assert_eq!(plain.save(), shown.save());
+        assert!(!plain.transcript().contains("timer on"));
+        assert!(shown.transcript().contains("timer on"));
     }
 }
