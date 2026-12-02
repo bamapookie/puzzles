@@ -47,12 +47,11 @@ The puzzle engines and the app's drawing layer can also be built and tested on a
 Android tools at all:
 
 ```sh
-cmake -S app/src/main/cpp -B build-host && cmake --build build-host -j
-./build-host/puzzles-hosttest          # every puzzle: generate, draw, play, save, load
-./build-host/puzzles-hosttest --big    # also time large custom sizes
-
 cd app/src/main/rust
-cargo test --features c-reference      # Rust code, checked against the original C
+cargo test --features c-reference      # every puzzle, checked against the original C
+
+cmake -S app/src/main/cpp -B build-host && cmake --build build-host -j
+./build-host/puzzlesgen net 9x9w       # the generator process: writes a saved game
 ```
 
 Every pull request is built by GitHub Actions, which also runs the app on an emulator and attaches

@@ -2,8 +2,9 @@
 //!
 //! The collection was moved from C to Rust one module at a time. Each ported
 //! module exports the same C symbols as the file it replaced, so whatever C
-//! is left (now only the app's front end) cannot tell the difference, and
-//! the build simply leaves the C file out. Every port is checked against the
+//! was left could not tell the difference, and the build simply left the C
+//! file out. Now none is left: the app's front end (`frontend`, `jni`,
+//! `generator`) is Rust as well. Every port is checked against the
 //! original: see `docs/RUST_PORT.md`.
 //!
 //! The library is `no_std` so that it adds nothing to the app but the code
@@ -30,6 +31,7 @@ pub mod drawing;
 pub mod dsf;
 pub mod ffi;
 pub mod findloop;
+pub mod frontend;
 pub mod game;
 pub mod glyphs;
 pub mod grid;
@@ -50,6 +52,13 @@ pub mod spectre;
 mod sys;
 pub mod tree234;
 pub mod util;
+
+// Where the JVM and the generator process come in, which is nothing
+// the tests can call.
+#[cfg(not(test))]
+mod generator;
+#[cfg(not(test))]
+mod jni;
 
 #[cfg(all(test, not(feature = "c-reference")))]
 compile_error!("the tests compare against the original C: run `cargo test --features c-reference`");
@@ -136,9 +145,9 @@ mod runtime {
     fn panic(info: &core::panic::PanicInfo) -> ! {
         let mut msg = MessageBuffer { bytes: [0; 256], len: 0 };
         let _ = write!(msg, "{info}");
-        unsafe {
-            sys::fatal(c"%s".as_ptr(), msg.bytes.as_ptr());
-            sys::abort()
-        }
+        // The buffer was zeroed and its last byte is never written.
+        let text = core::ffi::CStr::from_bytes_until_nul(&msg.bytes).unwrap_or(c"panic");
+        sys::report_fatal(text);
+        unsafe { sys::abort() }
     }
 }

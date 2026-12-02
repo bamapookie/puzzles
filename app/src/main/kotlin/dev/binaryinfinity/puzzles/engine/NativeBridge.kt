@@ -1,7 +1,7 @@
 package dev.binaryinfinity.puzzles.engine
 
 /**
- * Raw JNI entry points (see `app/src/main/cpp/frontend/jni_bridge.c`).
+ * Raw JNI entry points (see `app/src/main/rust/src/jni.rs`).
  *
  * All calls for a given handle must be made from one thread at a time.
  * Use [GameEngine] rather than calling these directly.

@@ -246,8 +246,17 @@ pub struct game {
 
 extern "C" {
     pub fn free(p: *mut c_void);
+}
 
-    // The front end's side.
+// The front end's side: the app's, or in the tests their own front end
+// (`cref/harness.c`), which passes on what is meant for the app's.
+#[cfg(not(test))]
+pub use crate::frontend::{
+    activate_timer, allow_flash, android_completed, deactivate_timer, frontend_default_colour,
+    get_random_seed,
+};
+#[cfg(test)]
+extern "C" {
     pub fn frontend_default_colour(fe: *mut frontend, output: *mut f32);
     pub fn get_random_seed(randseed: *mut *mut c_void, randseedsize: *mut c_int);
     pub fn activate_timer(fe: *mut frontend);

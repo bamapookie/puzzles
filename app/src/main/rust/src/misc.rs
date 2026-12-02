@@ -25,7 +25,7 @@ pub static mut MOVE_UNUSED: [c_char; 1] = [0];
 /// Stops with a message, as the C does when memory runs out.
 unsafe fn out_of_memory(message: &'static CStr) -> ! {
     #[cfg(not(test))]
-    sys::fatal(c"%s".as_ptr(), message.as_ptr());
+    sys::report_fatal(message);
     #[cfg(test)]
     let _ = message;
     sys::abort()
