@@ -16,7 +16,8 @@ which is how the puzzles play. So the app is in two parts:
 │   engine       GameEngine, Generator (thin wrappers)         │
 ├────────────────────── JNI (flat, handle based) ──────────────┤
 │ Rust (app/src/main/rust)                                     │
-│   src/jni.rs        JNI entry points                         │
+│   src/jni.rs        JNI entry points (safe functions)        │
+│   src/jvm.rs        the calls into the JVM (all the unsafe)  │
 │   src/frontend.rs   drawing command buffer + culling         │
 │   src/generator.rs  generator executable                     │
 │   src/midend.rs, src/puzzles/, ...  the puzzle collection    │

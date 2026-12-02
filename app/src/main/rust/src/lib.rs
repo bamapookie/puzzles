@@ -59,6 +59,8 @@ pub mod util;
 mod generator;
 #[cfg(not(test))]
 mod jni;
+#[cfg(not(test))]
+mod jvm;
 
 #[cfg(all(test, not(feature = "c-reference")))]
 compile_error!("the tests compare against the original C: run `cargo test --features c-reference`");

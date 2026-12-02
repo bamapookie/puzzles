@@ -10,21 +10,40 @@
 //!
 //! This was `frontend/gen_main.c`.
 
-use crate::frontend::{self, Frontend, DEF_DESC, DEF_PARAMS, DEF_SEED, NULL_DRAWING};
-use crate::{midend, sys};
-use core::ffi::{c_char, c_int, c_void, CStr};
+use crate::frontend::{Game, Recipe};
+use crate::sys;
+use core::ffi::{c_char, c_int, CStr};
 
 const USAGE: &[u8] = b"Usage: puzzlesgen <name> [<params> | --seed <seed> | --desc <desc>]\n";
-
-unsafe extern "C" fn write_out(_ctx: *mut c_void, buf: *const c_void, len: c_int) {
-    if !sys::write_all(1, core::slice::from_raw_parts(buf as *const u8, len.max(0) as usize)) {
-        sys::exit(2);
-    }
-}
 
 fn refuse(why: &[u8]) -> c_int {
     sys::write_all(2, why);
     1
+}
+
+/// What the generator does with its arguments (after its own name), and
+/// what it exits with.
+fn run(args: &[&[u8]]) -> c_int {
+    let (name, recipe) = match *args {
+        [name] => (name, Recipe::Params(None)),
+        [name, params] => (name, Recipe::Params(Some(params))),
+        [name, b"--seed", seed] => (name, Recipe::Seed(seed)),
+        [name, b"--desc", desc] => (name, Recipe::Desc(desc)),
+        _ => return refuse(USAGE),
+    };
+    let game = match Game::generate(name, recipe) {
+        Ok(game) => game,
+        Err(why) => {
+            sys::write_all(2, why.to_bytes());
+            return refuse(b"\n");
+        }
+    };
+    // A whole save and not just a description: it holds the solution,
+    // which makes Solve instant later.
+    if !sys::write_all(1, &game.serialise()) {
+        return 2;
+    }
+    0
 }
 
 /// The generator's `main`: the build gives it that name in the generator
@@ -34,46 +53,14 @@ fn refuse(why: &[u8]) -> c_int {
 /// For the C runtime to call when the generator starts.
 #[no_mangle]
 pub unsafe extern "C" fn puzzlesgen_main(argc: c_int, argv: *const *const c_char) -> c_int {
+    let mut args = [&[][..]; 3];
     if !(2..=4).contains(&argc) {
         return refuse(USAGE);
     }
-    let arg = |i: usize| CStr::from_ptr(*argv.add(i)).to_bytes();
-    let mut defmode = DEF_PARAMS;
-    if argc == 4 {
-        defmode = match arg(2) {
-            b"--seed" => DEF_SEED,
-            b"--desc" => DEF_DESC,
-            _ => return refuse(USAGE),
-        };
+    let n = argc as usize - 1;
+    for (i, arg) in args.iter_mut().enumerate().take(n) {
+        // SAFETY: the C runtime gives `argc` strings.
+        *arg = unsafe { CStr::from_ptr(*argv.add(i + 1)) }.to_bytes();
     }
-
-    let Some(g) = frontend::game_by_name(arg(1)) else {
-        return refuse(b"Puzzle name not recognised\n");
-    };
-    let fe = Frontend::create();
-    frontend::attach(fe, g, &NULL_DRAWING);
-    let me = (*fe).me;
-
-    let refusal = if defmode == DEF_PARAMS {
-        let text = if argc >= 3 { Some(arg(2)) } else { None };
-        match frontend::params_from_str(g, text.filter(|t| !t.is_empty())) {
-            Ok(params) => {
-                midend::midend_set_params(me, params);
-                ((*g).free_params.unwrap())(params);
-                core::ptr::null()
-            }
-            Err(why) => why,
-        }
-    } else {
-        midend::midend_game_id_int(me, *argv.add(3), defmode, 0)
-    };
-    if !refusal.is_null() {
-        sys::write_all(2, CStr::from_ptr(refusal).to_bytes());
-        return refuse(b"\n");
-    }
-    midend::midend_new_game(me);
-    // A whole save and not just a description: it holds the solution,
-    // which makes Solve instant later.
-    midend::midend_serialise(me, write_out, core::ptr::null_mut());
-    0
+    run(&args[..n])
 }
