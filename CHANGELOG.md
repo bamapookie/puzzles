@@ -1,0 +1,25 @@
+# Changelog
+
+What changed in each release of the app, newest first. The form is that of
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/): the first number for changes that break saved games or
+settings, the second for new features, the third for fixes.
+
+To make a release, move what is under "Unreleased" to a new heading `## [1.2.3] - YYYY-MM-DD`, commit,
+and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
+
+## [Unreleased]
+
+### Added
+
+- All forty puzzles, the mid-end and the front end rewritten in Rust and checked against the original
+  C; the app contains no C.
+- Colour themes (light, dark, Material You, colour-blind, custom), floating controls, edge-to-edge
+  boards, a minimap for large boards, and rows that wrap round in Net.
+- Select a value and then tap the squares it goes in (Solo, Keen, Towers, Unequal, Undead, Filling,
+  Guess).
+- Accessibility settings: dots for numbers and icons for labels.
+- Longer endings, a spreading fill in Flood and falling squares in Same Game.
+- Faster generation of large boards in many puzzles, with the original methods behind the "Original
+  generators" setting.
+

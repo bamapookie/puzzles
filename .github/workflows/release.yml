@@ -1,0 +1,70 @@
+name: Release
+
+# Pushing a tag such as v1.2.3 builds that version and puts the packages
+# on a GitHub Release, with the notes from CHANGELOG.md. See
+# docs/PUBLISHING.md for the secrets that sign it.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version is read from the tags.
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Rust toolchain with the Android targets
+        run: rustup toolchain install
+      - name: The changelog has this version
+        run: tools/changelog.sh "${GITHUB_REF_NAME#v}" > release-notes.md
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing key in the repository's secrets: the packages will be unsigned."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+          {
+            echo "storeFile=release.keystore"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+      - name: Build
+        run: ./gradlew --stacktrace assembleRelease bundleRelease
+      - name: Native libraries are laid out for 16 KB pages
+        run: tools/check_page_size.sh app/build/outputs/apk/release/*.apk
+      - name: Collect
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir dist
+          cp app/build/outputs/apk/release/*.apk "dist/puzzles-$version.apk"
+          cp app/build/outputs/bundle/release/*.aab "dist/puzzles-$version.aab"
+          # What turns a crash report from this build back into names.
+          cp app/build/outputs/mapping/release/mapping.txt "dist/puzzles-$version-mapping.txt"
+          symbols=app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if [ -e "$symbols" ]; then cp "$symbols" "dist/puzzles-$version-native-symbols.zip"; fi
+          tools/report_sizes.sh app/build/outputs >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
+      - name: Remove the signing key
+        if: always()
+        run: rm -f release.keystore keystore.properties
