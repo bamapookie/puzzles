@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.py: change the drawing there, not here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M30,30 L56,30 L50,48 L30,54Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M56,30 L78,30 L78,50 L60,56 L50,48Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M30,54 L50,48 L60,56 L52,78 L30,78Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M60,56 L78,50 L78,78 L52,78Z" />
+</vector>

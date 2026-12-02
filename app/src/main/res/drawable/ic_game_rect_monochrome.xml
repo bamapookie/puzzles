@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.py: change the drawing there, not here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M74,30 L75.24,30.2 L76.35,30.76 L77.24,31.65 L77.8,32.76 L78,34 L78,74 L77.8,75.24 L77.24,76.35 L76.35,77.24 L75.24,77.8 L74,78 L34,78 L32.76,77.8 L31.65,77.24 L30.76,76.35 L30.2,75.24 L30,74 L30,34 L30.2,32.76 L30.76,31.65 L31.65,30.76 L32.76,30.2 L34,30Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M58.5,32 L58.96,32.07 L59.38,32.29 L59.71,32.62 L59.93,33.04 L60,33.5 L60,42.5 L59.93,42.96 L59.71,43.38 L59.38,43.71 L58.96,43.93 L58.5,44 L33.5,44 L33.04,43.93 L32.62,43.71 L32.29,43.38 L32.07,42.96 L32,42.5 L32,33.5 L32.07,33.04 L32.29,32.62 L32.62,32.29 L33.04,32.07 L33.5,32Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M74.5,32 L74.96,32.07 L75.38,32.29 L75.71,32.62 L75.93,33.04 L76,33.5 L76,58.5 L75.93,58.96 L75.71,59.38 L75.38,59.71 L74.96,59.93 L74.5,60 L65.5,60 L65.04,59.93 L64.62,59.71 L64.29,59.38 L64.07,58.96 L64,58.5 L64,33.5 L64.07,33.04 L64.29,32.62 L64.62,32.29 L65.04,32.07 L65.5,32Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M58.5,48 L58.96,48.07 L59.38,48.29 L59.71,48.62 L59.93,49.04 L60,49.5 L60,74.5 L59.93,74.96 L59.71,75.38 L59.38,75.71 L58.96,75.93 L58.5,76 L33.5,76 L33.04,75.93 L32.62,75.71 L32.29,75.38 L32.07,74.96 L32,74.5 L32,49.5 L32.07,49.04 L32.29,48.62 L32.62,48.29 L33.04,48.07 L33.5,48Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M74.5,64 L74.96,64.07 L75.38,64.29 L75.71,64.62 L75.93,65.04 L76,65.5 L76,74.5 L75.93,74.96 L75.71,75.38 L75.38,75.71 L74.96,75.93 L74.5,76 L65.5,76 L65.04,75.93 L64.62,75.71 L64.29,75.38 L64.07,74.96 L64,74.5 L64,65.5 L64.07,65.04 L64.29,64.62 L64.62,64.29 L65.04,64.07 L65.5,64Z" />
+</vector>

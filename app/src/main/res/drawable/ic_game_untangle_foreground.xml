@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.py: change the drawing there, not here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:strokeColor="#D9483B" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M36,38 L68,72" />
+    <path android:strokeColor="#D9483B" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M72,42 L40,68" />
+    <path android:strokeColor="#2B2B2B" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M36,38 L72,42 L68,72 L40,68 L36,38" />
+    <path android:fillColor="#3B6FD9"
+        android:pathData="M41,38 L40.87,39.11 L40.5,40.17 L39.91,41.12 L39.12,41.91 L38.17,42.5 L37.11,42.87 L36,43 L34.89,42.87 L33.83,42.5 L32.88,41.91 L32.09,41.12 L31.5,40.17 L31.13,39.11 L31,38 L31.13,36.89 L31.5,35.83 L32.09,34.88 L32.88,34.09 L33.83,33.5 L34.89,33.13 L36,33 L37.11,33.13 L38.17,33.5 L39.12,34.09 L39.91,34.88 L40.5,35.83 L40.87,36.89Z" />
+    <path android:fillColor="#3B6FD9"
+        android:pathData="M77,42 L76.87,43.11 L76.5,44.17 L75.91,45.12 L75.12,45.91 L74.17,46.5 L73.11,46.87 L72,47 L70.89,46.87 L69.83,46.5 L68.88,45.91 L68.09,45.12 L67.5,44.17 L67.13,43.11 L67,42 L67.13,40.89 L67.5,39.83 L68.09,38.88 L68.88,38.09 L69.83,37.5 L70.89,37.13 L72,37 L73.11,37.13 L74.17,37.5 L75.12,38.09 L75.91,38.88 L76.5,39.83 L76.87,40.89Z" />
+    <path android:fillColor="#3B6FD9"
+        android:pathData="M73,72 L72.87,73.11 L72.5,74.17 L71.91,75.12 L71.12,75.91 L70.17,76.5 L69.11,76.87 L68,77 L66.89,76.87 L65.83,76.5 L64.88,75.91 L64.09,75.12 L63.5,74.17 L63.13,73.11 L63,72 L63.13,70.89 L63.5,69.83 L64.09,68.88 L64.88,68.09 L65.83,67.5 L66.89,67.13 L68,67 L69.11,67.13 L70.17,67.5 L71.12,68.09 L71.91,68.88 L72.5,69.83 L72.87,70.89Z" />
+    <path android:fillColor="#3B6FD9"
+        android:pathData="M45,68 L44.87,69.11 L44.5,70.17 L43.91,71.12 L43.12,71.91 L42.17,72.5 L41.11,72.87 L40,73 L38.89,72.87 L37.83,72.5 L36.88,71.91 L36.09,71.12 L35.5,70.17 L35.13,69.11 L35,68 L35.13,66.89 L35.5,65.83 L36.09,64.88 L36.88,64.09 L37.83,63.5 L38.89,63.13 L40,63 L41.11,63.13 L42.17,63.5 L43.12,64.09 L43.91,64.88 L44.5,65.83 L44.87,66.89Z" />
+</vector>

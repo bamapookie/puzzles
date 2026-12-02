@@ -215,6 +215,13 @@ fun SettingsScreen(settings: Settings, onCustomColours: () -> Unit, onBack: () -
                 settings.keepScreenOn,
                 settings::updateKeepScreenOn,
             )
+            SwitchRow(
+                "App icon shows the last puzzle",
+                "Change the app's icon on the home screen to the puzzle you played last. " +
+                    "It changes when you leave the app, and the launcher may take a moment to show it",
+                settings.iconFollowsGame,
+                settings::updateIconFollowsGame,
+            )
 
             Header("Accessibility")
             SwitchRow(

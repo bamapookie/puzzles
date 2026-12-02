@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.py: change the drawing there, not here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M54.12,73.7 L32.24,71.4" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M55.33,68.48 L34.65,60.95" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M57.76,63.7 L39.52,51.4" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M61.28,59.65 L46.56,43.3" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M65.67,56.58 L55.34,37.15" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M70.68,54.65 L65.36,33.31" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M36,76 L36.34,70.78 L37.36,65.65 L39.04,60.69 L41.36,56 L44.27,51.65 L47.72,47.72 L51.65,44.27 L56,41.36 L60.69,39.04 L65.65,37.36 L70.78,36.34 L76,36" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M50,76 L50.22,72.61 L50.89,69.27 L51.98,66.05 L53.48,63 L55.37,60.17 L57.62,57.62 L60.17,55.37 L63,53.48 L66.05,51.98 L69.27,50.89 L72.61,50.22 L76,50" />
+</vector>
