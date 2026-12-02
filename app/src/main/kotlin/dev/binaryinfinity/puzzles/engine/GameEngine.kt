@@ -50,6 +50,13 @@ object Keys {
     const val GLYPH_DOTS = 1
     const val GLYPH_ICONS = 2
 
+    /**
+     * Tell the engine which value is held ready to be put down: this code
+     * plus the key that enters the value, or by itself for none. The
+     * engine rings every square that holds that value.
+     */
+    const val APP_HOLD = 0x0300
+
     /** What [GameEngine.key] answers when the key changed something. */
     const val RESULT_SOME_EFFECT = 1
 

@@ -1175,6 +1175,19 @@ pub unsafe extern "C" fn midend_process_key(me: *mut Midend, x: c_int, y: c_int,
         return PKR_SOME_EFFECT;
     }
 
+    // Likewise which value is held ready, whose squares are ringed.
+    if (ffi::APP_HOLD..ffi::APP_HOLD + 0x100).contains(&button) {
+        if (*me).drawing.is_null()
+            || !crate::drawing::drawing_set_held((*me).drawing, (button - ffi::APP_HOLD) as u8)
+        {
+            return PKR_NO_EFFECT;
+        }
+        if !(*me).drawstate.is_null() {
+            midend_force_redraw(me);
+        }
+        return PKR_SOME_EFFECT;
+    }
+
     if is_mouse_drag(button) || is_mouse_release(button) {
         if (*me).pressed_mouse_button != 0 {
             if is_mouse_drag(button) {
@@ -3617,6 +3630,10 @@ mod tests {
                 // Dots for numbers (1), icons for labels (2) or both (3).
                 s.key(-1, -1, crate::ffi::APP_GLYPHS + glyphs);
             }
+            if let Some(held) = std::env::var("PUZZLES_PREVIEW_HOLD").ok().and_then(|v| v.bytes().next()) {
+                // The value held ready, whose squares are ringed.
+                s.key(-1, -1, crate::ffi::APP_HOLD + held as i32);
+            }
             // A new size makes the puzzle draw everything again: its own
             // choice of size, or the largest that fits a square of
             // `PUZZLES_PREVIEW_SIZE` pixels, as on a screen that wide.
@@ -3672,6 +3689,8 @@ mod tests {
                 crate::ffi::TAP,
                 crate::ffi::APP_GLYPHS + 3,
                 crate::ffi::APP_GLYPHS,
+                crate::ffi::APP_HOLD + b'3' as i32,
+                crate::ffi::APP_HOLD,
             ];
             for &event in &events {
                 s.key(-1, -1, event);
@@ -3740,6 +3759,39 @@ mod tests {
         };
         assert!(killer(2));
         assert!(!killer(1));
+    }
+
+    #[test]
+    fn the_app_can_have_the_held_value_ringed() {
+        // The app's own; the original has nothing like it.
+        for (name, value) in [
+            (c"Towers", b'1'),
+            (c"Keen", b'1'),
+            (c"Unequal", b'1'),
+            (c"Solo", b'1'),
+            (c"Filling", b'8'),
+            (c"Undead", b'G'),
+        ] {
+            let game =
+                rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == name).unwrap();
+            let mut s = Session::new(game, None, "held");
+            s.fit(400, 400, false, 1.0);
+            s.solve();
+            // The circles drawn when the app says `held` is held ready.
+            let mut circles = |held: u8| {
+                let before = s.transcript().len();
+                s.key(-1, -1, crate::ffi::APP_HOLD + held as i32);
+                s.transcript()[before..].lines().filter(|l| l.starts_with("circle ")).count()
+            };
+            // What the board draws of circles anyway (Undead's monsters).
+            let plain = circles(8);
+            // A solved board has the value somewhere, and it gets a ring.
+            assert!(circles(value) > plain, "{name:?}");
+            // Saying the same again draws nothing again.
+            assert_eq!(circles(value), 0, "{name:?}");
+            // Letting go takes the rings off again.
+            assert_eq!(circles(0), plain, "{name:?}");
+        }
     }
 
     #[test]

@@ -1612,6 +1612,7 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, clues: &Clues, x: i32, y: i32, ti
             if tile & DF_ERR_LATIN != 0 { COL_ERROR } else { COL_USER },
             text,
         );
+        dr.held(tx + ts / 2, ty + ts / 2, ts * 3 / 10, COL_USER, text);
     } else {
         // Count the pencil marks required.
         let marked = |i: i32| tile & (1i64 << (i as u32 + DF_PENCIL_SHIFT)) != 0;

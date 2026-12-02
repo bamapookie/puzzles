@@ -1703,6 +1703,7 @@ fn draw_num(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32) {
         },
         text,
     );
+    dr.held(ox + ts / 2, oy + ts / 2, ts * 9 / 20, COL_GUESS, text);
 }
 
 /// The pencil marks of a square, laid out in rows.

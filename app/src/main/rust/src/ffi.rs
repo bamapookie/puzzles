@@ -63,6 +63,11 @@ pub const APP_EXTRAS_OFF: c_int = 0x0222;
 /// dots for numbers (`glyphs::DOTS`), icons for labels (`glyphs::ICONS`)
 /// and both.
 pub const APP_GLYPHS: c_int = 0x0224;
+/// The app saying which value is held ready to be put down by touching
+/// squares, for the mid-end and not for the puzzle: this code plus the
+/// key that enters the value (a character under 0x100), or this code
+/// alone for none. Squares that hold the value are ringed.
+pub const APP_HOLD: c_int = 0x0300;
 pub const MOD_CTRL: c_int = 0x1000;
 pub const MOD_SHFT: c_int = 0x2000;
 pub const MOD_NUM_KEYPAD: c_int = 0x4000;

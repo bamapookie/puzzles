@@ -1756,6 +1756,7 @@ fn draw_square(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, n: i32, flags: 
             if flags & USER_COL != 0 { COL_USER } else { COL_CLUE },
             &text,
         );
+        dr.held((x + 1) * ts, (y + 1) * ts, ts * 3 / 10, COL_USER, &text);
     }
 
     // Bold lines around the borders.

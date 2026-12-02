@@ -3061,6 +3061,7 @@ fn draw_number(dr: &mut Drawing, ds: &mut DrawState, state: &State, x: usize, y:
             // Otherwise they only have to differ.
             dr.label(cx, cy, ffi::FONT_VARIABLE, ts / 2, align, colour, symbol);
         }
+        dr.held(cx, cy, ts * 3 / 10, colour, symbol);
     } else {
         let marks = &state.pencil[sq * cr..(sq + 1) * cr];
         let npencil = marks.iter().filter(|&&m| m).count() as i32;

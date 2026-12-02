@@ -2166,12 +2166,12 @@ fn draw_big_monster(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, hflash: bo
     let ts = ds.tilesize;
     let dx = ts / 4 + x * ts + ts / 2;
     let dy = ts / 4 + y * ts + ts / 2 + ts;
+    let letter = match monster {
+        GHOST => "G",
+        VAMPIRE => "V",
+        _ => "Z",
+    };
     if ds.ascii {
-        let letter = match monster {
-            GHOST => "G",
-            VAMPIRE => "V",
-            _ => "Z",
-        };
         dr.label(
             dx,
             dy,
@@ -2185,6 +2185,7 @@ fn draw_big_monster(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, hflash: bo
     } else {
         draw_monster(dr, dx, dy, 3 * ts / 4, hflash, monster);
     }
+    dr.held(dx, dy, (ts * 9 / 20).min(ts / 2 - 3), COL_TEXT, letter);
 }
 
 /// The pencil marks of a square, in its four quarters.
