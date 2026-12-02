@@ -301,6 +301,11 @@ struct Difficulty {
     /// Whether to look for sets as the C does, by trying every set
     /// there could be (see `Usage::set`).
     plain: bool,
+    /// How many times the solver may go back to deduction after a guess
+    /// before it gives the puzzle up as one it cannot settle (answered
+    /// as more than one solution). The C has no such limit, and nor has
+    /// anything here but the making of large jigsaws.
+    guess_limit: Option<u32>,
 }
 
 impl Difficulty {
@@ -313,6 +318,7 @@ impl Difficulty {
             confused: false,
             as_the_c: false,
             plain: false,
+            guess_limit: None,
         }
     }
 }
@@ -1091,7 +1097,16 @@ fn solver(
     }
     let mut guesses: Vec<Guess> = Vec::new();
     let mut cur = grid.to_vec();
+    let mut rounds = 0;
     loop {
+        if !guesses.is_empty() {
+            rounds += 1;
+            if dlev.guess_limit.is_some_and(|limit| rounds > limit) {
+                // Not settled in the time allowed.
+                dlev.diff = DIFF_AMBIGUOUS;
+                return;
+            }
+        }
         if let Some((sq, list)) = solver_once(cr, blocks, kblocks, xtype, &mut cur, kgrid, dlev) {
             let mut next = cur.clone();
             next[sq] = list[0];
@@ -1922,6 +1937,12 @@ fn fill_jigsaw(cr: usize, blocks: &Blocks, xtype: bool, grid: &mut [u8], rs: &mu
     fill_jigsaw_with(cr, blocks, xtype, grid, rs, fill_odds(cr), FILL_MOVES * cr * cr)
 }
 
+/// For a large jigsaw that is to need guessing: how many times the
+/// solver may go back to deduction after a guess while one number is
+/// tried. All the numbers are tried with the first, which is quick and
+/// usually finds one; only if none can go, with the next.
+const GUESS_ROUNDS: [u32; 3] = [4, 16, 64];
+
 /// How seldom `fill_jigsaw` takes a step that adds a repeated digit: one
 /// time in this many, and one in this many squared for a step that adds
 /// two. Too often and it never settles, too seldom and it sticks; the
@@ -2382,6 +2403,9 @@ fn generate(params: &Params, rs: &mut RandomState) -> (String, String) {
     let mut aux;
 
     let strong_filler = r == 1 && cr > JIGSAW_AS_THE_C && !util::original_generators();
+    // A large jigsaw that is to need guessing is made in two steps (see
+    // below), so that the guessing is kept within bounds.
+    let two_steps = strong_filler && !params.killer && dlev.maxdiff >= DIFF_RECURSIVE;
 
     // Grids are made until one comes out at the level asked for.
     loop {
@@ -2486,19 +2510,66 @@ fn generate(params: &Params, rs: &mut RandomState) -> (String, String) {
         rs.shuffle(&mut locs);
 
         // Each in turn is taken away, with its images, if the grid can
-        // still be solved without.
+        // still be solved without. (In two steps: without guessing.)
+        let mut step = dlev;
+        if two_steps {
+            step.maxdiff = DIFF_RECURSIVE - 1;
+        }
         for &(x, y) in &locs {
             grid2.copy_from_slice(&grid);
             let coords = symmetries(cri, x, y, params.symm);
             for &(sx, sy) in &coords {
                 grid2[(sy * cri + sx) as usize] = 0;
             }
-            solver(cr, &blocks, kblocks.as_ref(), params.xtype, &mut grid2, kgrid.as_deref(), &mut dlev);
-            if dlev.diff <= dlev.maxdiff && (!params.killer || dlev.kdiff <= dlev.maxkdiff) {
+            solver(cr, &blocks, kblocks.as_ref(), params.xtype, &mut grid2, kgrid.as_deref(), &mut step);
+            if step.diff <= step.maxdiff && (!params.killer || step.kdiff <= step.maxkdiff) {
                 for &(sx, sy) in &coords {
                     grid[(sy * cri + sx) as usize] = 0;
                 }
             }
+        }
+
+        if two_steps {
+            // The C's one pass, guessing allowed, spends nearly all its
+            // time on numbers that cannot go: with one of those taken
+            // away the solver has to find a second answer by guessing,
+            // in a grid this size, for every one of them. So the numbers
+            // left by the pass above, which all matter to deduction, are
+            // tried once more with guessing allowed but only so far (see
+            // `GUESS_ROUNDS`): a number the solver cannot settle in that
+            // time is kept. The first that goes makes the puzzle need a
+            // guess, which is all Unreasonable means, and ends it.
+            let mut step = dlev;
+            let mut guessing = false;
+            'rounds: for rounds in GUESS_ROUNDS {
+                step.guess_limit = Some(rounds);
+                for &(x, y) in &locs {
+                    if grid[(y * cri + x) as usize] == 0 {
+                        continue;
+                    }
+                    grid2.copy_from_slice(&grid);
+                    let coords = symmetries(cri, x, y, params.symm);
+                    for &(sx, sy) in &coords {
+                        grid2[(sy * cri + sx) as usize] = 0;
+                    }
+                    solver(cr, &blocks, None, params.xtype, &mut grid2, None, &mut step);
+                    if step.diff <= DIFF_RECURSIVE {
+                        for &(sx, sy) in &coords {
+                            grid[(sy * cri + sx) as usize] = 0;
+                        }
+                        if step.diff == DIFF_RECURSIVE {
+                            guessing = true;
+                            break 'rounds;
+                        }
+                    }
+                }
+            }
+            // The puzzle is as it was when the solver last agreed to a
+            // number's going, so there is no need to ask it again.
+            if guessing {
+                break;
+            }
+            continue;
         }
 
         grid2.copy_from_slice(&grid);
@@ -4598,6 +4669,25 @@ mod tests {
         assert!(differ > 30, "{differ}");
     }
 
+    /// A tool, not a test: how long the puzzles named in
+    /// `PUZZLES_SOLO_TIME` (settings, with spaces between) take to make.
+    #[test]
+    #[ignore = "a tool: times the making of the puzzles it is given"]
+    fn time_generation() {
+        let Ok(list) = std::env::var("PUZZLES_SOLO_TIME") else { return };
+        for p in list.split_whitespace() {
+            for seed in ["time-a", "time-b"] {
+                let start = std::time::Instant::now();
+                let (desc, _) = with_original_generators(false, || rust_desc(p, seed));
+                let given = desc.bytes().filter(u8::is_ascii_digit).count();
+                println!(
+                    "{p} {seed}: {:.2}s ({given} digits in the description)",
+                    start.elapsed().as_secs_f64()
+                );
+            }
+        }
+    }
+
     #[test]
     fn large_jigsaws_are_filled_another_way() {
         for (p, diff) in [
@@ -4606,6 +4696,9 @@ mod tests {
             ("13jxdi", DIFF_INTERSECT),
             ("20jdb", DIFF_SIMPLE),
             ("25jdt", DIFF_BLOCK),
+            // Needing a guess, made in two steps.
+            ("13jdu", DIFF_RECURSIVE),
+            ("16jdu", DIFF_RECURSIVE),
         ] {
             let (desc, aux) = with_original_generators(false, || rust_desc(p, "large"));
             assert_eq!(c_validate_desc(p, desc.as_bytes()), None, "{p}");
