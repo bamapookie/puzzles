@@ -2871,6 +2871,614 @@ unsafe fn read_prefs(
     None
 }
 
+// ----------------------------------------------------------------------
+// The mid-end as a front end written in Rust holds it: owned, and with
+// nothing of C in what goes in or comes out.
+
+/// What a refusal says. Refusals are text that is never freed.
+fn refusal(why: *const c_char) -> Result<(), &'static CStr> {
+    if why.is_null() {
+        Ok(())
+    } else {
+        // SAFETY: the mid-end and the puzzles refuse with literals.
+        Err(unsafe { CStr::from_ptr(why) })
+    }
+}
+
+/// Text made for the caller to free, copied and freed.
+///
+/// # Safety
+/// `text` must be null or a string from the engine's heap that nothing
+/// else will use.
+unsafe fn taken(text: *mut c_char) -> Option<Vec<u8>> {
+    if text.is_null() {
+        return None;
+    }
+    let ret = cbytes(text).to_vec();
+    sys::free(text as *mut c_void);
+    Some(ret)
+}
+
+/// The bytes of a C string, or none for null.
+///
+/// # Safety
+/// `text` must be null or a string that lives for `'a`.
+unsafe fn lent<'a>(text: *const c_char) -> &'a [u8] {
+    if text.is_null() {
+        b""
+    } else {
+        cbytes(text)
+    }
+}
+
+/// What is left of something being read.
+struct Reader<'a>(&'a [u8]);
+
+unsafe extern "C" fn read_slice(ctx: *mut c_void, buf: *mut c_void, len: c_int) -> bool {
+    let rest = &mut *(ctx as *mut Reader);
+    if len < 0 || len as usize > rest.0.len() {
+        return false;
+    }
+    let (now, later) = rest.0.split_at(len as usize);
+    core::ptr::copy_nonoverlapping(now.as_ptr(), buf as *mut u8, now.len());
+    rest.0 = later;
+    true
+}
+
+unsafe extern "C" fn write_vec(ctx: *mut c_void, buf: *const c_void, len: c_int) {
+    let out = &mut *(ctx as *mut Vec<u8>);
+    out.extend_from_slice(core::slice::from_raw_parts(buf as *const u8, len.max(0) as usize));
+}
+
+/// The name of the puzzle a saved game is of, as the save has it.
+pub fn identify(save: &[u8]) -> Result<Vec<u8>, &'static CStr> {
+    let mut name: *mut c_char = null_mut();
+    let mut rest = Reader(save);
+    // SAFETY: the reader is what `read_slice` takes; a name that comes
+    // back is ours to free.
+    unsafe {
+        refusal(identify_game(&mut name, read_slice, &mut rest as *mut Reader as *mut c_void))?;
+        Ok(taken(name).unwrap_or_default())
+    }
+}
+
+/// An entry of the menu of presets.
+pub struct Preset {
+    /// How many submenus deep it is.
+    pub depth: c_int,
+    pub title: Vec<u8>,
+    /// The preset's parameters as text. `None` for a submenu, whose
+    /// entries follow it one level deeper.
+    pub params: Option<Vec<u8>>,
+}
+
+/// A key the game wants on screen.
+pub struct Key {
+    pub button: c_int,
+    pub label: Vec<u8>,
+    pub needs_arrows: bool,
+}
+
+/// What kind of thing an item of a configuration box holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Text,
+    Choice,
+    Flag,
+    /// Nothing the player can change.
+    Other,
+}
+
+/// What an item of a configuration box holds.
+pub enum Value<'a> {
+    Text(&'a [u8]),
+    /// The number of the choice selected, and the puzzle's list of
+    /// them, which begins with its delimiter.
+    Choice {
+        selected: c_int,
+        names: &'a [u8],
+    },
+    Flag(bool),
+    Other,
+}
+
+/// An item of a configuration box.
+pub struct Entry<'a> {
+    pub name: &'a [u8],
+    /// The item's keyword. Only preferences have one.
+    pub keyword: &'a [u8],
+    pub value: Value<'a>,
+}
+
+/// A configuration box from `Play::config`: a title and items, which
+/// may be changed and then handed back to the game that gave it.
+pub struct Config {
+    which: c_int,
+    game: *const game,
+    title: Vec<u8>,
+    items: *mut config_item,
+    len: usize,
+}
+
+impl Drop for Config {
+    fn drop(&mut self) {
+        // SAFETY: the items are this box's alone.
+        unsafe { misc::free_cfg(self.items) }
+    }
+}
+
+impl Config {
+    pub fn title(&self) -> &[u8] {
+        &self.title
+    }
+
+    /// How many items there are.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn item(&self, i: usize) -> Option<*mut config_item> {
+        // SAFETY: there are `len` items before the one that ends them.
+        (i < self.len).then(|| unsafe { self.items.add(i) })
+    }
+
+    /// The kind of item `i`; `None` if there are not that many.
+    pub fn kind(&self, i: usize) -> Option<Kind> {
+        // SAFETY: the item is one of the box's.
+        Some(match unsafe { (*self.item(i)?).type_ } {
+            ffi::C_STRING => Kind::Text,
+            ffi::C_CHOICES => Kind::Choice,
+            ffi::C_BOOLEAN => Kind::Flag,
+            _ => Kind::Other,
+        })
+    }
+
+    /// Item `i`; `None` if there are not that many.
+    pub fn entry(&self, i: usize) -> Option<Entry<'_>> {
+        let kind = self.kind(i)?;
+        // SAFETY: the item is one of the box's; the part of the union
+        // read is the one its type says; its strings live while the box
+        // is not changed, which the borrow sees to.
+        unsafe {
+            let item = &*self.item(i)?;
+            Some(Entry {
+                name: lent(item.name),
+                // The puzzles leave the field unset in every other kind
+                // of box.
+                keyword: if self.which == CFG_PREFS { lent(item.kw) } else { b"" },
+                value: match kind {
+                    Kind::Text => Value::Text(lent(item.u.string.sval)),
+                    Kind::Choice => Value::Choice {
+                        selected: item.u.choices.selected,
+                        names: lent(item.u.choices.choicenames),
+                    },
+                    Kind::Flag => Value::Flag(item.u.boolean.bval),
+                    Kind::Other => Value::Other,
+                },
+            })
+        }
+    }
+
+    /// Puts `text` into item `i` if it holds text. Says whether it did.
+    pub fn set_text(&mut self, i: usize, text: &[u8]) -> bool {
+        if self.kind(i) != Some(Kind::Text) {
+            return false;
+        }
+        // SAFETY: the item holds a string from the engine's heap, or null.
+        unsafe {
+            let item = &mut *self.item(i).unwrap();
+            sys::free(item.u.string.sval as *mut c_void);
+            item.u.string.sval = sys::c_string(text.split(|&c| c == 0).next().unwrap_or(b""));
+        }
+        true
+    }
+
+    /// Selects a choice in item `i` if it is one. Says whether it did.
+    pub fn set_choice(&mut self, i: usize, selected: c_int) -> bool {
+        if self.kind(i) != Some(Kind::Choice) {
+            return false;
+        }
+        // SAFETY: the item is a choice.
+        unsafe { (*self.item(i).unwrap()).u.choices.selected = selected }
+        true
+    }
+
+    /// Sets item `i` if it is a flag. Says whether it did.
+    pub fn set_flag(&mut self, i: usize, on: bool) -> bool {
+        if self.kind(i) != Some(Kind::Flag) {
+            return false;
+        }
+        // SAFETY: the item is a flag.
+        unsafe { (*self.item(i).unwrap()).u.boolean.bval = on }
+        true
+    }
+}
+
+/// A mid-end that has no game yet: what can be done to it before one is
+/// made or loaded.
+pub struct Fresh(Play);
+
+impl Fresh {
+    /// A mid-end for puzzle `g`.
+    ///
+    /// # Safety
+    /// As for `midend_new`: `g` must be a puzzle that outlives the
+    /// mid-end; `fe` is what the front end's functions will be given and
+    /// `drhandle` what the functions of `api` will, and they must be
+    /// good for those until the mid-end is dropped. Those functions must
+    /// not call back into this mid-end except as the puzzles do, through
+    /// what they are handed.
+    pub unsafe fn new(
+        fe: *mut frontend,
+        g: *const game,
+        api: Option<&'static DrawingApi>,
+        drhandle: *mut c_void,
+    ) -> Fresh {
+        let api = api.map_or(null(), |api| api as *const DrawingApi);
+        // `Box::into_raw` never gives null.
+        Fresh(Play(core::ptr::NonNull::new(midend_new(fe, g, api, drhandle)).unwrap()))
+    }
+
+    /// Takes the player's preferences from their saved text.
+    pub fn load_prefs(&self, prefs: &[u8]) -> Result<(), &'static CStr> {
+        self.0.load_prefs(prefs)
+    }
+
+    /// Sets the parameters of the game to be made from their text, or
+    /// leaves the puzzle's own if there is none.
+    pub fn set_params(&self, text: Option<&[u8]>) -> Result<(), &'static CStr> {
+        let me = self.0.me();
+        // SAFETY: the mid-end is live; the parameters are freed as the
+        // puzzle made them.
+        unsafe {
+            let g = g(me);
+            let params = (g.default_params.unwrap())();
+            if let Some(text) = text {
+                (g.decode_params.unwrap())(params, terminated(text).as_ptr() as *const c_char);
+            }
+            let refused = refusal((g.validate_params.unwrap())(params, true));
+            if refused.is_ok() {
+                midend_set_params(me, params);
+            }
+            (g.free_params.unwrap())(params);
+            refused
+        }
+    }
+
+    /// Sets what the game is to be made from: parameters, with or
+    /// without a seed or a description after them.
+    pub fn game_id(&self, id: &[u8]) -> Result<(), &'static CStr> {
+        // SAFETY: the mid-end is live and the text ends with its NUL.
+        unsafe { refusal(midend_game_id(self.0.me(), terminated(id).as_ptr() as *const c_char)) }
+    }
+
+    /// Likewise, where a text with no separator in it is a seed.
+    pub fn seed(&self, id: &[u8]) -> Result<(), &'static CStr> {
+        self.0.game_id_as(id, DEF_SEED, false)
+    }
+
+    /// Likewise, where it is a description.
+    pub fn desc(&self, id: &[u8]) -> Result<(), &'static CStr> {
+        self.0.game_id_as(id, DEF_DESC, false)
+    }
+
+    /// Makes the game.
+    pub fn start(self) -> Play {
+        self.0.new_game();
+        self.0
+    }
+
+    /// Takes up a saved game.
+    pub fn load(self, save: &[u8]) -> Result<Play, &'static CStr> {
+        self.0.load(save)?;
+        Ok(self.0)
+    }
+}
+
+/// A mid-end with a game in play, which is released when this is
+/// dropped.
+///
+/// Everything takes `&self`, changes included: the mid-end is reached
+/// through its pointer each time, as it is by the puzzles and by what
+/// it calls in the front end while a call here is still running. It
+/// cannot be shared between threads.
+pub struct Play(core::ptr::NonNull<Midend>);
+
+impl Drop for Play {
+    fn drop(&mut self) {
+        // SAFETY: the mid-end is this one's alone.
+        unsafe { midend_free(self.0.as_ptr()) }
+    }
+}
+
+// SAFETY, for every block below that says no more: the pointer is to a
+// live mid-end (see `Fresh::new`), which has a game (see `Fresh`), and
+// what the mid-end is given or gives back is as its functions say.
+impl Play {
+    fn me(&self) -> *mut Midend {
+        self.0.as_ptr()
+    }
+
+    /// The mid-end as the `midend_*` functions take it, for the tests.
+    #[cfg(test)]
+    pub fn as_ptr(&self) -> *mut Midend {
+        self.me()
+    }
+
+    fn load_prefs(&self, prefs: &[u8]) -> Result<(), &'static CStr> {
+        let mut rest = Reader(prefs);
+        unsafe { refusal(midend_load_prefs(self.me(), read_slice, &mut rest as *mut Reader as *mut c_void)) }
+    }
+
+    fn load(&self, save: &[u8]) -> Result<(), &'static CStr> {
+        let mut rest = Reader(save);
+        unsafe { refusal(midend_deserialise(self.me(), read_slice, &mut rest as *mut Reader as *mut c_void)) }
+    }
+
+    fn game_id_as(&self, id: &[u8], defmode: c_int, validate_only: bool) -> Result<(), &'static CStr> {
+        let id = terminated(id);
+        unsafe {
+            refusal(midend_game_id_int(
+                self.me(),
+                id.as_ptr() as *const c_char,
+                defmode,
+                validate_only as c_int,
+            ))
+        }
+    }
+
+    /// Whether a game could be made from `id`, where a text with no
+    /// separator in it is a seed (or, if `desc`, a description).
+    /// Nothing is changed.
+    pub fn check_id(&self, id: &[u8], desc: bool) -> Result<(), &'static CStr> {
+        self.game_id_as(id, if desc { DEF_DESC } else { DEF_SEED }, true)
+    }
+
+    /// Takes the player's preferences from their saved text.
+    pub fn set_prefs(&self, prefs: &[u8]) -> Result<(), &'static CStr> {
+        self.load_prefs(prefs)
+    }
+
+    /// The player's preferences as text to save.
+    pub fn prefs(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        unsafe { midend_save_prefs(self.me(), write_vec, &mut out as *mut Vec<u8> as *mut c_void) };
+        out
+    }
+
+    /// The game as a save file.
+    pub fn serialise(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        unsafe { midend_serialise(self.me(), write_vec, &mut out as *mut Vec<u8> as *mut c_void) };
+        out
+    }
+
+    /// Makes another game.
+    pub fn new_game(&self) {
+        unsafe { midend_new_game(self.me()) }
+    }
+
+    pub fn restart(&self) {
+        unsafe { midend_restart_game(self.me()) }
+    }
+
+    /// Solves the game, or says why not.
+    pub fn solve(&self) -> Result<(), &'static CStr> {
+        unsafe { refusal(midend_solve(self.me())) }
+    }
+
+    /// Picks the largest tile size at which the puzzle fits into `maxw`
+    /// by `maxh`, and returns the size the puzzle then is.
+    pub fn size(&self, maxw: c_int, maxh: c_int) -> (c_int, c_int) {
+        let (mut w, mut h) = (maxw, maxh);
+        unsafe { midend_size(self.me(), &mut w, &mut h, true, 1.0) };
+        (w, h)
+    }
+
+    pub fn tilesize(&self) -> c_int {
+        unsafe { midend_tilesize(self.me()) }
+    }
+
+    /// The puzzle's colours, three numbers from 0 to 1 for each.
+    pub fn colours(&self) -> Vec<f32> {
+        unsafe {
+            let mut n: c_int = 0;
+            let colours = midend_colours(self.me(), &mut n);
+            let ret = core::slice::from_raw_parts(colours, 3 * n.max(0) as usize).to_vec();
+            sys::free(colours as *mut c_void);
+            ret
+        }
+    }
+
+    /// A key, a click or a touch. What the mid-end made of it.
+    pub fn key(&self, x: c_int, y: c_int, button: c_int) -> c_int {
+        unsafe { midend_process_key(self.me(), x, y, button) }
+    }
+
+    /// Draws what has changed.
+    pub fn redraw(&self) {
+        unsafe { midend_redraw(self.me()) }
+    }
+
+    /// Draws everything.
+    pub fn force_redraw(&self) {
+        unsafe { midend_force_redraw(self.me()) }
+    }
+
+    /// Moves animations and the clock on by `seconds`.
+    pub fn timer(&self, seconds: f32) {
+        unsafe { midend_timer(self.me(), seconds) }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        unsafe { midend_can_undo(self.me()) }
+    }
+
+    pub fn can_redo(&self) -> bool {
+        unsafe { midend_can_redo(self.me()) }
+    }
+
+    pub fn wants_statusbar(&self) -> bool {
+        unsafe { midend_wants_statusbar(self.me()) }
+    }
+
+    /// Whether the game is won (above zero), lost (below) or in play.
+    pub fn status(&self) -> c_int {
+        unsafe { midend_status(self.me()) }
+    }
+
+    /// The parameters in play as text, in full or only what shapes the
+    /// puzzle.
+    pub fn params(&self, full: bool) -> Vec<u8> {
+        unsafe { taken(midend_get_current_params(self.me(), full as c_int)) }.unwrap_or_default()
+    }
+
+    pub fn game_id(&self) -> Option<Vec<u8>> {
+        unsafe { taken(midend_get_game_id(self.me())) }
+    }
+
+    pub fn random_seed(&self) -> Option<Vec<u8>> {
+        unsafe { taken(midend_get_random_seed(self.me())) }
+    }
+
+    /// What a select key would do now, in a word or two.
+    pub fn key_label(&self, button: c_int) -> &'static CStr {
+        // Labels are literals of the puzzles'.
+        unsafe {
+            let label = midend_current_key_label(self.me(), button);
+            if label.is_null() {
+                c""
+            } else {
+                CStr::from_ptr(label)
+            }
+        }
+    }
+
+    /// Where the keyboard cursor is: x, y, width and height. `None` if
+    /// the puzzle has none showing.
+    pub fn cursor(&self) -> Option<[c_int; 4]> {
+        let mut out = [0; 4];
+        let [x, y, w, h] = &mut out;
+        unsafe { midend_get_cursor_location(self.me(), x, y, w, h) }.then_some(out)
+    }
+
+    pub fn set_cursor_visible(&self, visible: bool) {
+        unsafe { midend_android_cursor_visibility(self.me(), visible as c_int) }
+    }
+
+    /// The game written out as text, if this puzzle can do that now.
+    pub fn text(&self) -> Option<Vec<u8>> {
+        unsafe {
+            if !midend_can_format_as_text_now(self.me()) {
+                return None;
+            }
+            taken(midend_text_format(self.me()))
+        }
+    }
+
+    /// The menu of presets, submenus before their entries.
+    pub fn presets(&self) -> Vec<Preset> {
+        unsafe fn walk(me: *mut Midend, menu: *mut PresetMenu, depth: c_int, out: &mut Vec<Preset>) {
+            for i in 0..(*menu).n_entries.max(0) as usize {
+                let e = &*(*menu).entries.add(i);
+                let title = lent(e.title).to_vec();
+                if e.submenu.is_null() {
+                    let params = lent(midend_android_preset_menu_get_encoded_params(me, e.id)).to_vec();
+                    out.push(Preset { depth, title, params: Some(params) });
+                } else {
+                    out.push(Preset { depth, title, params: None });
+                    walk(me, e.submenu, depth + 1, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        // The menu is the mid-end's own, and stays whole meanwhile.
+        unsafe { walk(self.me(), midend_get_presets(self.me(), null_mut()), 0, &mut out) };
+        out
+    }
+
+    /// The keys the game wants on screen, after the arrow mode (0 none,
+    /// 1 arrows only, 2 arrows and select, 3 arrows and both selects, 4
+    /// with diagonals).
+    pub fn keys(&self) -> (c_int, Vec<Key>) {
+        let (mut n, mut arrow_mode) = (0, 0);
+        let mut out = Vec::new();
+        // The keys are ours to free.
+        unsafe {
+            let keys = midend_request_keys(self.me(), &mut n, &mut arrow_mode);
+            if !keys.is_null() {
+                for k in core::slice::from_raw_parts(keys, n.max(0) as usize) {
+                    out.push(Key {
+                        button: k.button,
+                        label: lent(k.label).to_vec(),
+                        needs_arrows: k.needs_arrows != 0,
+                    });
+                }
+                misc::free_keys(keys, n);
+            }
+        }
+        (arrow_mode, out)
+    }
+
+    /// Configuration box `which`: the puzzle's settings, a seed, a
+    /// description or the player's preferences (`CFG_SETTINGS` and so
+    /// on). `None` for any other number.
+    pub fn config(&self, which: c_int) -> Option<Config> {
+        if !(CFG_SETTINGS..=CFG_PREFS).contains(&which) {
+            return None;
+        }
+        // The title and the items are ours to free.
+        unsafe {
+            let mut title: *mut c_char = null_mut();
+            let items = midend_get_config(self.me(), which, &mut title);
+            let title = taken(title).unwrap_or_default();
+            if items.is_null() {
+                return None;
+            }
+            let mut len = 0;
+            while (*items.add(len)).type_ != ffi::C_END {
+                len += 1;
+            }
+            Some(Config { which, game: (*self.me()).ourgame, title, items, len })
+        }
+    }
+
+    /// Whether `config` is box `which` of this game's puzzle: a box of
+    /// another kind, or another puzzle's, would be read as what it is
+    /// not.
+    fn owns(&self, config: &Config, which: c_int) -> bool {
+        // SAFETY: the mid-end is live.
+        config.which == which && core::ptr::eq(config.game, unsafe { (*self.me()).ourgame })
+    }
+
+    /// The parameters a settings box of this game's stands for, as text,
+    /// unless the puzzle will not have them.
+    pub fn encoded_params(&self, config: &Config) -> Result<Vec<u8>, &'static CStr> {
+        if !self.owns(config, CFG_SETTINGS) {
+            return Err(c"Not this puzzle's settings");
+        }
+        unsafe {
+            let mut encoded: *mut c_char = null_mut();
+            let refused = refusal(midend_config_to_encoded_params(self.me(), config.items, &mut encoded));
+            let encoded = taken(encoded);
+            refused.map(|()| encoded.unwrap_or_default())
+        }
+    }
+
+    /// Puts a box of this game's into effect: settings and a seed or a
+    /// description are for the next game, preferences for this one.
+    pub fn set_config(&self, config: &Config) -> Result<(), &'static CStr> {
+        if !self.owns(config, config.which) {
+            return Err(c"Not this puzzle's settings");
+        }
+        unsafe { refusal(midend_set_config(self.me(), config.which, config.items)) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::game::GameTable;

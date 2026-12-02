@@ -216,7 +216,7 @@ extern "C" fn text(env: Env, _cls: Class, h: Handle) -> Object {
 /// Returns them in full as the puzzle writes them, or throws.
 extern "C" fn validate(env: Env, _cls: Class, name: Str, params: Str) -> Object {
     let (name, params) = (env.bytes(&name), env.bytes(&params));
-    string_or_throw(env, frontend::validated(name.as_deref().unwrap_or(b""), params.as_deref()))
+    string_or_throw(env, frontend::validate(name.as_deref().unwrap_or(b""), params.as_deref()))
 }
 
 /// Called by the JVM when the app loads the library: gives the bridge
