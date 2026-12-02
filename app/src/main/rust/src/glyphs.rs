@@ -176,14 +176,16 @@ const SHAPES: usize = 12;
 
 /// Which icon stands for a label: a number by its value, from 1, and a
 /// letter after the nine digits, as the puzzles that run out of digits
-/// go on to letters. None for anything else, which is then written.
+/// go on to letters. None for anything else, which is then written: so
+/// is a number there is no icon for (Singles goes up to 61), since an
+/// icon used twice would make two different numbers look the same.
 pub fn icon_for(text: &[u8]) -> Option<usize> {
     if text.is_empty() || text.len() > 4 {
         return None;
     }
     if text.iter().all(u8::is_ascii_digit) {
         let n = text.iter().fold(0usize, |n, &d| n * 10 + (d - b'0') as usize);
-        return Some((n + ICON_COUNT - 1) % ICON_COUNT);
+        return (1..=ICON_COUNT).contains(&n).then(|| n - 1);
     }
     match text {
         [c] if c.is_ascii_alphabetic() => Some((9 + (c.to_ascii_lowercase() - b'a') as usize) % ICON_COUNT),
@@ -321,7 +323,10 @@ mod tests {
         assert_eq!(icon_for(b"A"), Some(9));
         assert_eq!(icon_for(b"10"), Some(9));
         assert_eq!(icon_for(b"36"), Some(35));
-        assert_eq!(icon_for(b"0"), Some(35));
+        // Numbers past the icons are written, not given one a second time.
+        assert_eq!(icon_for(b"37"), None);
+        assert_eq!(icon_for(b"61"), None);
+        assert_eq!(icon_for(b"0"), None);
         // Anything else is written.
         assert_eq!(icon_for(b""), None);
         assert_eq!(icon_for(b"a+1"), None);
