@@ -1096,6 +1096,414 @@ pub unsafe fn keys_text(fe: *mut Frontend) -> Vec<u8> {
     out
 }
 
+// ----------------------------------------------------------------------
+// A game, owned.
+
+/// What a refusal says. Refusals are text that is never freed.
+fn said(why: Refusal) -> &'static CStr {
+    if why.is_null() {
+        c"error"
+    } else {
+        // SAFETY: see `Refusal`.
+        unsafe { CStr::from_ptr(why) }
+    }
+}
+
+/// Text the mid-end made for its caller to free, copied and freed.
+///
+/// # Safety
+/// `text` must be null or a string from the engine's heap that nothing
+/// else will use.
+unsafe fn taken(text: *mut c_char) -> Option<Vec<u8>> {
+    if text.is_null() {
+        return None;
+    }
+    let ret = CStr::from_ptr(text).to_bytes().to_vec();
+    sys::free(text as *mut c_void);
+    Some(ret)
+}
+
+/// What a game is to be made from, apart from the puzzle's name.
+pub enum Recipe<'a> {
+    /// Parameters, or the puzzle's own if there are none.
+    Params(Option<&'a [u8]>),
+    /// A random seed, with or without parameters before it.
+    Seed(&'a [u8]),
+    /// A description, likewise.
+    Desc(&'a [u8]),
+}
+
+/// One game with its front end and mid-end, which are released when it
+/// is dropped. This is the safe face of everything above: it alone holds
+/// the pointer to the front end, and never lends it out, so that the
+/// pointer is good for as long as the `Game` is.
+///
+/// The functions above take the front end by pointer and not by
+/// reference because the mid-end calls back into it in the middle of
+/// them; a `Game` keeps to that inside, and what it hands out is copied.
+pub struct Game(core::ptr::NonNull<Frontend>);
+
+impl Drop for Game {
+    fn drop(&mut self) {
+        // SAFETY: the front end is this game's alone.
+        unsafe { free(self.0.as_ptr()) }
+    }
+}
+
+impl Game {
+    fn fe(&self) -> *mut Frontend {
+        self.0.as_ptr()
+    }
+
+    fn me(&self) -> *mut Midend {
+        // SAFETY: the pointer is good (see `Game`).
+        unsafe { (*self.fe()).me }
+    }
+
+    /// A front end with nothing in it yet, owned from the start so that
+    /// it is released if starting a game in it fails.
+    fn empty() -> Game {
+        // `Box::into_raw` never gives null.
+        Game(core::ptr::NonNull::new(Frontend::create()).unwrap())
+    }
+
+    /// A new game of the puzzle called `name` for the app: see
+    /// `start_from_id`.
+    pub fn new(name: &[u8], id: Option<&[u8]>, prefs: Option<&[u8]>) -> Result<Game, &'static CStr> {
+        let game = Game::empty();
+        // SAFETY: the front end is new and has no game.
+        unsafe { start_from_id(game.fe(), name, id, prefs) }.map_err(said)?;
+        Ok(game)
+    }
+
+    /// A saved game taken up again.
+    pub fn load(save: &[u8], prefs: Option<&[u8]>) -> Result<Game, &'static CStr> {
+        let game = Game::empty();
+        // SAFETY: as in `new`.
+        unsafe { start_from_save(game.fe(), save, prefs) }.map_err(said)?;
+        Ok(game)
+    }
+
+    /// A new game that will never be drawn, for the generator.
+    pub fn generate(name: &[u8], recipe: Recipe) -> Result<Game, &'static CStr> {
+        let g = game_by_name(name).ok_or(c"Puzzle name not recognised")?;
+        let game = Game::empty();
+        // SAFETY: the front end is new; `g` is one of the puzzles; the
+        // texts are NUL-terminated copies that outlive the calls.
+        unsafe {
+            attach(game.fe(), g, &NULL_DRAWING);
+            let me = game.me();
+            let refusal = match recipe {
+                Recipe::Params(text) => match params_from_str(g, text.filter(|t| !t.is_empty())) {
+                    Ok(params) => {
+                        midend::midend_set_params(me, params);
+                        ((*g).free_params.unwrap())(params);
+                        core::ptr::null()
+                    }
+                    Err(why) => why,
+                },
+                Recipe::Seed(text) => {
+                    midend::midend_game_id_int(me, terminated(text).as_ptr() as *const c_char, DEF_SEED, 0)
+                }
+                Recipe::Desc(text) => {
+                    midend::midend_game_id_int(me, terminated(text).as_ptr() as *const c_char, DEF_DESC, 0)
+                }
+            };
+            if !refusal.is_null() {
+                return Err(said(refusal));
+            }
+            midend::midend_new_game(me);
+        }
+        Ok(game)
+    }
+
+    /// A number that stands for the game, for a caller that cannot hold
+    /// the game itself (the JVM). The game lives until the number comes
+    /// back as a `Handle` and is destroyed.
+    pub fn into_handle(self) -> i64 {
+        core::mem::ManuallyDrop::new(self).fe() as isize as i64
+    }
+
+    /// The name the app knows the puzzle by.
+    pub fn name(&self) -> &'static CStr {
+        // SAFETY: the pointer is good.
+        internal_name(unsafe { (*self.fe()).game })
+    }
+
+    /// Sets the background the puzzle works its colours out from, as
+    /// 0xRRGGBB.
+    pub fn set_background(&mut self, rgb: i32) {
+        let part = |shift: u32| ((rgb >> shift) & 0xff) as f32 / 255.0;
+        // SAFETY: the pointer is good, and nothing else is using it.
+        unsafe { (*self.fe()).bg = [part(16), part(8), part(0)] }
+    }
+
+    pub fn set_flash_allowed(&mut self, allowed: bool) {
+        // SAFETY: as above.
+        unsafe { (*self.fe()).flash_allowed = allowed }
+    }
+
+    /// The puzzle's colours, three numbers from 0 to 1 for each.
+    pub fn colours(&mut self) -> Vec<f32> {
+        // SAFETY: the mid-end gives `3 * n` numbers for the caller to free.
+        unsafe {
+            let mut n: c_int = 0;
+            let colours = midend::midend_colours(self.me(), &mut n);
+            let ret = core::slice::from_raw_parts(colours, 3 * n.max(0) as usize).to_vec();
+            sys::free(colours as *mut c_void);
+            ret
+        }
+    }
+
+    /// Fits the puzzle into `maxw` by `maxh`: its width, height and tile
+    /// size then.
+    pub fn size(&mut self, maxw: c_int, maxh: c_int) -> [c_int; 3] {
+        // SAFETY: the game has started.
+        unsafe {
+            let (w, h) = size(self.fe(), maxw, maxh);
+            [w, h, midend::midend_tilesize(self.me())]
+        }
+    }
+
+    pub fn set_viewport(&mut self, x: c_int, y: c_int, w: c_int, h: c_int, cull: bool) {
+        // SAFETY: nothing else is using the front end.
+        unsafe { (*self.fe()).set_viewport(x, y, w, h, cull) }
+    }
+
+    /// A key, a click or a touch. What the mid-end made of it.
+    pub fn key(&mut self, x: c_int, y: c_int, button: c_int) -> c_int {
+        // SAFETY: the game has started.
+        unsafe { midend::midend_process_key(self.me(), x, y, button) }
+    }
+
+    /// Draws what has changed, or everything.
+    pub fn redraw(&mut self, everything: bool) {
+        // SAFETY: the game has started.
+        unsafe {
+            if everything {
+                midend::midend_force_redraw(self.me());
+            } else {
+                midend::midend_redraw(self.me());
+            }
+        }
+    }
+
+    pub fn timer_tick(&mut self) {
+        // SAFETY: the game has started.
+        unsafe { timer_tick(self.fe()) }
+    }
+
+    pub fn reset_timer_baseline(&mut self) {
+        // SAFETY: nothing else is using the front end.
+        unsafe { (*self.fe()).reset_timer_baseline() }
+    }
+
+    /// Hands what has been drawn since the last time to `take`, and
+    /// forgets it. `None`, without calling `take`, if nothing has been.
+    pub fn take_draw<R>(&mut self, take: impl FnOnce(&[i32]) -> R) -> Option<R> {
+        // SAFETY: nothing draws while `take` runs: drawing happens only
+        // inside calls on this game, which is borrowed until it returns.
+        unsafe {
+            let fe = self.fe();
+            if (*fe).buf.is_empty() {
+                return None;
+            }
+            let ret = take(&(*fe).buf);
+            (*fe).clear_buffer();
+            Some(ret)
+        }
+    }
+
+    pub fn take_events(&mut self) -> c_int {
+        // SAFETY: nothing else is using the front end.
+        unsafe { (*self.fe()).take_events() }
+    }
+
+    /// The status bar's text.
+    pub fn status(&self) -> Vec<u8> {
+        // SAFETY: nothing else is using the front end.
+        unsafe { (*self.fe()).status().to_vec() }
+    }
+
+    /// See `flags`.
+    pub fn flags(&self) -> c_int {
+        // SAFETY: the game has started.
+        unsafe { flags(self.fe()) }
+    }
+
+    /// Whether the game is won (above zero), lost (below) or in play.
+    pub fn completed(&self) -> c_int {
+        // SAFETY: the game has started.
+        unsafe { midend::midend_status(self.me()) }
+    }
+
+    /// Solves the game, or says why not.
+    pub fn solve(&mut self) -> Result<(), &'static CStr> {
+        // SAFETY: the game has started.
+        let refusal = unsafe { midend::midend_solve(self.me()) };
+        if refusal.is_null() {
+            Ok(())
+        } else {
+            Err(said(refusal))
+        }
+    }
+
+    pub fn restart(&mut self) {
+        // SAFETY: the game has started.
+        unsafe { midend::midend_restart_game(self.me()) }
+    }
+
+    /// The game as a save file.
+    pub fn serialise(&self) -> Vec<u8> {
+        // SAFETY: the game has started.
+        unsafe { serialise(self.fe()) }
+    }
+
+    pub fn save_prefs(&self) -> Vec<u8> {
+        // SAFETY: the game has started.
+        unsafe { save_prefs(self.fe()) }
+    }
+
+    /// See `presets_text`.
+    pub fn presets(&self) -> Vec<u8> {
+        // SAFETY: the game has started.
+        unsafe { presets_text(self.fe()) }
+    }
+
+    /// The parameters in play as text, in full or only what shapes the
+    /// puzzle.
+    pub fn params(&self, full: bool) -> Vec<u8> {
+        // SAFETY: the game has started; the text is ours to free.
+        unsafe { taken(midend::midend_get_current_params(self.me(), full as c_int)) }.unwrap_or_default()
+    }
+
+    pub fn game_id(&self) -> Option<Vec<u8>> {
+        // SAFETY: as in `params`.
+        unsafe { taken(midend::midend_get_game_id(self.me())) }
+    }
+
+    pub fn seed(&self) -> Option<Vec<u8>> {
+        // SAFETY: as in `params`.
+        unsafe { taken(midend::midend_get_random_seed(self.me())) }
+    }
+
+    /// See `config_text`.
+    pub fn config(&mut self, which: c_int) -> Vec<u8> {
+        // SAFETY: the game has started.
+        unsafe { config_text(self.fe(), which) }
+    }
+
+    /// See `set_config`.
+    pub fn set_config(
+        &mut self,
+        which: c_int,
+        values: &[Option<Vec<u8>>],
+    ) -> Result<Option<Vec<u8>>, &'static CStr> {
+        // SAFETY: the game has started.
+        unsafe { set_config(self.fe(), which, values) }.map_err(said)
+    }
+
+    /// See `keys_text`.
+    pub fn keys(&self) -> Vec<u8> {
+        // SAFETY: the game has started.
+        unsafe { keys_text(self.fe()) }
+    }
+
+    /// What one of the two select keys would do now, in a word or two.
+    pub fn key_label(&self, button: c_int) -> Option<&'static CStr> {
+        if button != crate::ffi::CURSOR_SELECT && button != crate::ffi::CURSOR_SELECT2 {
+            return None;
+        }
+        // SAFETY: the game has started; labels are text that is never
+        // freed.
+        unsafe {
+            let label = midend::midend_current_key_label(self.me(), button);
+            Some(if label.is_null() { c"" } else { CStr::from_ptr(label) })
+        }
+    }
+
+    /// Where the keyboard cursor is: x, y, width and height. `None` if
+    /// the puzzle has none showing.
+    pub fn cursor(&self) -> Option<[c_int; 4]> {
+        let mut out = [0; 4];
+        let [x, y, w, h] = &mut out;
+        // SAFETY: the game has started.
+        unsafe { midend::midend_get_cursor_location(self.me(), x, y, w, h) }.then_some(out)
+    }
+
+    pub fn set_cursor_visible(&mut self, visible: bool) {
+        // SAFETY: the game has started.
+        unsafe { midend::midend_android_cursor_visibility(self.me(), visible as c_int) }
+    }
+
+    /// The game written out as text, if this puzzle can do that now.
+    pub fn text(&self) -> Option<Vec<u8>> {
+        // SAFETY: the game has started; the text is ours to free.
+        unsafe {
+            if !midend::midend_can_format_as_text_now(self.me()) {
+                return None;
+            }
+            taken(midend::midend_text_format(self.me()))
+        }
+    }
+}
+
+/// A number from `Game::into_handle`, come back from the JVM.
+///
+/// Nothing in Rust makes one: it is the type of an argument of a native
+/// method, and it is the JVM that fills it in. That the number is one
+/// `into_handle` gave, of a game not yet destroyed, and that no two
+/// calls about one game run at once, is what the app's side promises
+/// (`NativeBridge`, and the one place the natives are registered).
+/// Granted that, everything here is safe: a handle is used up by what
+/// is done with it, so one call has one game.
+#[repr(transparent)]
+pub struct Handle(i64);
+
+/// A game on loan from the JVM for one call: it is not released at the
+/// end of it.
+pub struct Lent(core::mem::ManuallyDrop<Game>);
+
+impl core::ops::Deref for Lent {
+    type Target = Game;
+    fn deref(&self) -> &Game {
+        &self.0
+    }
+}
+
+impl core::ops::DerefMut for Lent {
+    fn deref_mut(&mut self) -> &mut Game {
+        &mut self.0
+    }
+}
+
+impl Handle {
+    fn owned(self) -> Game {
+        // SAFETY: see `Handle`: the number is a front end's address.
+        Game(unsafe { core::ptr::NonNull::new_unchecked(self.0 as isize as *mut Frontend) })
+    }
+
+    /// The game, for this call.
+    pub fn game(self) -> Lent {
+        Lent(core::mem::ManuallyDrop::new(self.owned()))
+    }
+
+    /// Releases the game. Its number means nothing afterwards.
+    pub fn destroy(self) {
+        drop(self.owned());
+    }
+}
+
+/// `validate`, with the refusal as text.
+pub fn validated(name: &[u8], params: Option<&[u8]>) -> Result<Vec<u8>, &'static CStr> {
+    validate(name, params).map_err(said)
+}
+
+/// The app's name for the puzzle a saved game is of.
+pub fn identified(save: &[u8]) -> Result<&'static CStr, &'static CStr> {
+    identify(save).map(internal_name).map_err(said)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1468,5 +1876,63 @@ mod tests {
             assert!(start_from_id(fe, b"net", Some(b"0x0"), None).is_err());
             free(fe);
         }
+    }
+
+    /// The owned `Game` is what the bridge and the generator use: it
+    /// must do what the functions it wraps do.
+    #[test]
+    fn a_game_does_what_its_front_end_does() {
+        assert_eq!(Game::new(b"nosuch", None, None).err(), Some(c"Unknown puzzle"));
+        assert!(Game::new(b"net", Some(b"0x0"), None).is_err());
+        assert!(Game::load(b"not a save", None).is_err());
+        assert!(identified(b"not a save").is_err());
+        assert_eq!(validated(b"nosuch", None), Err(c"Unknown puzzle"));
+
+        let mut game = Game::new(b"net", Some(b"5x5#game"), None).unwrap();
+        assert_eq!(game.name(), c"net");
+        assert_eq!(game.params(false), b"5x5");
+        assert_eq!(validated(b"net", Some(b"5x5")).unwrap(), game.params(true));
+        game.set_background(0x808080);
+        let ncolours = game.colours().len() / 3;
+        assert!(ncolours > 0);
+        let [w, h, tile] = game.size(600, 600);
+        assert!(w > 0 && w <= 600 && h > 0 && h <= 600 && tile > 0);
+        game.redraw(true);
+        let ops = game.take_draw(|buf| check_buffer(buf, ncolours as i32, "net")).unwrap();
+        assert!(ops > 0);
+        assert!(game.take_draw(|_| ()).is_none(), "the drawing is taken once");
+        assert_eq!(game.completed(), 0);
+        assert!(!game.keys().is_empty() || game.key_label(crate::ffi::CURSOR_SELECT).is_some());
+        assert_eq!(game.key_label(0), None);
+
+        // A save comes back as the same game, by way of the number the
+        // JVM would hold.
+        let save = game.serialise();
+        assert_eq!(identified(&save), Ok(c"net"));
+        let id = game.game_id();
+        let again = Handle(Game::load(&save, None).unwrap().into_handle());
+        assert_eq!(again.game().game_id(), id);
+        let again = Handle(game.into_handle());
+        let mut lent = again.game();
+        assert_eq!(lent.game_id(), id);
+        assert!(lent.solve().is_ok());
+        lent.redraw(false);
+        assert!(lent.completed() > 0);
+        let Lent(game) = lent;
+        Handle(core::mem::ManuallyDrop::into_inner(game).into_handle()).destroy();
+
+        // The generator's three ways in.
+        let made = Game::generate(b"net", Recipe::Params(Some(b"3x3"))).unwrap();
+        assert_eq!(made.params(false), b"3x3");
+        let seeded = Game::generate(b"net", Recipe::Seed(b"3x3#abc")).unwrap();
+        assert_eq!(seeded.seed().as_deref(), Some(&b"3x3#abc"[..]));
+        let desc = seeded.game_id().unwrap();
+        let described = Game::generate(b"net", Recipe::Desc(&desc)).unwrap();
+        assert_eq!(described.game_id(), Some(desc));
+        assert_eq!(
+            Game::generate(b"nosuch", Recipe::Params(None)).err(),
+            Some(c"Puzzle name not recognised")
+        );
+        assert!(Game::generate(b"net", Recipe::Params(Some(b"0x0"))).is_err());
     }
 }
