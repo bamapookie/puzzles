@@ -11,15 +11,14 @@
 //! presets, configuration boxes and keys into text for the app.
 
 use crate::drawing::DrawingApi;
-use crate::ffi::{self, blitter, drawing, frontend, game, game_params};
+use crate::ffi::{blitter, drawing, frontend, game};
 use crate::list::{gamelist, gamenames};
-use crate::midend::{self, Midend, PresetMenu};
+use crate::midend::{self, Fresh, Kind, Play, Value};
 use crate::{misc, sys};
 use alloc::boxed::Box;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::ffi::{c_char, c_int, c_void, CStr};
-use core::ptr::null_mut;
 
 // The commands in the draw buffer. Each starts with its code, followed
 // by the fields listed. Floats are stored by their bits. Coordinates are
@@ -78,8 +77,8 @@ const RS: u8 = 0x1e;
 const BUFFER_KEPT: usize = 1 << 22;
 
 /// A message from the mid-end or a puzzle saying why something was
-/// refused: text that is never freed.
-pub type Refusal = *const c_char;
+/// refused.
+pub type Refusal = &'static CStr;
 
 /// What every `Frontend` begins with. The tests' own front end (see
 /// `cref/harness.c`) is asked the same questions by the mid-end, under
@@ -91,7 +90,8 @@ pub static MARKER: u8 = 0;
 #[repr(C)]
 pub struct Frontend {
     marker: *const u8,
-    pub me: *mut Midend,
+    /// The mid-end, once a game has started.
+    pub me: Option<Play>,
     pub game: *const game,
 
     /// The viewport in puzzle pixels. It may reach beyond the puzzle
@@ -587,77 +587,38 @@ fn terminated(bytes: &[u8]) -> Vec<u8> {
     v
 }
 
-/// A puzzle's parameters from their text (its defaults if there is
-/// none), for the caller to free, unless the puzzle will not have them.
-///
-/// # Safety
-/// `g` must be a puzzle.
-pub unsafe fn params_from_str(g: *const game, params: Option<&[u8]>) -> Result<*mut game_params, Refusal> {
-    let p = ((*g).default_params.unwrap())();
-    if let Some(text) = params {
-        let text = terminated(text);
-        ((*g).decode_params.unwrap())(p, text.as_ptr() as *const c_char);
-    }
-    let refusal = ((*g).validate_params.unwrap())(p, true);
-    if !refusal.is_null() {
-        ((*g).free_params.unwrap())(p);
-        return Err(refusal);
-    }
-    Ok(p)
-}
-
 /// Checks the text of parameters for the puzzle called `name` without
 /// starting a game, and gives them back in full, as the puzzle writes
 /// them.
 pub fn validate(name: &[u8], params: Option<&[u8]>) -> Result<Vec<u8>, Refusal> {
-    let g = game_by_name(name).ok_or(c"Unknown puzzle".as_ptr())?;
+    let g = game_by_name(name).ok_or(c"Unknown puzzle")?;
+    // SAFETY: `g` is one of the puzzles; the parameters and their text
+    // are freed as the puzzle made them.
     unsafe {
-        let p = params_from_str(g, params.filter(|p| !p.is_empty()))?;
-        let enc = ((*g).encode_params.unwrap())(p, true);
-        let ret = CStr::from_ptr(enc).to_bytes().to_vec();
-        sys::free(enc as *mut c_void);
+        let p = ((*g).default_params.unwrap())();
+        if let Some(text) = params.filter(|p| !p.is_empty()) {
+            ((*g).decode_params.unwrap())(p, terminated(text).as_ptr() as *const c_char);
+        }
+        let refusal = ((*g).validate_params.unwrap())(p, true);
+        let ret = if refusal.is_null() {
+            let enc = ((*g).encode_params.unwrap())(p, true);
+            let ret = CStr::from_ptr(enc).to_bytes().to_vec();
+            sys::free(enc as *mut c_void);
+            Ok(ret)
+        } else {
+            Err(CStr::from_ptr(refusal))
+        };
         ((*g).free_params.unwrap())(p);
-        Ok(ret)
+        ret
     }
-}
-
-// ----------------------------------------------------------------------
-// Reading and writing through the mid-end.
-
-struct Reader {
-    p: *const u8,
-    len: usize,
-}
-
-unsafe extern "C" fn read_from(ctx: *mut c_void, buf: *mut c_void, len: c_int) -> bool {
-    let rc = &mut *(ctx as *mut Reader);
-    if len < 0 || len as usize > rc.len {
-        return false;
-    }
-    core::ptr::copy_nonoverlapping(rc.p, buf as *mut u8, len as usize);
-    rc.p = rc.p.add(len as usize);
-    rc.len -= len as usize;
-    true
-}
-
-unsafe extern "C" fn write_to(ctx: *mut c_void, buf: *const c_void, len: c_int) {
-    let out = &mut *(ctx as *mut Vec<u8>);
-    out.extend_from_slice(core::slice::from_raw_parts(buf as *const u8, len.max(0) as usize));
 }
 
 /// Which puzzle a saved game is of.
 pub fn identify(save: &[u8]) -> Result<*const game, Refusal> {
-    unsafe {
-        let mut name: *mut c_char = null_mut();
-        let mut rc = Reader { p: save.as_ptr(), len: save.len() };
-        let refusal = midend::identify_game(&mut name, read_from, &mut rc as *mut Reader as *mut c_void);
-        if !refusal.is_null() {
-            return Err(refusal);
-        }
-        let found = gamelist.iter().find(|g| CStr::from_ptr((*g.0).name) == CStr::from_ptr(name));
-        sys::free(name as *mut c_void);
-        found.map(|g| g.0).ok_or(c"Saved game is for a puzzle this app doesn't have".as_ptr())
-    }
+    let name = midend::identify(save)?;
+    // SAFETY: the list is of the puzzles, whose names are C strings.
+    let found = gamelist.iter().find(|g| unsafe { CStr::from_ptr((*g.0).name) }.to_bytes() == name);
+    found.map(|g| g.0).ok_or(c"Saved game is for a puzzle this app doesn't have")
 }
 
 // ----------------------------------------------------------------------
@@ -670,7 +631,7 @@ impl Frontend {
     pub fn create() -> *mut Frontend {
         Box::into_raw(Box::new(Frontend {
             marker: &MARKER,
-            me: null_mut(),
+            me: None,
             game: core::ptr::null(),
             vx: 0,
             vy: 0,
@@ -690,13 +651,26 @@ impl Frontend {
     }
 }
 
-/// Gives the front end a mid-end for puzzle `g`, drawing through `api`.
+/// A mid-end for the front end, of puzzle `g`, drawing through `api`.
 ///
 /// # Safety
-/// `fe` must have come from `Frontend::create` and have no game yet.
-pub unsafe fn attach(fe: *mut Frontend, g: *const game, api: &'static DrawingApi) {
+/// `fe` must have come from `Frontend::create` and have no game yet, and
+/// `g` must be one of the puzzles. The mid-end must be dropped, or put
+/// into the front end, before the front end is freed.
+unsafe fn attach(fe: *mut Frontend, g: *const game, api: &'static DrawingApi) -> Fresh {
     (*fe).game = g;
-    (*fe).me = midend::midend_new(fe as *mut frontend, g, api, fe as *mut c_void);
+    Fresh::new(fe as *mut frontend, g, Some(api), fe as *mut c_void)
+}
+
+/// The mid-end of a front end that has a game.
+///
+/// The borrow is of that one field: what the mid-end calls in the front
+/// end while it is being used touches the others.
+///
+/// # Safety
+/// `fe` must have a game, which must last for `'a`.
+unsafe fn me<'a>(fe: *mut Frontend) -> &'a Play {
+    (*fe).me.as_ref().expect("the front end has no game")
 }
 
 /// Starts a new game of the puzzle called `name`: from a game ID
@@ -711,19 +685,16 @@ pub unsafe fn start_from_id(
     id: Option<&[u8]>,
     prefs: Option<&[u8]>,
 ) -> Result<(), Refusal> {
-    let g = game_by_name(name).ok_or(c"Unknown puzzle".as_ptr())?;
-    attach(fe, g, &DRAWING);
-    if let Some(prefs) = prefs {
-        load_prefs(fe, prefs);
+    let g = game_by_name(name).ok_or(c"Unknown puzzle")?;
+    let fresh = attach(fe, g, &DRAWING);
+    if let Some(prefs) = prefs.filter(|p| !p.is_empty()) {
+        // Preferences that cannot be read are done without.
+        let _ = fresh.load_prefs(prefs);
     }
     if let Some(id) = id.filter(|id| !id.is_empty()) {
-        let id = terminated(id);
-        let refusal = midend::midend_game_id((*fe).me, id.as_ptr() as *const c_char);
-        if !refusal.is_null() {
-            return Err(refusal);
-        }
+        fresh.game_id(id)?;
     }
-    midend::midend_new_game((*fe).me);
+    (*fe).me = Some(fresh.start());
     Ok(())
 }
 
@@ -733,17 +704,12 @@ pub unsafe fn start_from_id(
 /// `fe` must have come from `Frontend::create` and have no game yet.
 pub unsafe fn start_from_save(fe: *mut Frontend, save: &[u8], prefs: Option<&[u8]>) -> Result<(), Refusal> {
     let g = identify(save)?;
-    attach(fe, g, &DRAWING);
-    if let Some(prefs) = prefs {
-        load_prefs(fe, prefs);
+    let fresh = attach(fe, g, &DRAWING);
+    if let Some(prefs) = prefs.filter(|p| !p.is_empty()) {
+        let _ = fresh.load_prefs(prefs);
     }
-    let mut rc = Reader { p: save.as_ptr(), len: save.len() };
-    let refusal = midend::midend_deserialise((*fe).me, read_from, &mut rc as *mut Reader as *mut c_void);
-    if refusal.is_null() {
-        Ok(())
-    } else {
-        Err(refusal)
-    }
+    (*fe).me = Some(fresh.load(save)?);
+    Ok(())
 }
 
 /// # Safety
@@ -753,23 +719,22 @@ pub unsafe fn free(fe: *mut Frontend) {
     if fe.is_null() {
         return;
     }
-    if !(*fe).me.is_null() {
-        midend::midend_free((*fe).me);
-    }
+    // The mid-end goes first, while the front end it calls is whole.
+    let me = (*fe).me.take();
+    drop(me);
     drop(Box::from_raw(fe));
 }
 
-/// Takes the player's preferences from their saved text. Returns what
-/// is wrong with them, if anything.
+/// Takes the player's preferences from their saved text, or says what
+/// is wrong with them.
 ///
 /// # Safety
 /// `fe` must have a game.
-pub unsafe fn load_prefs(fe: *mut Frontend, prefs: &[u8]) -> Refusal {
+pub unsafe fn load_prefs(fe: *mut Frontend, prefs: &[u8]) -> Result<(), Refusal> {
     if prefs.is_empty() {
-        return core::ptr::null();
+        return Ok(());
     }
-    let mut rc = Reader { p: prefs.as_ptr(), len: prefs.len() };
-    midend::midend_load_prefs((*fe).me, read_from, &mut rc as *mut Reader as *mut c_void)
+    me(fe).set_prefs(prefs)
 }
 
 /// The player's preferences as text to save.
@@ -777,9 +742,7 @@ pub unsafe fn load_prefs(fe: *mut Frontend, prefs: &[u8]) -> Refusal {
 /// # Safety
 /// `fe` must have a game.
 pub unsafe fn save_prefs(fe: *mut Frontend) -> Vec<u8> {
-    let mut out = Vec::new();
-    midend::midend_save_prefs((*fe).me, write_to, &mut out as *mut Vec<u8> as *mut c_void);
-    out
+    me(fe).prefs()
 }
 
 /// The game as a save file.
@@ -787,9 +750,7 @@ pub unsafe fn save_prefs(fe: *mut Frontend) -> Vec<u8> {
 /// # Safety
 /// `fe` must have a game.
 pub unsafe fn serialise(fe: *mut Frontend) -> Vec<u8> {
-    let mut out = Vec::new();
-    midend::midend_serialise((*fe).me, write_to, &mut out as *mut Vec<u8> as *mut c_void);
-    out
+    me(fe).serialise()
 }
 
 /// Asks the mid-end for the largest tile size at which the puzzle fits
@@ -798,9 +759,7 @@ pub unsafe fn serialise(fe: *mut Frontend) -> Vec<u8> {
 /// # Safety
 /// `fe` must have a game.
 pub unsafe fn size(fe: *mut Frontend, maxw: c_int, maxh: c_int) -> (c_int, c_int) {
-    let (mut w, mut h) = (maxw, maxh);
-    midend::midend_size((*fe).me, &mut w, &mut h, true, 1.0);
-    (w, h)
+    me(fe).size(maxw, maxh)
 }
 
 impl Frontend {
@@ -842,7 +801,7 @@ pub unsafe fn timer_tick(fe: *mut Frontend) {
     let t = now();
     let elapsed = (t - (*fe).last_time) as f32;
     (*fe).last_time = t;
-    midend::midend_timer((*fe).me, elapsed);
+    me(fe).timer(elapsed);
 }
 
 /// What the game in play can do, as bits: 1 undo, 2 redo, 4 custom
@@ -852,12 +811,12 @@ pub unsafe fn timer_tick(fe: *mut Frontend) {
 /// # Safety
 /// `fe` must have a game.
 pub unsafe fn flags(fe: *mut Frontend) -> c_int {
-    let (me, g) = ((*fe).me, &*(*fe).game);
-    (midend::midend_can_undo(me) as c_int)
-        | (midend::midend_can_redo(me) as c_int) << 1
+    let (me, g) = (me(fe), &*(*fe).game);
+    (me.can_undo() as c_int)
+        | (me.can_redo() as c_int) << 1
         | (g.can_configure as c_int) << 2
         | (g.can_solve as c_int) << 3
-        | (midend::midend_wants_statusbar(me) as c_int) << 4
+        | (me.wants_statusbar() as c_int) << 4
         | (g.can_format_as_text_ever as c_int) << 5
         | ((*fe).timer_active as c_int) << 6
 }
@@ -867,42 +826,22 @@ pub unsafe fn flags(fe: *mut Frontend) -> c_int {
 // separated by the ASCII unit separator and records by the record
 // separator.
 
-unsafe fn add(out: &mut Vec<u8>, text: *const c_char) {
-    if !text.is_null() {
-        out.extend_from_slice(CStr::from_ptr(text).to_bytes());
-    }
-}
-
 fn add_int(out: &mut Vec<u8>, v: c_int) {
     out.extend_from_slice(v.to_string().as_bytes());
 }
 
-unsafe fn add_presets(me: *mut Midend, out: &mut Vec<u8>, menu: *mut PresetMenu, depth: c_int) {
-    for i in 0..(*menu).n_entries as usize {
-        let e = &*(*menu).entries.add(i);
-        add_int(out, depth);
-        out.push(US);
-        add(out, e.title);
-        out.push(US);
-        if !e.submenu.is_null() {
-            out.push(RS);
-            add_presets(me, out, e.submenu, depth + 1);
-        } else {
-            add(out, midend::midend_android_preset_menu_get_encoded_params(me, e.id));
-            out.push(RS);
-        }
-    }
-}
-
 /// The menu of presets: records of depth, title and encoded parameters
 /// (none for a submenu, whose entries follow it one level deeper).
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn presets_text(fe: *mut Frontend) -> Vec<u8> {
+pub fn presets_text(me: &Play) -> Vec<u8> {
     let mut out = Vec::new();
-    let me = (*fe).me;
-    add_presets(me, &mut out, midend::midend_get_presets(me, null_mut()), 0);
+    for preset in me.presets() {
+        add_int(&mut out, preset.depth);
+        out.push(US);
+        out.extend_from_slice(&preset.title);
+        out.push(US);
+        out.extend_from_slice(preset.params.as_deref().unwrap_or(b""));
+        out.push(RS);
+    }
     out
 }
 
@@ -910,56 +849,48 @@ pub unsafe fn presets_text(fe: *mut Frontend) -> Vec<u8> {
 /// type (`s`, `c` or `b`), name, keyword, value and choices. For a
 /// choice the value is the number of the one selected, and the choices
 /// are the puzzle's own list, which begins with its delimiter.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn config_text(fe: *mut Frontend, which: c_int) -> Vec<u8> {
-    let mut title: *mut c_char = null_mut();
-    let cfg = midend::midend_get_config((*fe).me, which, &mut title);
+pub fn config_text(me: &Play, which: c_int) -> Vec<u8> {
     let mut out = Vec::new();
-    add(&mut out, title);
+    let Some(config) = me.config(which) else {
+        out.push(RS);
+        return out;
+    };
+    out.extend_from_slice(config.title());
     out.push(RS);
-    sys::free(title as *mut c_void);
-    let mut i = cfg;
-    while (*i).type_ != ffi::C_END {
-        let item = &*i;
-        let (kind, typed) = match item.type_ {
-            ffi::C_STRING => (b's', true),
-            ffi::C_CHOICES => (b'c', true),
-            ffi::C_BOOLEAN => (b'b', true),
-            _ => (0, false),
+    for i in 0..config.len() {
+        let item = config.entry(i).unwrap();
+        let kind = match item.value {
+            Value::Text(_) => Some(b's'),
+            Value::Choice { .. } => Some(b'c'),
+            Value::Flag(_) => Some(b'b'),
+            Value::Other => None,
         };
-        if typed {
+        if let Some(kind) = kind {
             out.push(kind);
             out.push(US);
-            add(&mut out, item.name);
+            out.extend_from_slice(item.name);
             out.push(US);
-            // Only preferences have keywords. The puzzles leave the
-            // field unset in every other kind of box.
-            if which == CFG_PREFS {
-                add(&mut out, item.kw);
-            }
+            out.extend_from_slice(item.keyword);
             out.push(US);
-            match item.type_ {
-                ffi::C_STRING => {
-                    add(&mut out, item.u.string.sval);
+            match item.value {
+                Value::Text(text) => {
+                    out.extend_from_slice(text);
                     out.push(US);
                 }
-                ffi::C_CHOICES => {
-                    add_int(&mut out, item.u.choices.selected);
+                Value::Choice { selected, names } => {
+                    add_int(&mut out, selected);
                     out.push(US);
-                    add(&mut out, item.u.choices.choicenames);
+                    out.extend_from_slice(names);
                 }
-                _ => {
-                    out.push(if item.u.boolean.bval { b'1' } else { b'0' });
+                Value::Flag(on) => {
+                    out.push(if on { b'1' } else { b'0' });
                     out.push(US);
                 }
+                Value::Other => {}
             }
         }
         out.push(RS);
-        i = i.add(1);
     }
-    misc::free_cfg(cfg);
     out
 }
 
@@ -998,74 +929,40 @@ fn leading_int(text: &[u8]) -> c_int {
 ///    generator;
 ///  - for `CFG_PREFS`, nothing: the preferences take effect in this game.
 ///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn set_config(
-    fe: *mut Frontend,
-    which: c_int,
-    values: &[Option<Vec<u8>>],
-) -> Result<Option<Vec<u8>>, Refusal> {
-    let me = (*fe).me;
-    let mut title: *mut c_char = null_mut();
-    let cfg = midend::midend_get_config(me, which, &mut title);
-    sys::free(title as *mut c_void);
-    let mut i = cfg;
-    for v in values {
-        let item = &mut *i;
-        if item.type_ == ffi::C_END {
-            break;
-        }
-        if let Some(v) = v {
-            match item.type_ {
-                ffi::C_STRING => {
-                    sys::free(item.u.string.sval as *mut c_void);
-                    item.u.string.sval = sys::c_string(v);
-                }
-                ffi::C_CHOICES => item.u.choices.selected = leading_int(v),
-                ffi::C_BOOLEAN => item.u.boolean.bval = v.first() == Some(&b'1'),
-                _ => {}
-            }
-        }
-        i = i.add(1);
+pub fn set_config(me: &Play, which: c_int, values: &[Option<Vec<u8>>]) -> Result<Option<Vec<u8>>, Refusal> {
+    let mut config = me.config(which).ok_or(c"No such settings")?;
+    for (i, v) in values.iter().enumerate() {
+        let (Some(kind), Some(v)) = (config.kind(i), v) else {
+            continue;
+        };
+        match kind {
+            Kind::Text => config.set_text(i, v),
+            Kind::Choice => config.set_choice(i, leading_int(v)),
+            Kind::Flag => config.set_flag(i, v.first() == Some(&b'1')),
+            Kind::Other => false,
+        };
     }
 
-    let mut ret = None;
-    let refusal;
     if which == CFG_SETTINGS {
-        let mut encoded: *mut c_char = null_mut();
-        refusal = midend::midend_config_to_encoded_params(me, cfg, &mut encoded);
-        if refusal.is_null() {
-            ret = Some(CStr::from_ptr(encoded).to_bytes().to_vec());
-        }
-        sys::free(encoded as *mut c_void);
+        me.encoded_params(&config).map(Some)
     } else if which == CFG_SEED || which == CFG_DESC {
         // Make an ID that says everything (the parameters too), so that
         // the generator process uses the right parameters.
         let sep = if which == CFG_SEED { b'#' } else { b':' };
-        let sval = (*cfg).u.string.sval;
-        let entered: &[u8] = if sval.is_null() { b"" } else { CStr::from_ptr(sval).to_bytes() };
+        let entered = match config.entry(0).map(|item| item.value) {
+            Some(Value::Text(text)) => text,
+            _ => b"",
+        };
         let mut full = Vec::new();
         if !entered.contains(&sep) {
-            let params = midend::midend_get_current_params(me, (which == CFG_SEED) as c_int);
-            add(&mut full, params);
-            sys::free(params as *mut c_void);
+            full.extend_from_slice(&me.params(which == CFG_SEED));
             full.push(sep);
         }
         full.extend_from_slice(entered);
-        let id = terminated(&full);
-        let defmode = if which == CFG_SEED { DEF_SEED } else { DEF_DESC };
-        refusal = midend::midend_game_id_int(me, id.as_ptr() as *const c_char, defmode, 1);
-        if refusal.is_null() {
-            ret = Some(full);
-        }
+        me.check_id(&full, which == CFG_DESC)?;
+        Ok(Some(full))
     } else {
-        refusal = midend::midend_set_config(me, which, cfg);
-    }
-    misc::free_cfg(cfg);
-    if refusal.is_null() {
-        Ok(ret)
-    } else {
-        Err(refusal)
+        me.set_config(&config).map(|()| None)
     }
 }
 
@@ -1073,55 +970,24 @@ pub unsafe fn set_config(
 /// mode (0 none, 1 arrows only, 2 arrows and select, 3 arrows and both
 /// selects, 4 with diagonals); then records of button code, label and
 /// whether the key needs the arrows.
-///
-/// # Safety
-/// `fe` must have a game.
-pub unsafe fn keys_text(fe: *mut Frontend) -> Vec<u8> {
-    let (mut nkeys, mut arrow_mode) = (0, 0);
-    let keys = midend::midend_request_keys((*fe).me, &mut nkeys, &mut arrow_mode);
+pub fn keys_text(me: &Play) -> Vec<u8> {
+    let (arrow_mode, keys) = me.keys();
     let mut out = Vec::new();
     add_int(&mut out, arrow_mode);
     out.push(RS);
-    if !keys.is_null() {
-        for k in core::slice::from_raw_parts(keys, nkeys.max(0) as usize) {
-            add_int(&mut out, k.button);
-            out.push(US);
-            add(&mut out, k.label);
-            out.push(US);
-            out.push(if k.needs_arrows != 0 { b'1' } else { b'0' });
-            out.push(RS);
-        }
-        misc::free_keys(keys, nkeys);
+    for k in keys {
+        add_int(&mut out, k.button);
+        out.push(US);
+        out.extend_from_slice(&k.label);
+        out.push(US);
+        out.push(if k.needs_arrows { b'1' } else { b'0' });
+        out.push(RS);
     }
     out
 }
 
 // ----------------------------------------------------------------------
 // A game, owned.
-
-/// What a refusal says. Refusals are text that is never freed.
-fn said(why: Refusal) -> &'static CStr {
-    if why.is_null() {
-        c"error"
-    } else {
-        // SAFETY: see `Refusal`.
-        unsafe { CStr::from_ptr(why) }
-    }
-}
-
-/// Text the mid-end made for its caller to free, copied and freed.
-///
-/// # Safety
-/// `text` must be null or a string from the engine's heap that nothing
-/// else will use.
-unsafe fn taken(text: *mut c_char) -> Option<Vec<u8>> {
-    if text.is_null() {
-        return None;
-    }
-    let ret = CStr::from_ptr(text).to_bytes().to_vec();
-    sys::free(text as *mut c_void);
-    Some(ret)
-}
 
 /// What a game is to be made from, apart from the puzzle's name.
 pub enum Recipe<'a> {
@@ -1155,9 +1021,10 @@ impl Game {
         self.0.as_ptr()
     }
 
-    fn me(&self) -> *mut Midend {
-        // SAFETY: the pointer is good (see `Game`).
-        unsafe { (*self.fe()).me }
+    fn me(&self) -> &Play {
+        // SAFETY: the pointer is good, and a `Game` is made only with a
+        // game started (see `new`, `load` and `generate`).
+        unsafe { me(self.fe()) }
     }
 
     /// A front end with nothing in it yet, owned from the start so that
@@ -1169,50 +1036,35 @@ impl Game {
 
     /// A new game of the puzzle called `name` for the app: see
     /// `start_from_id`.
-    pub fn new(name: &[u8], id: Option<&[u8]>, prefs: Option<&[u8]>) -> Result<Game, &'static CStr> {
+    pub fn new(name: &[u8], id: Option<&[u8]>, prefs: Option<&[u8]>) -> Result<Game, Refusal> {
         let game = Game::empty();
         // SAFETY: the front end is new and has no game.
-        unsafe { start_from_id(game.fe(), name, id, prefs) }.map_err(said)?;
+        unsafe { start_from_id(game.fe(), name, id, prefs) }?;
         Ok(game)
     }
 
     /// A saved game taken up again.
-    pub fn load(save: &[u8], prefs: Option<&[u8]>) -> Result<Game, &'static CStr> {
+    pub fn load(save: &[u8], prefs: Option<&[u8]>) -> Result<Game, Refusal> {
         let game = Game::empty();
         // SAFETY: as in `new`.
-        unsafe { start_from_save(game.fe(), save, prefs) }.map_err(said)?;
+        unsafe { start_from_save(game.fe(), save, prefs) }?;
         Ok(game)
     }
 
     /// A new game that will never be drawn, for the generator.
-    pub fn generate(name: &[u8], recipe: Recipe) -> Result<Game, &'static CStr> {
+    pub fn generate(name: &[u8], recipe: Recipe) -> Result<Game, Refusal> {
         let g = game_by_name(name).ok_or(c"Puzzle name not recognised")?;
         let game = Game::empty();
-        // SAFETY: the front end is new; `g` is one of the puzzles; the
-        // texts are NUL-terminated copies that outlive the calls.
+        // SAFETY: the front end is new, `g` is one of the puzzles, and
+        // the mid-end is dropped or put into the front end.
         unsafe {
-            attach(game.fe(), g, &NULL_DRAWING);
-            let me = game.me();
-            let refusal = match recipe {
-                Recipe::Params(text) => match params_from_str(g, text.filter(|t| !t.is_empty())) {
-                    Ok(params) => {
-                        midend::midend_set_params(me, params);
-                        ((*g).free_params.unwrap())(params);
-                        core::ptr::null()
-                    }
-                    Err(why) => why,
-                },
-                Recipe::Seed(text) => {
-                    midend::midend_game_id_int(me, terminated(text).as_ptr() as *const c_char, DEF_SEED, 0)
-                }
-                Recipe::Desc(text) => {
-                    midend::midend_game_id_int(me, terminated(text).as_ptr() as *const c_char, DEF_DESC, 0)
-                }
-            };
-            if !refusal.is_null() {
-                return Err(said(refusal));
+            let fresh = attach(game.fe(), g, &NULL_DRAWING);
+            match recipe {
+                Recipe::Params(text) => fresh.set_params(text.filter(|t| !t.is_empty()))?,
+                Recipe::Seed(text) => fresh.seed(text)?,
+                Recipe::Desc(text) => fresh.desc(text)?,
             }
-            midend::midend_new_game(me);
+            (*game.fe()).me = Some(fresh.start());
         }
         Ok(game)
     }
@@ -1245,24 +1097,14 @@ impl Game {
 
     /// The puzzle's colours, three numbers from 0 to 1 for each.
     pub fn colours(&mut self) -> Vec<f32> {
-        // SAFETY: the mid-end gives `3 * n` numbers for the caller to free.
-        unsafe {
-            let mut n: c_int = 0;
-            let colours = midend::midend_colours(self.me(), &mut n);
-            let ret = core::slice::from_raw_parts(colours, 3 * n.max(0) as usize).to_vec();
-            sys::free(colours as *mut c_void);
-            ret
-        }
+        self.me().colours()
     }
 
     /// Fits the puzzle into `maxw` by `maxh`: its width, height and tile
     /// size then.
     pub fn size(&mut self, maxw: c_int, maxh: c_int) -> [c_int; 3] {
-        // SAFETY: the game has started.
-        unsafe {
-            let (w, h) = size(self.fe(), maxw, maxh);
-            [w, h, midend::midend_tilesize(self.me())]
-        }
+        let (w, h) = self.me().size(maxw, maxh);
+        [w, h, self.me().tilesize()]
     }
 
     pub fn set_viewport(&mut self, x: c_int, y: c_int, w: c_int, h: c_int, cull: bool) {
@@ -1272,19 +1114,15 @@ impl Game {
 
     /// A key, a click or a touch. What the mid-end made of it.
     pub fn key(&mut self, x: c_int, y: c_int, button: c_int) -> c_int {
-        // SAFETY: the game has started.
-        unsafe { midend::midend_process_key(self.me(), x, y, button) }
+        self.me().key(x, y, button)
     }
 
     /// Draws what has changed, or everything.
     pub fn redraw(&mut self, everything: bool) {
-        // SAFETY: the game has started.
-        unsafe {
-            if everything {
-                midend::midend_force_redraw(self.me());
-            } else {
-                midend::midend_redraw(self.me());
-            }
+        if everything {
+            self.me().force_redraw();
+        } else {
+            self.me().redraw();
         }
     }
 
@@ -1333,64 +1171,49 @@ impl Game {
 
     /// Whether the game is won (above zero), lost (below) or in play.
     pub fn completed(&self) -> c_int {
-        // SAFETY: the game has started.
-        unsafe { midend::midend_status(self.me()) }
+        self.me().status()
     }
 
     /// Solves the game, or says why not.
-    pub fn solve(&mut self) -> Result<(), &'static CStr> {
-        // SAFETY: the game has started.
-        let refusal = unsafe { midend::midend_solve(self.me()) };
-        if refusal.is_null() {
-            Ok(())
-        } else {
-            Err(said(refusal))
-        }
+    pub fn solve(&mut self) -> Result<(), Refusal> {
+        self.me().solve()
     }
 
     pub fn restart(&mut self) {
-        // SAFETY: the game has started.
-        unsafe { midend::midend_restart_game(self.me()) }
+        self.me().restart()
     }
 
     /// The game as a save file.
     pub fn serialise(&self) -> Vec<u8> {
-        // SAFETY: the game has started.
-        unsafe { serialise(self.fe()) }
+        self.me().serialise()
     }
 
     pub fn save_prefs(&self) -> Vec<u8> {
-        // SAFETY: the game has started.
-        unsafe { save_prefs(self.fe()) }
+        self.me().prefs()
     }
 
     /// See `presets_text`.
     pub fn presets(&self) -> Vec<u8> {
-        // SAFETY: the game has started.
-        unsafe { presets_text(self.fe()) }
+        presets_text(self.me())
     }
 
     /// The parameters in play as text, in full or only what shapes the
     /// puzzle.
     pub fn params(&self, full: bool) -> Vec<u8> {
-        // SAFETY: the game has started; the text is ours to free.
-        unsafe { taken(midend::midend_get_current_params(self.me(), full as c_int)) }.unwrap_or_default()
+        self.me().params(full)
     }
 
     pub fn game_id(&self) -> Option<Vec<u8>> {
-        // SAFETY: as in `params`.
-        unsafe { taken(midend::midend_get_game_id(self.me())) }
+        self.me().game_id()
     }
 
     pub fn seed(&self) -> Option<Vec<u8>> {
-        // SAFETY: as in `params`.
-        unsafe { taken(midend::midend_get_random_seed(self.me())) }
+        self.me().random_seed()
     }
 
     /// See `config_text`.
     pub fn config(&mut self, which: c_int) -> Vec<u8> {
-        // SAFETY: the game has started.
-        unsafe { config_text(self.fe(), which) }
+        config_text(self.me(), which)
     }
 
     /// See `set_config`.
@@ -1398,15 +1221,13 @@ impl Game {
         &mut self,
         which: c_int,
         values: &[Option<Vec<u8>>],
-    ) -> Result<Option<Vec<u8>>, &'static CStr> {
-        // SAFETY: the game has started.
-        unsafe { set_config(self.fe(), which, values) }.map_err(said)
+    ) -> Result<Option<Vec<u8>>, Refusal> {
+        set_config(self.me(), which, values)
     }
 
     /// See `keys_text`.
     pub fn keys(&self) -> Vec<u8> {
-        // SAFETY: the game has started.
-        unsafe { keys_text(self.fe()) }
+        keys_text(self.me())
     }
 
     /// What one of the two select keys would do now, in a word or two.
@@ -1414,37 +1235,22 @@ impl Game {
         if button != crate::ffi::CURSOR_SELECT && button != crate::ffi::CURSOR_SELECT2 {
             return None;
         }
-        // SAFETY: the game has started; labels are text that is never
-        // freed.
-        unsafe {
-            let label = midend::midend_current_key_label(self.me(), button);
-            Some(if label.is_null() { c"" } else { CStr::from_ptr(label) })
-        }
+        Some(self.me().key_label(button))
     }
 
     /// Where the keyboard cursor is: x, y, width and height. `None` if
     /// the puzzle has none showing.
     pub fn cursor(&self) -> Option<[c_int; 4]> {
-        let mut out = [0; 4];
-        let [x, y, w, h] = &mut out;
-        // SAFETY: the game has started.
-        unsafe { midend::midend_get_cursor_location(self.me(), x, y, w, h) }.then_some(out)
+        self.me().cursor()
     }
 
     pub fn set_cursor_visible(&mut self, visible: bool) {
-        // SAFETY: the game has started.
-        unsafe { midend::midend_android_cursor_visibility(self.me(), visible as c_int) }
+        self.me().set_cursor_visible(visible)
     }
 
     /// The game written out as text, if this puzzle can do that now.
     pub fn text(&self) -> Option<Vec<u8>> {
-        // SAFETY: the game has started; the text is ours to free.
-        unsafe {
-            if !midend::midend_can_format_as_text_now(self.me()) {
-                return None;
-            }
-            taken(midend::midend_text_format(self.me()))
-        }
+        self.me().text()
     }
 }
 
@@ -1494,19 +1300,16 @@ impl Handle {
     }
 }
 
-/// `validate`, with the refusal as text.
-pub fn validated(name: &[u8], params: Option<&[u8]>) -> Result<Vec<u8>, &'static CStr> {
-    validate(name, params).map_err(said)
-}
-
 /// The app's name for the puzzle a saved game is of.
-pub fn identified(save: &[u8]) -> Result<&'static CStr, &'static CStr> {
-    identify(save).map(internal_name).map_err(said)
+pub fn identified(save: &[u8]) -> Result<&'static CStr, Refusal> {
+    identify(save).map(internal_name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi;
+    use core::ptr::null_mut;
     use std::collections::HashSet;
 
     /// Walks a draw buffer, checking that it parses and that every
@@ -1566,7 +1369,7 @@ mod tests {
     }
 
     fn text(p: Refusal) -> String {
-        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+        p.to_string_lossy().into_owned()
     }
 
     /// A game of the puzzle called `name`, drawn once at 1000 by 1400.
@@ -1577,7 +1380,7 @@ mod tests {
             panic!("{who}: {}", text(e));
         }
         let mut ncolours = 0;
-        let colours = midend::midend_colours((*fe).me, &mut ncolours);
+        let colours = midend::midend_colours(me(fe).as_ptr(), &mut ncolours);
         assert!(ncolours > 0, "{who}: no colours");
         sys::free(colours as *mut c_void);
         let (w, h) = size(fe, 1000, 1400);
@@ -1595,10 +1398,10 @@ mod tests {
             let who = String::from_utf8_lossy(name).into_owned();
             unsafe {
                 let (fe, ncolours, w, h) = started(name, None);
-                let me = (*fe).me;
+                let me = me(fe);
                 let g = (*fe).game;
                 (*fe).set_viewport(0, 0, w, h, false);
-                midend::midend_force_redraw(me);
+                me.force_redraw();
                 assert!((*fe).take_events() & EV_DRAWN != 0, "{who}: a forced redraw drew nothing");
                 let full_ops = check_buffer(&(*fe).buf, ncolours, &who);
                 let full_len = (*fe).buf.len();
@@ -1608,7 +1411,7 @@ mod tests {
                 // Through a viewport on the top left sixteenth, no more
                 // is drawn than for the whole board.
                 (*fe).set_viewport(0, 0, w / 4, h / 4, true);
-                midend::midend_force_redraw(me);
+                me.force_redraw();
                 (*fe).take_events();
                 check_buffer(&(*fe).buf, ncolours, &who);
                 assert!((*fe).buf.len() <= full_len, "{who}: more drawn through a small viewport");
@@ -1635,22 +1438,22 @@ mod tests {
                     if r < 6 {
                         let (x, y) = (rng.upto(w), rng.upto(h));
                         let b = buttons[rng.upto(3) as usize];
-                        midend::midend_process_key(me, x, y, b);
+                        me.key(x, y, b);
                         if rng.upto(2) != 0 {
                             let (dx, dy) = (rng.upto(w), rng.upto(h));
-                            midend::midend_process_key(me, dx, dy, b + (ffi::LEFT_DRAG - ffi::LEFT_BUTTON));
+                            me.key(dx, dy, b + (ffi::LEFT_DRAG - ffi::LEFT_BUTTON));
                         }
-                        midend::midend_process_key(me, x, y, b + (ffi::LEFT_RELEASE - ffi::LEFT_BUTTON));
+                        me.key(x, y, b + (ffi::LEFT_RELEASE - ffi::LEFT_BUTTON));
                     } else if r < 8 {
-                        midend::midend_process_key(me, 0, 0, keys[rng.upto(11) as usize]);
+                        me.key(0, 0, keys[rng.upto(11) as usize]);
                     } else {
                         // The mid-end's own undo and redo keys.
                         let undo = ffi::CURSOR_SELECT2 + 5;
-                        midend::midend_process_key(me, 0, 0, if r < 9 { undo } else { undo + 1 });
+                        me.key(0, 0, if r < 9 { undo } else { undo + 1 });
                     }
                     for _ in 0..3 {
                         if (*fe).timer_active {
-                            midend::midend_timer(me, 0.05);
+                            me.timer(0.05);
                         }
                     }
                     check_buffer(&(*fe).buf, ncolours, &who);
@@ -1669,27 +1472,27 @@ mod tests {
                 free(again);
 
                 if (*g).can_solve {
-                    midend::midend_solve(me);
+                    let _ = me.solve();
                     for _ in 0..100 {
                         if (*fe).timer_active {
-                            midend::midend_timer(me, 0.1);
+                            me.timer(0.1);
                         }
                     }
                     check_buffer(&(*fe).buf, ncolours, &who);
                     (*fe).clear_buffer();
                 }
 
-                let presets = presets_text(fe);
+                let presets = presets_text(me);
                 let with_params = presets
                     .split(|&c| c == RS)
                     .filter(|r| r.split(|&c| c == US).nth(2).is_some_and(|p| !p.is_empty()));
                 assert!(with_params.count() > 0 || !(*g).can_configure, "{who}: no presets");
 
-                let keys = keys_text(fe);
+                let keys = keys_text(me);
                 assert!(keys.first().is_some_and(|c| (b'0'..=b'4').contains(c)), "{who}: keys {keys:?}");
 
                 let prefs = save_prefs(fe);
-                assert!(load_prefs(fe, &prefs).is_null(), "{who}: its preferences are not read back");
+                assert!(load_prefs(fe, &prefs).is_ok(), "{who}: its preferences are not read back");
                 assert!(flags(fe) & !127 == 0);
                 free(fe);
             }
@@ -1705,11 +1508,11 @@ mod tests {
             start_from_id(fe, b"net", Some(b"40x40w#viewport"), None).unwrap();
             let (w, h) = size(fe, 6000, 6000);
             (*fe).set_viewport(0, 0, w, h, false);
-            midend::midend_force_redraw((*fe).me);
+            me(fe).force_redraw();
             let full = (*fe).buf.len();
             (*fe).clear_buffer();
             (*fe).set_viewport(w / 3, h / 3, 1080, 1920, true);
-            midend::midend_force_redraw((*fe).me);
+            me(fe).force_redraw();
             let seen = (*fe).buf.len();
             assert!(seen > 0 && seen * 4 < full, "{seen} of {full} words");
             free(fe);
@@ -1753,15 +1556,15 @@ mod tests {
     fn events_are_reported_once() {
         unsafe {
             let (fe, _, _, _) = started(b"mines", Some(b"9x9n10#events"));
-            let me = (*fe).me;
-            midend::midend_force_redraw(me);
+            let me = me(fe);
+            me.force_redraw();
             let ev = (*fe).take_events();
             assert!(ev & EV_DRAWN != 0 && ev & EV_STATUS_CHANGED != 0, "{ev}");
             assert_eq!((*fe).take_events(), 0);
             assert!(!(*fe).status().is_empty());
             // The first click starts the clock.
-            midend::midend_process_key(me, 100, 100, ffi::LEFT_BUTTON);
-            midend::midend_process_key(me, 100, 100, ffi::LEFT_RELEASE);
+            me.key(100, 100, ffi::LEFT_BUTTON);
+            me.key(100, 100, ffi::LEFT_RELEASE);
             let ev = (*fe).take_events();
             assert!(ev & EV_TIMER_ON != 0 && ev & EV_STATE_CHANGED != 0, "{ev}");
             assert!(flags(fe) & 64 != 0 && flags(fe) & 1 != 0);
@@ -1776,7 +1579,7 @@ mod tests {
             let (fe, _, _, _) = started(b"fifteen", Some(b"4x4#bg"));
             (*fe).bg = [0.25, 0.5, 0.75];
             let mut n = 0;
-            let colours = midend::midend_colours((*fe).me, &mut n);
+            let colours = midend::midend_colours(me(fe).as_ptr(), &mut n);
             assert_eq!(core::slice::from_raw_parts(colours, 3), [0.25, 0.5, 0.75]);
             sys::free(colours as *mut c_void);
             let mut out = [0f32; 3];
@@ -1793,7 +1596,7 @@ mod tests {
     fn presets_boxes_and_keys_are_written_as_records() {
         unsafe {
             let (fe, _, _, _) = started(b"solo", Some(b"3x3#records"));
-            let presets = String::from_utf8(presets_text(fe)).unwrap();
+            let presets = String::from_utf8(presets_text(me(fe))).unwrap();
             let first = presets.split('\x1e').next().unwrap();
             let fields: Vec<&str> = first.split('\x1f').collect();
             assert_eq!(fields.len(), 3, "{first:?}");
@@ -1806,7 +1609,7 @@ mod tests {
                 .collect();
             assert!(depths.iter().all(|d| d.parse::<u32>().is_ok()), "{depths:?}");
 
-            let settings = String::from_utf8(config_text(fe, CFG_SETTINGS)).unwrap();
+            let settings = String::from_utf8(config_text(me(fe), CFG_SETTINGS)).unwrap();
             let records: Vec<&str> = settings.split('\x1e').collect();
             assert!(records[0].contains("Solo"), "{:?}", records[0]);
             assert_eq!(records.last(), Some(&""));
@@ -1822,29 +1625,24 @@ mod tests {
                 values.push(Some(f[3].as_bytes().to_vec()));
             }
             // Handed back untouched, the box gives the game's own parameters.
-            let full = midend::midend_get_current_params((*fe).me, 1);
-            assert_eq!(
-                set_config(fe, CFG_SETTINGS, &values).unwrap().unwrap(),
-                CStr::from_ptr(full).to_bytes()
-            );
-            sys::free(full as *mut c_void);
+            assert_eq!(set_config(me(fe), CFG_SETTINGS, &values).unwrap().unwrap(), me(fe).params(true));
             values[0] = Some(b"1".to_vec());
-            let refused = set_config(fe, CFG_SETTINGS, &values).unwrap_err();
+            let refused = set_config(me(fe), CFG_SETTINGS, &values).unwrap_err();
             assert!(!text(refused).is_empty());
 
             // A seed alone is completed with the parameters; a whole ID is kept.
-            let id = set_config(fe, CFG_SEED, &[Some(b"abc".to_vec())]).unwrap().unwrap();
+            let id = set_config(me(fe), CFG_SEED, &[Some(b"abc".to_vec())]).unwrap().unwrap();
             assert!(id.ends_with(b"#abc") && id.len() > 4, "{}", String::from_utf8_lossy(&id));
-            let id = set_config(fe, CFG_SEED, &[Some(b"2x2#abc".to_vec())]).unwrap().unwrap();
+            let id = set_config(me(fe), CFG_SEED, &[Some(b"2x2#abc".to_vec())]).unwrap().unwrap();
             assert_eq!(id, b"2x2#abc");
-            assert!(set_config(fe, CFG_DESC, &[Some(b"nonsense".to_vec())]).is_err());
+            assert!(set_config(me(fe), CFG_DESC, &[Some(b"nonsense".to_vec())]).is_err());
 
-            let prefs = String::from_utf8(config_text(fe, CFG_PREFS)).unwrap();
+            let prefs = String::from_utf8(config_text(me(fe), CFG_PREFS)).unwrap();
             let pref = prefs.split('\x1e').nth(1).unwrap();
             assert!(!pref.split('\x1f').nth(2).unwrap().is_empty(), "{pref:?}");
-            assert_eq!(set_config(fe, CFG_PREFS, &[None]), Ok(None));
+            assert_eq!(set_config(me(fe), CFG_PREFS, &[None]), Ok(None));
 
-            let keys = String::from_utf8(keys_text(fe)).unwrap();
+            let keys = String::from_utf8(keys_text(me(fe))).unwrap();
             let mut records = keys.split('\x1e');
             assert!(records.next().unwrap().parse::<u32>().unwrap() <= 4);
             let key: Vec<&str> = records.next().unwrap().split('\x1f').collect();
@@ -1886,12 +1684,12 @@ mod tests {
         assert!(Game::new(b"net", Some(b"0x0"), None).is_err());
         assert!(Game::load(b"not a save", None).is_err());
         assert!(identified(b"not a save").is_err());
-        assert_eq!(validated(b"nosuch", None), Err(c"Unknown puzzle"));
+        assert_eq!(validate(b"nosuch", None), Err(c"Unknown puzzle"));
 
         let mut game = Game::new(b"net", Some(b"5x5#game"), None).unwrap();
         assert_eq!(game.name(), c"net");
         assert_eq!(game.params(false), b"5x5");
-        assert_eq!(validated(b"net", Some(b"5x5")).unwrap(), game.params(true));
+        assert_eq!(validate(b"net", Some(b"5x5")).unwrap(), game.params(true));
         game.set_background(0x808080);
         let ncolours = game.colours().len() / 3;
         assert!(ncolours > 0);
@@ -1934,5 +1732,31 @@ mod tests {
             Some(c"Puzzle name not recognised")
         );
         assert!(Game::generate(b"net", Recipe::Params(Some(b"0x0"))).is_err());
+    }
+
+    /// A configuration box goes back only to the puzzle it came from,
+    /// and as the kind of box it is.
+    #[test]
+    fn a_box_is_only_its_own_puzzles() {
+        unsafe {
+            let (net, _, _, _) = started(b"net", Some(b"5x5#box"));
+            let (solo, _, _, _) = started(b"solo", Some(b"3x3#box"));
+            let mut settings = me(net).config(CFG_SETTINGS).unwrap();
+            assert!(me(net).config(17).is_none());
+            assert!(!settings.is_empty() && settings.entry(settings.len()).is_none());
+            assert!(me(net).encoded_params(&settings).is_ok());
+            assert!(me(solo).encoded_params(&settings).is_err());
+            assert!(me(solo).set_config(&settings).is_err());
+            let prefs = me(net).config(CFG_PREFS).unwrap();
+            assert!(me(net).encoded_params(&prefs).is_err());
+            assert!(me(net).set_config(&prefs).is_ok());
+            // An item takes only its own kind of value.
+            let text = (0..settings.len()).find(|&i| settings.kind(i) == Some(Kind::Text)).unwrap();
+            assert!(!settings.set_flag(text, true) && !settings.set_choice(text, 1));
+            assert!(settings.set_text(text, b"7"));
+            assert!(matches!(settings.entry(text).unwrap().value, Value::Text(b"7")));
+            free(net);
+            free(solo);
+        }
     }
 }
