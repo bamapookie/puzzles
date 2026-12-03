@@ -36,7 +36,7 @@ Save the results as `<puzzle>-<n>.png` (for example `net-1.png`) in a folder of 
 
 ### How the prompt is put together
 
-`prompt.transparent` in `box-art.json` is a template over five parts, in this order:
+`prompt.transparent` in `box-art.json` is a template over these parts, in this order:
 
 1. **opening**: what kind of picture it is.
 2. **frame**: the 3:2 rectangle with a thin white border and a black keyline, centred, about three
