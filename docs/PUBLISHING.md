@@ -73,7 +73,27 @@ Both files are git-ignored; never commit them. Enrol in Play App Signing when yo
 this project does. Google raises the requirement every August:
 <https://developer.android.com/google/play/requirements/target-sdk>
 
-**Each release** needs a higher `versionCode` in `app/build.gradle.kts`.
+**Each release** is a git tag. The build reads its version from the newest `vMAJOR.MINOR.PATCH`
+tag (`git describe`): `versionName` is the tag's number (plus the commit count and hash for builds
+after it), and `versionCode` is `MAJOR * 10000 + MINOR * 100 + PATCH`, so a later tag always gives
+a higher code. With no tag in reach the build is 0.1.0. To release:
+
+1. Move the entries under `## [Unreleased]` in `CHANGELOG.md` to a new `## [X.Y.Z] - date`
+   section and merge that.
+2. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The `Release` workflow builds the APK and the bundle, checks the 16 KB page alignment and
+   creates a GitHub release holding both, the R8 mapping file and the native symbols, with the
+   changelog section as its notes. It fails if the changelog has no section for the tag.
+
+The workflow signs the build when these repository secrets exist (Settings, Secrets and variables,
+Actions); without them it publishes unsigned files and says so:
+
+| Secret | Holds |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | `base64 -w0 release.keystore` |
+| `RELEASE_KEYSTORE_PASSWORD` | the keystore's password |
+| `RELEASE_KEY_ALIAS` | the key's alias (`upload` above) |
+| `RELEASE_KEY_PASSWORD` | the key's password |
 
 ## 4. Create the app and fill in the store listing
 
