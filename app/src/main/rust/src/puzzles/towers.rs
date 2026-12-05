@@ -1509,6 +1509,9 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, ui: &Ui, w: i32, x: i32, y: i32, 
             colour,
             text,
         );
+        if tile & DF_PLAYAREA != 0 {
+            dr.held(tx + ts / 2, ty + ts / 2, ts * 3 / 10, colour, text);
+        }
     } else {
         // Pencil marks: as many to a row as makes them biggest.
         let marked = |i: i32| tile & (1i64 << (i as u32 + DF_PENCIL_SHIFT)) != 0;

@@ -259,6 +259,12 @@ impl Drawing {
             crate::drawing::draw_label(self.0, x, y, fonttype, fontsize, align, colour, p)
         })
     }
+    /// Rings the value a square holds, drawn about (`cx`, `cy`), if it is
+    /// the one the app says is held ready to be put down (see
+    /// `ffi::APP_HOLD`).
+    pub fn held(&mut self, cx: i32, cy: i32, radius: i32, colour: i32, text: &str) {
+        with_c_str(text, |p| unsafe { crate::drawing::draw_held(self.0, cx, cy, radius, colour, p) })
+    }
     pub fn clip(&mut self, x: i32, y: i32, w: i32, h: i32) {
         unsafe { ffi::clip(self.0, x, y, w, h) }
     }

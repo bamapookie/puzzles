@@ -128,6 +128,9 @@ struct DrawingInternal {
     /// What is drawn in place of text (`glyphs::DOTS`, `glyphs::ICONS`):
     /// nothing, unless the app has asked.
     glyphs: c_int,
+    /// The value the app says is held ready to be put down (the key that
+    /// enters it), or 0: squares that hold it are ringed.
+    held: u8,
 }
 
 unsafe fn host<'a>(dr: *mut drawing) -> &'a mut dyn Host {
@@ -154,8 +157,13 @@ pub unsafe fn frontend_default_colour(fe: *mut frontend, output: *mut f32) {
 /// while a call on the drawing runs; `me` may be null if the status bar
 /// is never used.
 pub unsafe fn drawing_new(host: *mut dyn Host, me: *mut midend) -> *mut drawing {
-    Box::into_raw(Box::new(DrawingInternal { host, me, laststatus: core::ptr::null_mut(), glyphs: 0 }))
-        as *mut drawing
+    Box::into_raw(Box::new(DrawingInternal {
+        host,
+        me,
+        laststatus: core::ptr::null_mut(),
+        glyphs: 0,
+        held: 0,
+    })) as *mut drawing
 }
 
 /// # Safety
@@ -234,6 +242,43 @@ pub unsafe fn drawing_set_glyphs(dr: *mut drawing, glyphs: c_int) -> bool {
     let changed = (*dri).glyphs != glyphs;
     (*dri).glyphs = glyphs;
     changed
+}
+
+/// Says which value is held ready (0 for none). Returns whether that is
+/// a change.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn drawing_set_held(dr: *mut drawing, held: u8) -> bool {
+    let dri = dr as *mut DrawingInternal;
+    let changed = (*dri).held != held;
+    (*dri).held = held;
+    changed
+}
+
+/// Whether `text` is the value held ready: the one character its key
+/// enters, in either case.
+fn is_held(held: u8, text: &[u8]) -> bool {
+    held != 0 && text.len() == 1 && text[0].eq_ignore_ascii_case(&held)
+}
+
+/// For a puzzle to call where it has drawn the value a square holds:
+/// rings it, if it is the value the app says is held ready. Nothing is
+/// drawn unless the app has said so, which the original never does.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn draw_held(
+    dr: *mut drawing,
+    cx: c_int,
+    cy: c_int,
+    radius: c_int,
+    colour: c_int,
+    text: *const c_char,
+) {
+    if !is_held((*(dr as *mut DrawingInternal)).held, CStr::from_ptr(text).to_bytes()) {
+        return;
+    }
+    // Heavier on a large square, so that it shows when zoomed in.
+    for inset in 0..(radius / 10).clamp(1, 4) {
+        host(dr).draw_circle(cx, cy, radius - inset, -1, colour);
+    }
 }
 
 #[allow(clippy::missing_safety_doc)]

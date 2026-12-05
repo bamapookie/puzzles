@@ -63,6 +63,19 @@ class PuzzleView(context: Context) : View(context) {
      * [swapButtons] says.
      */
     var armedKey = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                val e = liveEngine() ?: return
+                if (puzzleW > 0 && e.key(-1, -1, holdEvent()) == Keys.RESULT_SOME_EFFECT) {
+                    flush()
+                    minimapChanged()
+                }
+            }
+        }
+
+    /** What tells the engine of [armedKey], so that it rings the squares that hold the value. */
+    private fun holdEvent() = Keys.APP_HOLD + (if (armedKey in 1..0xFF) armedKey else 0)
 
     /**
      * When true the puzzle answers [Keys.TAP] (Guess: a tap holds a colour
@@ -287,6 +300,7 @@ class PuzzleView(context: Context) : View(context) {
 
         // Before anything is drawn; nothing happens if it is so already.
         e.key(-1, -1, Keys.APP_GLYPHS + glyphs)
+        e.key(-1, -1, holdEvent())
         val s = sizeBoard(e, (availW * zoom).roundToInt(), (availH * zoom).roundToInt())
         puzzleW = s[0]
         puzzleH = s[1]
