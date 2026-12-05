@@ -20,6 +20,10 @@ cc = { version = "1", optional = true }
 
 [profile.release]
 panic = "abort"
+# Measured against "s" in December 2026: "s" made each processor's library
+# about a tenth larger once installed (arm64 5456 KB against 4874 KB), the
+# compressed APK only 6% smaller, and the slower generators (Solo, Slant,
+# Magnets) a fifth to a half slower. So 2 stays.
 opt-level = 2
 lto = true
 codegen-units = 1
