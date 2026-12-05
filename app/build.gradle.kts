@@ -8,10 +8,19 @@ plugins {
 
 // Release signing is optional: copy keystore.properties.example to
 // keystore.properties (see docs/PUBLISHING.md). Without it, release builds
-// are left unsigned.
+// are left unsigned. The Release workflow gives the same four values in
+// the environment instead, where a password needs no escaping.
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
+    for ((key, variable) in listOf(
+        "storeFile" to "RELEASE_KEYSTORE_FILE",
+        "storePassword" to "RELEASE_KEYSTORE_PASSWORD",
+        "keyAlias" to "RELEASE_KEY_ALIAS",
+        "keyPassword" to "RELEASE_KEY_PASSWORD",
+    )) {
+        System.getenv(variable)?.takeIf { it.isNotEmpty() }?.let { setProperty(key, it) }
+    }
 }
 
 // The version comes from git: a release is a tag such as v1.2.3 (see

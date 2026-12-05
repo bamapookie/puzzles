@@ -31,22 +31,21 @@ jobs:
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::warning::No signing key in the repository's secrets: the packages will be unsigned."
             exit 0
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
-          {
-            echo "storeFile=release.keystore"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > keystore.properties
+          echo "RELEASE_KEYSTORE_FILE=release.keystore" >> "$GITHUB_ENV"
       - name: Build
+        # The passwords go to the build as they are, in the environment
+        # (see app/build.gradle.kts): written to a properties file, a
+        # backslash in one would be read as an escape.
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew --stacktrace assembleRelease bundleRelease
       - name: Native libraries are laid out for 16 KB pages
         run: tools/check_page_size.sh app/build/outputs/apk/release/*.apk
@@ -67,4 +66,4 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
       - name: Remove the signing key
         if: always()
-        run: rm -f release.keystore keystore.properties
+        run: rm -f release.keystore
