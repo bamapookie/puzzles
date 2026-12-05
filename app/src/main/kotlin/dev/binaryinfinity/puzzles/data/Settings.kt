@@ -56,6 +56,10 @@ class Settings(context: Context) {
     /** Accessibility: symbols that are only labels drawn as icons. */
     var iconsForLabels by mutableStateOf(prefs.getBoolean("icons_for_labels", false))
         private set
+
+    /** Whether the app's icon on the home screen is that of the puzzle last played. */
+    var iconFollowsGame by mutableStateOf(prefs.getBoolean("icon_follows_game", true))
+        private set
     var longPressMillis by mutableStateOf(prefs.getInt("long_press_ms", 0))
         private set
     var minimapMode by mutableStateOf(enumPref("minimap", MinimapMode.WhileMoving))
@@ -99,6 +103,10 @@ class Settings(context: Context) {
     fun updateIconsForLabels(v: Boolean) {
         iconsForLabels = v
         prefs.edit().putBoolean("icons_for_labels", v).apply()
+    }
+    fun updateIconFollowsGame(v: Boolean) {
+        iconFollowsGame = v
+        prefs.edit().putBoolean("icon_follows_game", v).apply()
     }
     fun updateLongPressMillis(v: Int) { longPressMillis = v; prefs.edit().putInt("long_press_ms", v).apply() }
     fun updateShowControlHints(v: Boolean) { showControlHints = v; prefs.edit().putBoolean("control_hints", v).apply() }

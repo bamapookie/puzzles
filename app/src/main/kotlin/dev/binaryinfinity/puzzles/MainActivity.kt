@@ -145,6 +145,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         session.save()
+        // Leaving the screen is the moment to change the app's icon.
+        if (!isChangingConfigurations) {
+            LauncherIcon.show(applicationContext, settings.lastPlayed.takeIf { settings.iconFollowsGame })
+        }
     }
 
     override fun onDestroy() {

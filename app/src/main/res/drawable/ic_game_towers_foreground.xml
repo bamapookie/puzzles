@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.py: change the drawing there, not here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#C9C4B4"
+        android:strokeColor="#2B2B2B" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M44,62 L44.31,62.05 L44.59,62.19 L44.81,62.41 L44.95,62.69 L45,63 L45,75 L44.95,75.31 L44.81,75.59 L44.59,75.81 L44.31,75.95 L44,76 L34,76 L33.69,75.95 L33.41,75.81 L33.19,75.59 L33.05,75.31 L33,75 L33,63 L33.05,62.69 L33.19,62.41 L33.41,62.19 L33.69,62.05 L34,62Z" />
+    <path android:fillColor="#E0A126"
+        android:strokeColor="#2B2B2B" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M59,50 L59.31,50.05 L59.59,50.19 L59.81,50.41 L59.95,50.69 L60,51 L60,75 L59.95,75.31 L59.81,75.59 L59.59,75.81 L59.31,75.95 L59,76 L49,76 L48.69,75.95 L48.41,75.81 L48.19,75.59 L48.05,75.31 L48,75 L48,51 L48.05,50.69 L48.19,50.41 L48.41,50.19 L48.69,50.05 L49,50Z" />
+    <path android:fillColor="#3B6FD9"
+        android:strokeColor="#2B2B2B" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M74,36 L74.31,36.05 L74.59,36.19 L74.81,36.41 L74.95,36.69 L75,37 L75,75 L74.95,75.31 L74.81,75.59 L74.59,75.81 L74.31,75.95 L74,76 L64,76 L63.69,75.95 L63.41,75.81 L63.19,75.59 L63.05,75.31 L63,75 L63,37 L63.05,36.69 L63.19,36.41 L63.41,36.19 L63.69,36.05 L64,36Z" />
+</vector>

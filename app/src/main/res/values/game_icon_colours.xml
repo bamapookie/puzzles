@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/icons.py. -->
+<resources>
+    <color name="ic_game_blackbox_background">#35506B</color>
+    <color name="ic_game_bridges_background">#5B4A6B</color>
+    <color name="ic_game_cube_background">#3F6B5A</color>
+    <color name="ic_game_dominosa_background">#6B5A3F</color>
+    <color name="ic_game_fifteen_background">#6B4747</color>
+    <color name="ic_game_filling_background">#3F5F6B</color>
+    <color name="ic_game_flip_background">#4F6B3F</color>
+    <color name="ic_game_flood_background">#5A5A66</color>
+    <color name="ic_game_galaxies_background">#35506B</color>
+    <color name="ic_game_guess_background">#5B4A6B</color>
+    <color name="ic_game_inertia_background">#3F6B5A</color>
+    <color name="ic_game_keen_background">#6B5A3F</color>
+    <color name="ic_game_lightup_background">#6B4747</color>
+    <color name="ic_game_loopy_background">#3F5F6B</color>
+    <color name="ic_game_magnets_background">#4F6B3F</color>
+    <color name="ic_game_map_background">#5A5A66</color>
+    <color name="ic_game_mines_background">#35506B</color>
+    <color name="ic_game_mosaic_background">#5B4A6B</color>
+    <color name="ic_game_net_background">#3F6B5A</color>
+    <color name="ic_game_netslide_background">#6B5A3F</color>
+    <color name="ic_game_palisade_background">#6B4747</color>
+    <color name="ic_game_pattern_background">#3F5F6B</color>
+    <color name="ic_game_pearl_background">#4F6B3F</color>
+    <color name="ic_game_pegs_background">#5A5A66</color>
+    <color name="ic_game_range_background">#35506B</color>
+    <color name="ic_game_rect_background">#5B4A6B</color>
+    <color name="ic_game_samegame_background">#3F6B5A</color>
+    <color name="ic_game_signpost_background">#6B5A3F</color>
+    <color name="ic_game_singles_background">#6B4747</color>
+    <color name="ic_game_sixteen_background">#3F5F6B</color>
+    <color name="ic_game_slant_background">#4F6B3F</color>
+    <color name="ic_game_solo_background">#5A5A66</color>
+    <color name="ic_game_tents_background">#35506B</color>
+    <color name="ic_game_towers_background">#5B4A6B</color>
+    <color name="ic_game_tracks_background">#3F6B5A</color>
+    <color name="ic_game_twiddle_background">#6B5A3F</color>
+    <color name="ic_game_undead_background">#6B4747</color>
+    <color name="ic_game_unequal_background">#3F5F6B</color>
+    <color name="ic_game_unruly_background">#4F6B3F</color>
+    <color name="ic_game_untangle_background">#5A5A66</color>
+</resources>

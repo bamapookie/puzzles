@@ -20,10 +20,8 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- The launcher starts the app through one of the aliases below,
+                 whichever is enabled: each has its own icon (see LauncherIcon). -->
             <!-- Saved games in the collection's own interchange format. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -33,5 +31,500 @@
                 <data android:mimeType="text/prs.sgtatham.puzzles" />
             </intent-filter>
         </activity>
+
+        <!-- icons:begin (made by tools/icons.py: the launcher entries, one for each icon) -->
+        <activity-alias
+            android:name=".icon.app"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.blackbox"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_blackbox"
+            android:roundIcon="@mipmap/ic_game_blackbox"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.bridges"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_bridges"
+            android:roundIcon="@mipmap/ic_game_bridges"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.cube"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_cube"
+            android:roundIcon="@mipmap/ic_game_cube"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.dominosa"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_dominosa"
+            android:roundIcon="@mipmap/ic_game_dominosa"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.fifteen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_fifteen"
+            android:roundIcon="@mipmap/ic_game_fifteen"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.filling"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_filling"
+            android:roundIcon="@mipmap/ic_game_filling"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.flip"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_flip"
+            android:roundIcon="@mipmap/ic_game_flip"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.flood"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_flood"
+            android:roundIcon="@mipmap/ic_game_flood"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.galaxies"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_galaxies"
+            android:roundIcon="@mipmap/ic_game_galaxies"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.guess"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_guess"
+            android:roundIcon="@mipmap/ic_game_guess"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.inertia"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_inertia"
+            android:roundIcon="@mipmap/ic_game_inertia"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.keen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_keen"
+            android:roundIcon="@mipmap/ic_game_keen"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.lightup"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_lightup"
+            android:roundIcon="@mipmap/ic_game_lightup"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.loopy"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_loopy"
+            android:roundIcon="@mipmap/ic_game_loopy"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.magnets"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_magnets"
+            android:roundIcon="@mipmap/ic_game_magnets"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.map"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_map"
+            android:roundIcon="@mipmap/ic_game_map"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.mines"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_mines"
+            android:roundIcon="@mipmap/ic_game_mines"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.mosaic"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_mosaic"
+            android:roundIcon="@mipmap/ic_game_mosaic"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.net"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_net"
+            android:roundIcon="@mipmap/ic_game_net"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.netslide"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_netslide"
+            android:roundIcon="@mipmap/ic_game_netslide"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.palisade"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_palisade"
+            android:roundIcon="@mipmap/ic_game_palisade"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.pattern"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_pattern"
+            android:roundIcon="@mipmap/ic_game_pattern"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.pearl"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_pearl"
+            android:roundIcon="@mipmap/ic_game_pearl"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.pegs"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_pegs"
+            android:roundIcon="@mipmap/ic_game_pegs"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.range"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_range"
+            android:roundIcon="@mipmap/ic_game_range"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.rect"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_rect"
+            android:roundIcon="@mipmap/ic_game_rect"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.samegame"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_samegame"
+            android:roundIcon="@mipmap/ic_game_samegame"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.signpost"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_signpost"
+            android:roundIcon="@mipmap/ic_game_signpost"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.singles"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_singles"
+            android:roundIcon="@mipmap/ic_game_singles"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.sixteen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_sixteen"
+            android:roundIcon="@mipmap/ic_game_sixteen"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.slant"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_slant"
+            android:roundIcon="@mipmap/ic_game_slant"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.solo"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_solo"
+            android:roundIcon="@mipmap/ic_game_solo"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.tents"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_tents"
+            android:roundIcon="@mipmap/ic_game_tents"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.towers"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_towers"
+            android:roundIcon="@mipmap/ic_game_towers"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.tracks"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_tracks"
+            android:roundIcon="@mipmap/ic_game_tracks"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.twiddle"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_twiddle"
+            android:roundIcon="@mipmap/ic_game_twiddle"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.undead"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_undead"
+            android:roundIcon="@mipmap/ic_game_undead"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.unequal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_unequal"
+            android:roundIcon="@mipmap/ic_game_unequal"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.unruly"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_unruly"
+            android:roundIcon="@mipmap/ic_game_unruly"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.untangle"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_game_untangle"
+            android:roundIcon="@mipmap/ic_game_untangle"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- icons:end -->
     </application>
 </manifest>
