@@ -52,10 +52,26 @@ jobs:
         run: rustup toolchain install
       - name: Assemble and unit test
         run: ./gradlew --stacktrace assembleDebug testDebugUnitTest
+      - name: Android lint
+        run: ./gradlew --stacktrace lintDebug
+      - name: Release build (unsigned here)
+        run: ./gradlew --stacktrace assembleRelease bundleRelease
+      - name: Native libraries are laid out for 16 KB pages
+        run: tools/check_page_size.sh app/build/outputs/apk/release/*.apk
+      - name: Sizes
+        run: tools/report_sizes.sh app/build/outputs >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: puzzles-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: ${{ github.event_name == 'pull_request' && 14 || 90 }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+          retention-days: 14
 
   device:
     name: Device tests and screenshots
@@ -101,3 +117,4 @@ jobs:
             screenshots
             instrument.log
             logcat.txt
+          retention-days: ${{ github.event_name == 'pull_request' && 14 || 90 }}
