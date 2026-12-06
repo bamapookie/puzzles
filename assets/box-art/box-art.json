@@ -1,0 +1,325 @@
+{
+  "ideogram": {
+    "model": "Ideogram 4.6 (API operation ideogram_4_6)",
+    "quality": "medium",
+    "size": "2048x2048",
+    "magic_prompt": "off",
+    "num_images": 4,
+    "private": true,
+    "background": {
+      "transparent": "transparent",
+      "keyed": "opaque"
+    }
+  },
+  "prompt": {
+    "transparent": "{opening} on a transparent background. {frame} Everything outside the frame is transparent. {breach} {medium} Subject: {subject} {closing}",
+    "keyed": "{opening} placed on a perfectly flat, uniform, solid pure magenta (#FF00FF) backdrop with no shading or texture. {frame} {breach} No magenta anywhere inside the painting. {medium} Subject: {subject} {closing}",
+    "parts": {
+      "opening": "Original hand-painted early-1980s home video game box art illustration",
+      "frame": "The painting sits inside a 3:2 landscape rectangle bounded by a clean even thin white border with a fine black keyline, square corners, centred, about three quarters of the image width; the frame is fully painted inside, edge to edge.",
+      "breach": "The largest foreground figure or object breaches the frame, extending well past its top or a side edge into the space outside; elsewhere the border is unbroken.",
+      "medium": "Gouache and acrylic, loose brushstrokes, pencil underdrawing showing, realistic figures like a 1970s pulp science-fiction paperback cover, dynamic montage, diagonal action, four-point star sparkles, saturated colours, faded offset-print grain.",
+      "closing": "No text, letters, numbers or logos."
+    }
+  },
+  "normalise": {
+    "canvas": [
+      1200,
+      1000
+    ],
+    "frame": [
+      150,
+      325,
+      1050,
+      925
+    ],
+    "accept_ratio": [
+      1.2,
+      1.9
+    ],
+    "min_frame_width_fraction": 0.49,
+    "min_fill": 0.97,
+    "key_tolerance": 110
+  },
+  "card": {
+    "size": [
+      1200,
+      1240
+    ],
+    "corner_radius": 64,
+    "margin": 60,
+    "title": {
+      "font": "fonts/Fredoka[wdth,wght].ttf",
+      "weight": 700,
+      "width": 100,
+      "size": 160,
+      "top": 28,
+      "colour": "#ffffff",
+      "uppercase": true
+    },
+    "rainbow": {
+      "top": 232,
+      "stripe_height": 14,
+      "colours": [
+        "#e23b2e",
+        "#f28c28",
+        "#f6d32d",
+        "#3aa655",
+        "#2f6fd0"
+      ]
+    },
+    "art_top": 240,
+    "colours": [
+      "#d9541e",
+      "#c8201c",
+      "#1f5fb4",
+      "#1f7a4d",
+      "#5b2a86",
+      "#b8860b",
+      "#0e7c86",
+      "#8a1c5c"
+    ]
+  },
+  "puzzles": {
+    "blackbox": {
+      "title": "Black Box",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A scientist in a lab coat fires bright laser beams into a mysterious sealed black cube; the beams bend and scatter around hidden glowing spheres seen faintly inside it."
+    },
+    "bridges": {
+      "title": "Bridges",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "An aerial view of a tropical archipelago at sunset, small round islands joined by elegant suspension and rope bridges, a lone engineer surveying from a cliff."
+    },
+    "cube": {
+      "title": "Cube",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A giant cube rolling across a checkered plain, some of its faces freshly painted bright blue, leaving painted squares glowing on the ground behind it."
+    },
+    "dominosa": {
+      "title": "Dominosa",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A cascade of oversized ivory dominoes tumbling through space in pairs, a player's hands reaching to match two of them, warm spotlight."
+    },
+    "fifteen": {
+      "title": "Fifteen",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A wooden sliding-tile puzzle box seen at a dramatic angle, plain coloured square tiles sliding with motion streaks, one empty gap glowing."
+    },
+    "filling": {
+      "title": "Filling",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A patchwork landscape of irregular coloured fields seen from above like stained glass, a painter on a ladder filling the last region with a wide brush."
+    },
+    "flip": {
+      "title": "Flip",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Rows of large square panels flipping from dark to brilliant light in a wave, a figure pressing one panel as its neighbours turn over with it."
+    },
+    "flood": {
+      "title": "Flood",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A tidal wave of pure colour pouring from the top left corner across a mosaic city of coloured blocks, turning everything it touches the same hue."
+    },
+    "galaxies": {
+      "title": "Galaxies",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Spiral galaxies arranged in a symmetric pattern across deep space, each with a bright core, an astronomer with a brass telescope in the foreground."
+    },
+    "guess": {
+      "title": "Guess",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A detective studying a row of four large coloured pegs under a desk lamp, a hidden row behind a shadowed screen, small black and white marker pegs beside them."
+    },
+    "inertia": {
+      "title": "Inertia",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A chrome ball sliding at speed across an ice field, scattering sparkling gems, with spiked sea mines looming ahead and stop posts in the distance."
+    },
+    "keen": {
+      "title": "Keen",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A mathematician at a chalkboard wall divided into bold outlined cages, plus, minus, multiply and divide symbols swirling around like comets."
+    },
+    "lightup": {
+      "title": "Light Up",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A dark maze of stone corridors seen from above, bright lamps casting long straight beams of yellow light down every passage until they meet walls."
+    },
+    "loopy": {
+      "title": "Loopy",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "One continuous glowing ribbon looping through a lattice of hexagonal and square tiles without ever crossing itself, a climber tracing it by hand."
+    },
+    "magnets": {
+      "title": "Magnets",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Giant red and blue bar magnets locked together in a grid, crackling arcs of energy where like poles push apart, a technician with insulated gloves."
+    },
+    "map": {
+      "title": "Map",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A cartographer colouring a huge parchment map of imaginary countries in four colours, brushes and inkpots, no two neighbouring countries alike."
+    },
+    "mines": {
+      "title": "Mines",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A sapper in a helmet kneeling on a grid of covered tiles, carefully planting a small red flag, a half-buried round mine glinting nearby."
+    },
+    "mosaic": {
+      "title": "Mosaic",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A Roman artisan laying black and white square tesserae into a floor mosaic, a hidden picture half emerged, torchlight."
+    },
+    "net": {
+      "title": "Net",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A wall of square panels of pipes and cables with a glowing power core at the centre sending light racing along the connected pipes; a large engineer in a blue jumpsuit and headset in the foreground turns one panel by hand, and his head, shoulder and a thick bundle of glowing cables extend well beyond the top and left edges of the frame; sparks fly where a connection snaps shut."
+    },
+    "netslide": {
+      "title": "Netslide",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Rows and columns of circuit tiles sliding sideways like trains on rails, glowing connections snapping together around a bright central node."
+    },
+    "palisade": {
+      "title": "Palisade",
+      "variant": "keyed",
+      "colour": null,
+      "subject": "A wide green field under a dramatic orange sunset sky, divided by wooden palisade fences along grid lines into equal walled plots receding to the horizon; in the foreground a large surveyor in a wide-brimmed hat drives a fence post with a mallet, his hat, raised arms and mallet rising above the top edge of the frame."
+    },
+    "pattern": {
+      "title": "Pattern",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Black and white square tiles assembling in mid-air into a hidden silhouette picture, a puzzler directing them like an orchestra conductor."
+    },
+    "pearl": {
+      "title": "Pearl",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A single silver necklace thread making one closed loop on dark velvet, turning sharply at black pearls and passing straight through white pearls."
+    },
+    "pegs": {
+      "title": "Pegs",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A wooden cross-shaped solitaire board in dramatic perspective, one round peg leaping over another in an arc with motion trails."
+    },
+    "range": {
+      "title": "Range",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A lighthouse keeper looking down long straight avenues between black monoliths on a white plain, sight lines drawn as beams of light."
+    },
+    "rect": {
+      "title": "Rectangles",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "An architect's drafting table from above, a plot of land being divided into neat coloured rectangles of different sizes with ruler and set square."
+    },
+    "samegame": {
+      "title": "Same Game",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Clusters of glossy coloured blocks bursting apart in sparks while the blocks above tumble down to fill the gap, arcade energy."
+    },
+    "signpost": {
+      "title": "Signpost",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A crossroads crowded with wooden arrow signposts each pointing to the next, a traveller with a rucksack following the trail to a distant star."
+    },
+    "singles": {
+      "title": "Singles",
+      "variant": "keyed",
+      "colour": null,
+      "subject": "A torch-lit stone workshop with warm ochre walls, its floor a grid of identical carved grey stone tablets; some tablets are shrouded in black cloth and others are ringed with white chalk circles; in the foreground a large sculptor in a leather apron flings a black cloth over a tablet, his head, shoulders and the billowing cloth rising above the top edge of the frame."
+    },
+    "sixteen": {
+      "title": "Sixteen",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Rows and columns of bright square tiles shunting around the edge of a frame like a conveyor carousel, big arrows of motion."
+    },
+    "slant": {
+      "title": "Slant",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A lattice of diagonal mirrors and taut slanted ropes forming a maze with no closed loops, an acrobat balancing along one diagonal."
+    },
+    "solo": {
+      "title": "Solo",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A monk-like scholar contemplating a nine-by-nine board divided into nine boxes, nine different glowing abstract symbols floating above it."
+    },
+    "tents": {
+      "title": "Tents",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A forest campsite at dusk seen from a hill, bright canvas tents each pitched beside its own pine tree, campfire smoke rising."
+    },
+    "towers": {
+      "title": "Towers",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A skyline of stone towers of stepped heights on a square island, a watchman counting how many he can see from the shore, taller ones hiding the rest."
+    },
+    "tracks": {
+      "title": "Tracks",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A steam locomotive on a single winding track crossing a patchwork countryside from one edge to another, track layers working ahead of it."
+    },
+    "twiddle": {
+      "title": "Twiddle",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Four square tiles spinning together as a block like a turntable inside a larger grid, concentric motion rings, a hand giving it a twist."
+    },
+    "undead": {
+      "title": "Undead",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A haunted hall of tall gilt mirrors with a pale translucent ghost and a green shambling zombie; a large caped vampire in the foreground casts no reflection, and his raised arm and sweeping red-lined cape extend well beyond the top and right edges of the frame; beams of light bounce diagonally between the mirrors."
+    },
+    "unequal": {
+      "title": "Unequal",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "Stone pillars of different heights in a square courtyard with giant greater-than chevrons carved into the ground between them, a sage comparing two."
+    },
+    "unruly": {
+      "title": "Unruly",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A checker-like board of black and white tiles in perfect balance on a pair of scales, a referee stopping three of one colour lining up."
+    },
+    "untangle": {
+      "title": "Untangle",
+      "variant": "transparent",
+      "colour": null,
+      "subject": "A hopelessly knotted web of glowing strings between bright nodes, two hands pulling nodes apart until no strings cross, deep space behind."
+    }
+  }
+}
