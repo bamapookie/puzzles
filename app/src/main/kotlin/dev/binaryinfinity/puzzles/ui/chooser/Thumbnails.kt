@@ -15,7 +15,26 @@ import dev.binaryinfinity.puzzles.ui.theme.BasePalette
  * current theme and with what the puzzle really looks like.
  */
 object Thumbnails {
-    private val cache = LruCache<String, Bitmap>(96)
+    /**
+     * The pictures kept, counted in kilobytes rather than in pictures: on
+     * a tablet one picture is several megabytes, and forty puzzles in two
+     * themes would otherwise be most of the app's memory. An eighth of
+     * the heap, and never more than [MAX_CACHE_KB], holds a screenful
+     * or two; the rest are drawn again when scrolled back to.
+     */
+    private val cache = object : LruCache<String, Bitmap>(
+        (Runtime.getRuntime().maxMemory() / 1024 / 8).coerceAtMost(MAX_CACHE_KB).toInt(),
+    ) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount / 1024 + 1
+    }
+
+    private const val MAX_CACHE_KB = 48L * 1024
+
+    /**
+     * Forgets every picture, for when the app has left the screen. They
+     * are not recycled: the chooser may still be showing some of them.
+     */
+    fun trim() = cache.evictAll()
 
     /** Must be called on the main thread. */
     fun render(store: SaveStore, puzzleId: String, sizePx: Int, theme: BasePalette): Bitmap? {

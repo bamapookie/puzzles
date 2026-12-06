@@ -1,7 +1,9 @@
 package dev.binaryinfinity.puzzles.ui.game
 
 import android.annotation.SuppressLint
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -700,12 +702,39 @@ class PuzzleView(context: Context) : View(context) {
         Choreographer.getInstance().removeFrameCallback(frameCallback)
     }
 
+    /**
+     * Lets go of the minimap's picture when the app leaves the screen.
+     * The board's own picture stays: the puzzle only draws what changed,
+     * and the app should come back exactly as it was left.
+     */
+    private val memoryCallbacks = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+            minimap?.recycle()
+            minimap = null
+            minimapStale = true
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        context.registerComponentCallbacks(memoryCallbacks)
         resumeTimer()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // The picture may have been let go while the app was away.
+        if (visibility == VISIBLE && minimap == null && minimapShowing()) scheduleMinimap()
+    }
+
     override fun onDetachedFromWindow() {
+        context.unregisterComponentCallbacks(memoryCallbacks)
         stopTimer()
         cancelTouch()
         super.onDetachedFromWindow()
