@@ -59,7 +59,7 @@ jobs:
       - name: Native libraries are laid out for 16 KB pages
         run: tools/check_page_size.sh app/build/outputs/apk/release/*.apk
       - name: Sizes
-        run: tools/report_sizes.sh app/build/outputs >> "$GITHUB_STEP_SUMMARY"
+        run: tools/report_sizes.sh app/build/outputs | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: puzzles-debug-apk
