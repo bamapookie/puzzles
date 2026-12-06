@@ -47,7 +47,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Rust toolchain with the Android targets
         run: rustup toolchain install
       - name: Assemble and unit test
@@ -83,7 +83,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Rust toolchain with the Android targets
         run: rustup toolchain install
       - name: Enable KVM
