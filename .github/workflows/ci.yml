@@ -60,12 +60,12 @@ jobs:
         run: tools/check_page_size.sh app/build/outputs/apk/release/*.apk
       - name: Sizes
         run: tools/report_sizes.sh app/build/outputs | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: puzzles-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: ${{ github.event_name == 'pull_request' && 14 || 90 }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: lint-report
@@ -109,7 +109,7 @@ jobs:
             adb pull /sdcard/Android/data/dev.binaryinfinity.puzzles.debug/files/screenshots screenshots || true
             adb logcat -d > logcat.txt || true
             grep -q "^OK (" instrument.log || { echo "::group::Crash log"; adb logcat -d -b crash | grep -v -E "libart.so|<anonymous|\.[ov]dex|\.jar" | cut -c1-300 | head -n 150; grep -E "JNI DETECTED|libc    :|TestRunner" logcat.txt | cut -c1-300 | tail -n 60; echo "::endgroup::"; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: device-results
