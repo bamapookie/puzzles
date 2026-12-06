@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -113,12 +112,6 @@ android {
             // libpuzzlesgen.so; it must be extracted to disk to be run.
             useLegacyPackaging = true
         }
-    }
-
-    sourceSets {
-        getByName("main").kotlin.srcDir("src/main/kotlin")
-        getByName("test").kotlin.srcDir("src/test/kotlin")
-        getByName("androidTest").kotlin.srcDir("src/androidTest/kotlin")
     }
 }
 
