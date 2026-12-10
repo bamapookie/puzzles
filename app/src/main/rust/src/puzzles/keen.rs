@@ -1765,6 +1765,77 @@ fn outline_block_structure(dr: &mut Drawing, ds: &DrawState, clues: &Clues, ink:
 
 crate::export_game!(keen, Keen);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the sums are marked.
+// A tick lands in every cage, one after another, and then a gold star
+// is stamped on the work.
+
+use crate::celebrate as party;
+
+const SCENE_MARKING: f32 = 2.0;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_MARKING + 1.4
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    let w = state.par.w;
+    if ts < 6.0 {
+        return;
+    }
+    let clues = &state.clues;
+    let cages = (0..(w * w) as usize).filter(|&i| clues.root[i] == i).count().max(1) as f32;
+    let mut nth = 0.0;
+    for i in 0..(w * w) as usize {
+        if clues.root[i] != i {
+            continue;
+        }
+        let at = SCENE_MARKING * nth / cages;
+        nth += 1.0;
+        if t < at {
+            continue;
+        }
+        // The tick goes in the last square of the cage, clear of the
+        // clue in the first, at the bottom right.
+        let last = (0..(w * w) as usize).rev().find(|&j| clues.root[j] == i).unwrap_or(i);
+        let (x, y) = ((last as i32 % w), (last as i32 / w));
+        let land = party::ease_out(party::phase(t, at, at + 0.18));
+        let big = ts * (0.34 + 0.3 * (1.0 - land));
+        let (cx, cy) = (ds.coord(x) as f32 + ts * 0.72, ds.coord(y) as f32 + ts * 0.74);
+        let thick = (ts / 9.0).max(1.5);
+        dr.thick_line(thick, cx - big * 0.5, cy, cx - big * 0.15, cy + big * 0.35, party::GREEN);
+        dr.thick_line(thick, cx - big * 0.15, cy + big * 0.35, cx + big * 0.5, cy - big * 0.45, party::GREEN);
+    }
+
+    // The star comes down large, turning, and settles in the corner.
+    let side = w as f32 * ts;
+    let (mid, corner) = (ds.coord(0) as f32 + side / 2.0, ds.coord(0) as f32 + side - ts * 0.55);
+    let stamp = party::phase(t, SCENE_MARKING, SCENE_MARKING + 0.35);
+    if stamp > 0.0 {
+        let settle = party::ease_out(party::phase(t, SCENE_MARKING + 0.7, SCENE_MARKING + 1.2));
+        let r = side * (0.9 - 0.52 * party::ease_out(stamp)) * (1.0 - settle) + ts * 0.5 * settle;
+        let c = mid + (corner - mid) * settle;
+        let turn = party::TURN * 0.2 * (1.0 - party::ease_out(stamp));
+        party::star(dr, c, c, r * 1.08, turn, party::ORANGE);
+        party::star(dr, c, c, r, turn, party::GOLD);
+        party::burst(
+            dr,
+            mid,
+            mid,
+            side * 0.6,
+            party::phase(t, SCENE_MARKING + 0.3, SCENE_MARKING + 1.1),
+            22,
+            5,
+            party::GOLD,
+        );
+    }
+    let size = w * ds.tilesize + 2 * ds.border();
+    dr.update(0, 0, size, size);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Keen", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4109,9 +4109,10 @@ mod tests {
         let before = s.transcript().len();
         s.key(-1, -1, crate::ffi::APP_PARTY);
         assert!(party(&s.transcript()[before..]));
-        let flood =
-            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == c"Flood").unwrap();
-        let mut s = Session::new(flood, None, "celebrate");
+        let plain =
+            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == c"Flip").unwrap();
+        assert!(crate::celebrate::scene_for(c"Flip").is_none(), "pick a puzzle that has no scene yet");
+        let mut s = Session::new(plain, None, "celebrate");
         s.fit(300, 300, true, 1.0);
         let before = s.transcript().len();
         s.key(-1, -1, crate::ffi::APP_PARTY);
@@ -4176,9 +4177,11 @@ mod tests {
         };
         let (short, long) = (frames(false), frames(true));
         // The harness moves time on 0.04 seconds at a go. The slowed one
-        // also has the last fill spreading before it, in at most 0.4 s.
+        // also has the last fill spreading before it, in at most 0.4 s,
+        // and the celebration after it, for as long as the harness lets
+        // time run on.
         assert!((7..=9).contains(&short), "{short}");
-        assert!((26..=38).contains(&long), "{long}");
+        assert!(long >= 26, "{long}");
     }
 
     #[test]

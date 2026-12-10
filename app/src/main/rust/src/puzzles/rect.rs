@@ -2335,6 +2335,85 @@ fn scan_rect(s: &[u8]) -> Option<(i32, i32, i32, i32)> {
 
 crate::export_game!(rect, Rectangles);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): every rectangle is
+// a parcel. Each is tied up in turn with a ribbon and a bow.
+
+use crate::celebrate as party;
+
+/// Each rectangle of the finished game: its top left square and size.
+fn scene_parcels(state: &State) -> Vec<(i32, i32, i32, i32)> {
+    let mut parcels = Vec::new();
+    for y in 0..state.h {
+        for x in 0..state.w {
+            let left = !state.vrange(x, y) || state.vedge[state.at(x, y)] != 0;
+            let top = !state.hrange(x, y) || state.hedge[state.at(x, y)] != 0;
+            if !(left && top) {
+                continue;
+            }
+            let (mut rw, mut rh) = (1, 1);
+            while x + rw < state.w && state.vedge[state.at(x + rw, y)] == 0 {
+                rw += 1;
+            }
+            while y + rh < state.h && state.hedge[state.at(x, y + rh)] == 0 {
+                rh += 1;
+            }
+            parcels.push((x, y, rw, rh));
+        }
+    }
+    parcels
+}
+
+const SCENE_WRAPPING: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_WRAPPING + 1.0
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    if ts < 6.0 {
+        return;
+    }
+    let parcels = scene_parcels(state);
+    let count = parcels.len().max(1) as f32;
+    const RIBBONS: [i32; 5] = [party::RED, party::BLUE, party::PURPLE, party::GREEN, party::ORANGE];
+    let thick = (ts / 6.0).max(2.0);
+    for (k, &(x, y, rw, rh)) in parcels.iter().enumerate() {
+        let at = SCENE_WRAPPING * k as f32 / count;
+        if t < at {
+            continue;
+        }
+        let colour = RIBBONS[(x as usize * 3 + y as usize * 5 + k) % RIBBONS.len()];
+        let (left, top) = (ds.coord(x) as f32, ds.coord(y) as f32);
+        let (w, h) = (rw as f32 * ts, rh as f32 * ts);
+        // The ribbons go round a third of the way in, clear of the
+        // number where they can be, and cross under the bow.
+        let (cx, cy) = (left + (w * 0.3).max(ts * 0.3), top + (h * 0.3).max(ts * 0.3));
+        let pull = party::ease_out(party::phase(t, at, at + 0.3));
+        dr.thick_line(thick, left + 1.0, cy, left + 1.0 + (w - 2.0) * pull, cy, colour);
+        dr.thick_line(thick, cx, top + 1.0, cx, top + 1.0 + (h - 2.0) * pull, colour);
+        // The bow pops out once the ribbons are tight.
+        let tie = party::ease_out(party::phase(t, at + 0.25, at + 0.45));
+        if tie > 0.0 {
+            let big = ts * 0.42 * (tie + 0.25 * party::sin(party::TURN * 0.5 * tie));
+            for side in [-1.0f32, 1.0] {
+                let ear = [(0.0, 0.0), (side * 0.9, -0.5), (side * 1.0, 0.0), (side * 0.9, 0.5)];
+                party::shape(dr, cx, cy, big, 0.0, &ear, colour, party::BLACK);
+                let tail = [(0.0, 0.0), (side * 0.25, 1.0), (side * 0.6, 0.85)];
+                party::shape(dr, cx, cy, big, 0.0, &tail, colour, party::BLACK);
+            }
+            dr.circle(cx as i32, cy as i32, (big * 0.28).max(1.0) as i32, party::GOLD, party::BLACK);
+        }
+    }
+    // Done up: a sprinkle over the lot.
+    let (bw, bh) = (state.w as f32 * ts, state.h as f32 * ts);
+    party::confetti(dr, BORDER as f32, BORDER as f32, bw, bh, t - SCENE_WRAPPING, 0.4, 1.0, 60, 4);
+    dr.update(0, 0, state.w * ds.tilesize + 2 * BORDER + 1, state.h * ds.tilesize + 2 * BORDER + 1);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Rectangles", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;
