@@ -3849,6 +3849,11 @@ mod tests {
             let mut s = Session::new(game, params.as_deref(), "party");
             s.key(-1, -1, crate::ffi::APP_LOOK);
             s.fit(side, side, true, 1.0);
+            if name == "mines" {
+                // Mines has no mines until a square is opened.
+                s.key(side / 2, side / 2, crate::ffi::LEFT_BUTTON);
+                s.key(side / 2, side / 2, crate::ffi::LEFT_RELEASE);
+            }
             s.solve();
             s.key(-1, -1, crate::ffi::APP_PARTY);
             // Each key the harness is sent lets time run on for a while:

@@ -3955,22 +3955,9 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32)
     if route.len() < 2 || tile < 6.0 {
         return;
     }
-    // How far along the route each point is.
-    let mut along = vec![0.0f32; route.len()];
-    for i in 1..route.len() {
-        let (dx, dy) = (route[i].0 - route[i - 1].0, route[i].1 - route[i - 1].1);
-        along[i] = along[i - 1] + unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 };
-    }
-    let total = along[route.len() - 1];
-    // Where something `s` along the route is, and which way it faces.
-    let place = |s: f32| {
-        let s = s.clamp(0.0, total);
-        let i = (1..route.len() - 1).find(|&i| along[i] >= s).unwrap_or(route.len() - 1);
-        let (a, b) = (route[i - 1], route[i]);
-        let f = if along[i] > along[i - 1] { (s - along[i - 1]) / (along[i] - along[i - 1]) } else { 0.0 };
-        let angle = unsafe { crate::sys::atan2((b.1 - a.1) as f64, (b.0 - a.0) as f64) as f32 };
-        (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f, angle)
-    };
+    let path = party::Path::new(route);
+    let total = path.total();
+    let place = |s: f32| path.place(s);
 
     // The engine pulls two wagons; it leaves the first square as the
     // scene begins and stops in the last, its run eased at both ends.

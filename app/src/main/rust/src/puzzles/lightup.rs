@@ -2510,6 +2510,87 @@ impl Game for Lightup {
 
 crate::export_game!(lightup, Lightup);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): every bulb flares,
+// its light runs off down the corridors as far as the walls, and moths
+// come to circle the bulbs.
+
+use crate::celebrate as party;
+
+fn scene_length(_state: &State) -> f32 {
+    3.4
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    if ts < 6.0 {
+        return;
+    }
+    let centre = |x: i32, y: i32| (ds.coord(x) as f32 + ts / 2.0, ds.coord(y) as f32 + ts / 2.0);
+    let flag = |x: i32, y: i32| state.flags[(y * state.w + x) as usize];
+    let mut nth = 0u32;
+    for y in 0..state.h {
+        for x in 0..state.w {
+            if flag(x, y) & F_LIGHT == 0 {
+                continue;
+            }
+            let seed = (y * state.w + x) as u32;
+            let (cx, cy) = centre(x, y);
+            // The bulbs come on in a ripple from the top left corner.
+            let on = 0.05 * (x + y) as f32;
+            let since = t - on;
+            if since < 0.0 {
+                continue;
+            }
+            // Light runs down each corridor: three beads, one after another.
+            for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+                let mut run = 0;
+                let (mut px, mut py) = (x + dx, y + dy);
+                while px >= 0 && py >= 0 && px < state.w && py < state.h && flag(px, py) & F_BLACK == 0 {
+                    run += 1;
+                    px += dx;
+                    py += dy;
+                }
+                if run == 0 {
+                    continue;
+                }
+                let far = run as f32 * ts;
+                for bead in 0..3 {
+                    let s = (since - 0.25 * bead as f32) * ts * 7.0;
+                    if s > 0.0 && s < far {
+                        let r = (ts * 0.13 * (1.0 - 0.6 * s / far)).max(1.0);
+                        let (bx, by) = (cx + dx as f32 * s, cy + dy as f32 * s);
+                        dr.circle(bx as i32, by as i32, r as i32, party::WHITE, party::ORANGE);
+                    }
+                }
+            }
+            // The flare: rays that open and close, twice.
+            let flare = party::phase(since % 1.3, 0.0, 0.7);
+            party::glint(dr, cx, cy, ts * 0.85, flare, party::WHITE);
+            party::burst(dr, cx, cy, ts * 0.9, party::phase(since, 0.0, 0.6), 8, seed, party::GOLD);
+
+            // A moth for every other bulb, flying in from outside and round.
+            nth += 1;
+            if nth % 2 == 1 && t > 1.0 {
+                let arrive = party::ease_out(party::phase(t, 1.0 + 0.3 * party::chance(seed, 3), 2.2));
+                let a = party::TURN * (t * 0.9 + party::chance(seed, 4));
+                let orbit = ts * (0.45 + 1.6 * (1.0 - arrive));
+                let (mx, my) = (cx + orbit * party::cos(a), cy + orbit * party::sin(a));
+                let flap = 0.25 + 0.2 * party::sin(party::TURN * t * 9.0);
+                let size = ts * 0.2;
+                for side in [-1.0f32, 1.0] {
+                    let wing = [(0.0, 0.0), (side * 1.0, -flap * 2.0), (side * 0.9, flap)];
+                    party::shape(dr, mx, my, size, a + party::TURN / 4.0, &wing, party::PALE, party::GREY);
+                }
+                dr.circle(mx as i32, my as i32, (size * 0.22).max(1.0) as i32, party::WOOD, party::WOOD);
+            }
+        }
+    }
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.border(), state.h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Light Up", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

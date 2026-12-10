@@ -77,8 +77,17 @@ macro_rules! scene {
 }
 
 /// Every puzzle that has a scene.
-static SCENES: &[&Scene] =
-    &[&crate::puzzles::net::SCENE, &crate::puzzles::tracks::SCENE, &crate::puzzles::undead::SCENE];
+static SCENES: &[&Scene] = &[
+    &crate::puzzles::lightup::SCENE,
+    &crate::puzzles::mines::SCENE,
+    &crate::puzzles::net::SCENE,
+    &crate::puzzles::pearl::SCENE,
+    &crate::puzzles::samegame::SCENE,
+    &crate::puzzles::tents::SCENE,
+    &crate::puzzles::towers::SCENE,
+    &crate::puzzles::tracks::SCENE,
+    &crate::puzzles::undead::SCENE,
+];
 
 /// The scene of the puzzle called `name`, if it has one.
 pub fn scene_for(name: &CStr) -> Option<&'static Scene> {
@@ -249,4 +258,97 @@ pub fn confetti(
         let a = TURN * (p * 3.0 + chance(seed, i + 400));
         shape(dr, px, py, size, a, &[(-1.0, -0.5), (1.0, -0.5), (1.0, 0.5), (-1.0, 0.5)], colour, colour);
     }
+}
+
+/// A way across the board for something to travel: straight runs from
+/// each point to the next.
+pub struct Path {
+    points: alloc::vec::Vec<(f32, f32)>,
+    /// How far along the path each point is.
+    along: alloc::vec::Vec<f32>,
+}
+
+impl Path {
+    pub fn new(points: alloc::vec::Vec<(f32, f32)>) -> Path {
+        let mut along = alloc::vec![0.0f32; points.len()];
+        for i in 1..points.len() {
+            let (dx, dy) = (points[i].0 - points[i - 1].0, points[i].1 - points[i - 1].1);
+            along[i] = along[i - 1] + unsafe { sys::sqrt((dx * dx + dy * dy) as f64) as f32 };
+        }
+        Path { points, along }
+    }
+
+    /// Whether there is nowhere to go.
+    pub fn is_empty(&self) -> bool {
+        self.points.len() < 2
+    }
+
+    /// The length of the whole path.
+    pub fn total(&self) -> f32 {
+        self.along.last().copied().unwrap_or(0.0)
+    }
+
+    /// Where something `s` along the path is, and the angle it faces.
+    pub fn place(&self, s: f32) -> (f32, f32, f32) {
+        let n = self.points.len();
+        if n < 2 {
+            let (x, y) = self.points.first().copied().unwrap_or((0.0, 0.0));
+            return (x, y, 0.0);
+        }
+        let s = s.clamp(0.0, self.total());
+        let i = (1..n - 1).find(|&i| self.along[i] >= s).unwrap_or(n - 1);
+        let (a, b) = (self.points[i - 1], self.points[i]);
+        let span = self.along[i] - self.along[i - 1];
+        let f = if span > 0.0 { (s - self.along[i - 1]) / span } else { 0.0 };
+        let angle = unsafe { sys::atan2((b.1 - a.1) as f64, (b.0 - a.0) as f64) as f32 };
+        (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f, angle)
+    }
+}
+
+/// A twinkle at (`cx`, `cy`): four thin rays that open to `r` and close
+/// again as `p` goes from 0 to 1.
+pub fn glint(dr: &mut Drawing, cx: f32, cy: f32, r: f32, p: f32, colour: i32) {
+    if p <= 0.0 || p >= 1.0 {
+        return;
+    }
+    let reach = r * (1.0 - (2.0 * p - 1.0) * (2.0 * p - 1.0));
+    const RAYS: [(f32, f32); 8] = [
+        (0.0, -1.0),
+        (0.16, -0.16),
+        (1.0, 0.0),
+        (0.16, 0.16),
+        (0.0, 1.0),
+        (-0.16, 0.16),
+        (-1.0, 0.0),
+        (-0.16, -0.16),
+    ];
+    if reach >= 1.5 {
+        shape(dr, cx, cy, reach, 0.0, &RAYS, colour, colour);
+    }
+}
+
+/// A flame standing on (`cx`, `base`), `size` tall: it flickers with `t`.
+pub fn flame(dr: &mut Drawing, cx: f32, base: f32, size: f32, t: f32, seed: u32) {
+    let lick = 0.12 * sin(TURN * (t * 3.1 + chance(seed, 0)));
+    let tall = 0.85 + 0.15 * sin(TURN * (t * 4.3 + chance(seed, 1)));
+    let outer =
+        [(-0.38, 0.0), (-0.42, -0.35), (-0.12, -0.55), (lick, -tall), (0.2, -0.5), (0.42, -0.3), (0.36, 0.0)];
+    shape(dr, cx, base, size, 0.0, &outer, ORANGE, ORANGE);
+    let inner = [(-0.2, 0.0), (-0.2, -0.25), (lick * 0.5, -tall * 0.55), (0.2, -0.22), (0.18, 0.0)];
+    shape(dr, cx, base, size, 0.0, &inner, GOLD, GOLD);
+}
+
+/// A crescent moon about (`cx`, `cy`), `r` in radius, its horns to the
+/// right.
+pub fn crescent(dr: &mut Drawing, cx: f32, cy: f32, r: f32, colour: i32) {
+    let mut points = [(0.0, 0.0); 22];
+    for i in 0..11 {
+        // Round the outside from the top horn to the bottom one, and
+        // back up a shallower curve inside.
+        let a = TURN * (0.2 + 0.6 * i as f32 / 10.0);
+        points[i] = (cos(a), sin(a));
+        let b = TURN * (0.7 - 0.4 * i as f32 / 10.0);
+        points[11 + i] = (0.6 + 0.992 * cos(b), 0.992 * sin(b));
+    }
+    shape(dr, cx, cy, r, 0.0, &points, colour, colour);
 }

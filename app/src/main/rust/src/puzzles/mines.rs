@@ -2718,6 +2718,61 @@ impl Game for Mines {
 
 crate::export_game!(mines, Mines);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the mines, all found
+// and flagged, are set off safely, one after another, as fireworks.
+
+use crate::celebrate as party;
+
+/// The time over which the mines go off, and how long each one takes.
+const SCENE_SPREAD: f32 = 2.0;
+const SCENE_BANG: f32 = 0.9;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SPREAD + SCENE_BANG
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    if ts < 4.0 {
+        return;
+    }
+    // (After Solve the mines are shown, not flagged: those count too.)
+    let mine = |v: i8| v == FLAGGED || v == MINE_SHOWN;
+    let count = state.grid.iter().filter(|&&v| mine(v)).count().max(1) as f32;
+    // On a board with a great many mines each one makes a smaller show.
+    let reach = ts * if count > 60.0 { 1.3 } else { 1.9 };
+    for y in 0..state.h {
+        for x in 0..state.w {
+            if !mine(state.at(x, y)) {
+                continue;
+            }
+            let seed = (y * state.w + x) as u32;
+            let p = party::phase(
+                t,
+                SCENE_SPREAD * party::chance(seed, 7),
+                SCENE_SPREAD * party::chance(seed, 7) + SCENE_BANG,
+            );
+            if p <= 0.0 || p >= 1.0 {
+                continue;
+            }
+            let cx = (BORDER + x * ds.tilesize) as f32 + ts / 2.0;
+            let cy = (BORDER + y * ds.tilesize) as f32 + ts / 2.0;
+            let colour = party::BRIGHT[(party::chance(seed, 8) * 8.0) as usize % 8];
+            // A white flash as it goes, then the sparks.
+            if p < 0.18 {
+                let r = ts * 0.5 * (1.0 - p / 0.18);
+                dr.circle(cx as i32, cy as i32, r as i32, party::WHITE, party::WHITE);
+            }
+            party::burst(dr, cx, cy, reach, p, 12, seed, colour);
+            party::burst(dr, cx, cy, reach * 0.55, p, 7, seed + 1000, party::GOLD);
+        }
+    }
+    dr.update(0, 0, 2 * BORDER + state.w * ds.tilesize, 2 * BORDER + state.h * ds.tilesize);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Mines", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

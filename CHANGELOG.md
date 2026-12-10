@@ -22,7 +22,10 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
 - Longer endings, a spreading fill in Flood and falling squares in Same Game.
 - Celebrations when a game is finished by play, themed after the puzzle: the sun rises on Undead's
   monsters, the power comes on in Net and its "no connection" beast runs off, and a steam train runs
-  the finished line in Tracks. More to follow.
+  the finished line in Tracks. Mines sets its flagged mines off as fireworks, Same Game rains
+  confetti, Tents lights a fire by every tent under a rising moon, Light Up's bulbs flare and draw
+  moths, a gleam runs round Pearl's necklace, and rockets go up from Towers' tallest roofs. More to
+  follow.
 - A refreshed look: softer colours in the light and dark themes, flat rounded tiles in place of
   bevels (Fifteen, Sixteen, Twiddle, Mines, Inertia, Pegs), rounded borders, and lines that grow
   heavier as the squares grow.

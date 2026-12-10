@@ -2154,6 +2154,106 @@ impl Game for Tents {
 
 crate::export_game!(tents, Tents);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): evening at the camp
+// site. The moon comes up, a fire is lit in front of every tent with its
+// smoke drifting off, and the fireflies come out.
+
+use crate::celebrate as party;
+
+fn scene_length(_state: &State) -> f32 {
+    3.6
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    if ts < 6.0 {
+        return;
+    }
+    let (w, h) = (state.w as f32 * ts, state.h as f32 * ts);
+    let (x0, y0) = (ds.coord(0) as f32, ds.coord(0) as f32);
+
+    // The moon climbs up the right-hand side and across, a crescent.
+    let up = party::ease_out(party::phase(t, 0.0, 2.2));
+    let r = ts * 0.42;
+    let mx = x0 + w - ts * 0.6 - w * 0.25 * up;
+    let my = y0 + h * 0.5 - (h * 0.5 - ts * 0.6) * up;
+    party::crescent(dr, mx, my, r, party::GOLD);
+    for k in 0..6u32 {
+        let at = 0.5 + 0.35 * k as f32;
+        let sx = x0 + w * party::chance(k, 31);
+        let sy = y0 + h * 0.45 * party::chance(k, 32);
+        let twinkle = party::phase(t, at, at + 0.9);
+        party::glint(dr, sx, sy, ts * 0.3, twinkle, party::GOLD);
+    }
+
+    // The fires are lit one after another, the first tents first.
+    let count = state.grid.iter().filter(|&&v| v == TENT).count().max(1) as f32;
+    let mut nth = 0.0;
+    for y in 0..state.h {
+        for x in 0..state.w {
+            if state.grid[(y * state.w + x) as usize] != TENT {
+                continue;
+            }
+            let lit = 0.3 + 1.5 * nth / count;
+            nth += 1.0;
+            if t < lit {
+                continue;
+            }
+            let seed = (y * state.w + x) as u32;
+            let cx = ds.coord(x) as f32 + ts * 0.5;
+            let base = ds.coord(y) as f32 + ts * 0.97;
+            // Smoke, a new puff every so often, each drifting up.
+            let since = t - lit;
+            let last = (since / 0.5) as i32;
+            for k in (last - 2).max(0)..=last {
+                let age = (since - k as f32 * 0.5) / 1.4;
+                let drift = ts * 0.5 * age;
+                party::puff(
+                    dr,
+                    cx + drift * 0.4,
+                    base - ts * 0.4 - drift,
+                    ts * 0.6,
+                    age,
+                    seed + k as u32,
+                    party::PALE,
+                );
+            }
+            // Two logs and the flame, which catches and grows.
+            let log = (ts / 12.0).max(1.0);
+            dr.thick_line(log, cx - ts * 0.2, base, cx + ts * 0.2, base - ts * 0.08, party::WOOD);
+            dr.thick_line(log, cx - ts * 0.2, base - ts * 0.08, cx + ts * 0.2, base, party::WOOD);
+            let grown = party::ease_out(party::phase(since, 0.0, 0.4));
+            party::flame(dr, cx, base - ts * 0.03, ts * 0.42 * grown, t, seed);
+        }
+    }
+
+    // Fireflies wander about and wink.
+    let flies = ((state.w * state.h) as u32 / 4).clamp(6, 60);
+    for k in 0..flies {
+        let out = 1.2 + 1.5 * party::chance(k, 41);
+        if t < out {
+            continue;
+        }
+        let since = t - out;
+        let fx = x0
+            + w * party::chance(k, 42)
+            + ts * 0.5 * party::sin(party::TURN * (since * 0.4 + party::chance(k, 43)));
+        let fy = y0
+            + h * party::chance(k, 44)
+            + ts * 0.4 * party::cos(party::TURN * (since * 0.3 + party::chance(k, 45)));
+        let wink = party::sin(party::TURN * (since * 1.1 + party::chance(k, 46)));
+        if wink > -0.3 {
+            let r = (ts * 0.07 * (1.0 + wink)).max(1.0);
+            dr.circle(fx as i32, fy as i32, (r * 1.8) as i32, party::GOLD, party::GOLD);
+            dr.circle(fx as i32, fy as i32, r as i32, party::WHITE, party::WHITE);
+        }
+    }
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.tilesize, state.h * ds.tilesize + 2 * ds.tilesize);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Tents", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;
