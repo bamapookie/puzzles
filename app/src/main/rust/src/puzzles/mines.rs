@@ -1661,15 +1661,21 @@ fn draw_tile(dr: &mut Drawing, ts: i32, x: i32, y: i32, mut v: i32, mut bg: i32)
             dr.line(x, y, x, y + ts - 1, COL_LOWLIGHT);
         } else {
             // Draw highlights to indicate the square is covered.
-            let mut coords = [x + ts - 1, y + ts - 1, x + ts - 1, y, x, y + ts - 1];
-            dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
+            if dr.modern() {
+                // The app's look: a flat tile, lighter than the board.
+                let face = if bg == COL_BACKGROUND { COL_HIGHLIGHT } else { bg };
+                dr.tile(x, y, ts, ts, face, COL_LOWLIGHT, COL_BACKGROUND2);
+            } else {
+                let mut coords = [x + ts - 1, y + ts - 1, x + ts - 1, y, x, y + ts - 1];
+                dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
 
-            coords[0] = x;
-            coords[1] = y;
-            dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
+                coords[0] = x;
+                coords[1] = y;
+                dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
 
-            let hw = highlight_width(ts);
-            dr.rect(x + hw, y + hw, ts - 2 * hw, ts - 2 * hw, bg);
+                let hw = highlight_width(ts);
+                dr.rect(x + hw, y + hw, ts - 2 * hw, ts - 2 * hw, bg);
+            }
         }
 
         if v == -1 {
@@ -2546,11 +2552,17 @@ impl Game for Mines {
             coords[9] = coord(state.h) + OUTER_HIGHLIGHT_WIDTH - 1;
             coords[6] = coords[8] + ts;
             coords[7] = coords[9] - ts;
-            dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
+            if dr.modern() {
+                // The app's look: a rounded outline in place of the recess.
+                let (at, hw) = (coord(0) - OUTER_HIGHLIGHT_WIDTH, OUTER_HIGHLIGHT_WIDTH);
+                dr.frame(at, at, state.w * ts + 2 * hw, state.h * ts + 2 * hw, hw, COL_LOWLIGHT);
+            } else {
+                dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
 
-            coords[1] = coord(0) - OUTER_HIGHLIGHT_WIDTH;
-            coords[0] = coord(0) - OUTER_HIGHLIGHT_WIDTH;
-            dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
+                coords[1] = coord(0) - OUTER_HIGHLIGHT_WIDTH;
+                coords[0] = coord(0) - OUTER_HIGHLIGHT_WIDTH;
+                dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
+            }
 
             ds.started = true;
         }

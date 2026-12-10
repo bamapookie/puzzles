@@ -1330,11 +1330,24 @@ impl Game for SameGame {
             coords[9] = ds.coord(h) + HIGHLIGHT_WIDTH - 1 - tile_gap;
             coords[6] = coords[8] + tile_size;
             coords[7] = coords[9] - tile_size;
-            dr.polygon(&coords, COL_HIGHLIGHT as i32, COL_HIGHLIGHT as i32);
+            if dr.modern() {
+                // The app's look: a rounded outline in place of the recess.
+                let at = ds.coord(0) - HIGHLIGHT_WIDTH;
+                dr.frame(
+                    at,
+                    at,
+                    coords[0] - at + 1,
+                    coords[1] - at + 1,
+                    HIGHLIGHT_WIDTH,
+                    COL_LOWLIGHT as i32,
+                );
+            } else {
+                dr.polygon(&coords, COL_HIGHLIGHT as i32, COL_HIGHLIGHT as i32);
 
-            coords[1] = ds.coord(0) - HIGHLIGHT_WIDTH;
-            coords[0] = ds.coord(0) - HIGHLIGHT_WIDTH;
-            dr.polygon(&coords, COL_LOWLIGHT as i32, COL_LOWLIGHT as i32);
+                coords[1] = ds.coord(0) - HIGHLIGHT_WIDTH;
+                coords[0] = ds.coord(0) - HIGHLIGHT_WIDTH;
+                dr.polygon(&coords, COL_LOWLIGHT as i32, COL_LOWLIGHT as i32);
+            }
 
             ds.started = true;
         }

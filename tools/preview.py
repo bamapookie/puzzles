@@ -122,11 +122,17 @@ class Painter:
                 self.commit(layer)
         elif name == "thickline":
             t = float(words[1]) * s
-            x1, y1, x2, y2 = (float(v) * s for v in words[2:6])
+            # Half a pixel on, and with round ends, as the app draws it.
+            x1, y1, x2, y2 = (float(v) * s + s / 2 for v in words[2:6])
             fill = self.col(words[6])
             if fill:
                 layer, d = self.target()
-                d.line((x1, y1, x2, y2), fill=fill, width=max(1, round(t)))
+                width = max(1, round(t))
+                d.line((x1, y1, x2, y2), fill=fill, width=width)
+                if width > s:
+                    r = width / 2
+                    for cx, cy in ((x1, y1), (x2, y2)):
+                        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
                 self.commit(layer)
         elif name in ("poly", "thickpoly"):
             if name == "thickpoly":

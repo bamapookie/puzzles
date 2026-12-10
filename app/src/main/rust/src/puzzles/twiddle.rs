@@ -230,59 +230,97 @@ fn draw_tile(
         None => normal,
     };
 
-    // The centre point is common to all sides.
-    coords[4] = x + ts / 2;
-    coords[5] = y + ts / 2;
-    rotate(&mut coords[4..], rot);
-
-    // Right side.
-    coords[0] = x + ts - 1;
-    coords[1] = y + ts - 1;
-    rotate(&mut coords[0..], rot);
-    coords[2] = x + ts - 1;
-    coords[3] = y;
-    rotate(&mut coords[2..], rot);
-    let colour = edge(|r| r.rc, CUR_RIGHT, COL_LOWCURSOR, COL_LOWLIGHT);
-    dr.polygon(&coords[..6], colour, colour);
-
-    // Bottom side.
-    coords[2] = x;
-    coords[3] = y + ts - 1;
-    rotate(&mut coords[2..], rot);
-    let colour = edge(|r| r.bc, CUR_BOTTOM, COL_LOWCURSOR, COL_LOWLIGHT);
-    dr.polygon(&coords[..6], colour, colour);
-
-    // Left side.
-    coords[0] = x;
-    coords[1] = y;
-    rotate(&mut coords[0..], rot);
-    let colour = edge(|r| r.lc, CUR_LEFT, COL_HIGHCURSOR, COL_HIGHLIGHT);
-    dr.polygon(&coords[..6], colour, colour);
-
-    // Top side.
-    coords[2] = x + ts - 1;
-    coords[3] = y;
-    rotate(&mut coords[2..], rot);
-    let colour = edge(|r| r.tc, CUR_TOP, COL_HIGHCURSOR, COL_HIGHLIGHT);
-    dr.polygon(&coords[..6], colour, colour);
-
-    // Now the main blank area in the centre of the tile.
-    if rot.is_some() {
-        coords[0] = x + hw;
-        coords[1] = y + hw;
-        rotate(&mut coords[0..], rot);
-        coords[2] = x + hw;
-        coords[3] = y + ts - 1 - hw;
-        rotate(&mut coords[2..], rot);
-        coords[4] = x + ts - 1 - hw;
-        coords[5] = y + ts - 1 - hw;
-        rotate(&mut coords[4..], rot);
-        coords[6] = x + ts - 1 - hw;
-        coords[7] = y + hw;
-        rotate(&mut coords[6..], rot);
-        dr.polygon(&coords, flash_colour, flash_colour);
+    if dr.modern() {
+        // The app's look: a flat tile, lighter than the board, with no
+        // lit and shaded sides to keep track of as it turns.
+        let face = if flash_colour == COL_BACKGROUND { COL_HIGHLIGHT } else { COL_BACKGROUND };
+        if rot.is_some() {
+            let gap = (ts * 7 / 200).max(1);
+            for (k, (dx, dy)) in
+                [(gap, gap), (gap, ts - 1 - gap), (ts - 1 - gap, ts - 1 - gap), (ts - 1 - gap, gap)]
+                    .into_iter()
+                    .enumerate()
+            {
+                coords[2 * k] = x + dx;
+                coords[2 * k + 1] = y + dy;
+                rotate(&mut coords[2 * k..], rot);
+            }
+            dr.polygon(&coords, face, COL_LOWLIGHT);
+        } else {
+            dr.tile(x, y, ts, ts, face, COL_LOWLIGHT, COL_BACKGROUND);
+            // The sides of the block the cursor is on.
+            // Kept inside the tile, so that drawing the tile again
+            // takes them away.
+            let t = (hw as f32 * 0.6).max(1.0);
+            let inset = (t / 2.0) as i32 + 1;
+            let (l, r) = ((x + inset) as f32, (x + ts - 2 - inset) as f32);
+            let (tp, bt) = ((y + inset) as f32, (y + ts - 2 - inset) as f32);
+            for (flag, x1, y1, x2, y2) in [
+                (CUR_TOP, l, tp, r, tp),
+                (CUR_BOTTOM, l, bt, r, bt),
+                (CUR_LEFT, l, tp, l, bt),
+                (CUR_RIGHT, r, tp, r, bt),
+            ] {
+                if cedges & flag != 0 {
+                    dr.thick_line(t, x1, y1, x2, y2, COL_LOWCURSOR);
+                }
+            }
+        }
     } else {
-        dr.rect(x + hw, y + hw, ts - 2 * hw, ts - 2 * hw, flash_colour);
+        // The centre point is common to all sides.
+        coords[4] = x + ts / 2;
+        coords[5] = y + ts / 2;
+        rotate(&mut coords[4..], rot);
+
+        // Right side.
+        coords[0] = x + ts - 1;
+        coords[1] = y + ts - 1;
+        rotate(&mut coords[0..], rot);
+        coords[2] = x + ts - 1;
+        coords[3] = y;
+        rotate(&mut coords[2..], rot);
+        let colour = edge(|r| r.rc, CUR_RIGHT, COL_LOWCURSOR, COL_LOWLIGHT);
+        dr.polygon(&coords[..6], colour, colour);
+
+        // Bottom side.
+        coords[2] = x;
+        coords[3] = y + ts - 1;
+        rotate(&mut coords[2..], rot);
+        let colour = edge(|r| r.bc, CUR_BOTTOM, COL_LOWCURSOR, COL_LOWLIGHT);
+        dr.polygon(&coords[..6], colour, colour);
+
+        // Left side.
+        coords[0] = x;
+        coords[1] = y;
+        rotate(&mut coords[0..], rot);
+        let colour = edge(|r| r.lc, CUR_LEFT, COL_HIGHCURSOR, COL_HIGHLIGHT);
+        dr.polygon(&coords[..6], colour, colour);
+
+        // Top side.
+        coords[2] = x + ts - 1;
+        coords[3] = y;
+        rotate(&mut coords[2..], rot);
+        let colour = edge(|r| r.tc, CUR_TOP, COL_HIGHCURSOR, COL_HIGHLIGHT);
+        dr.polygon(&coords[..6], colour, colour);
+
+        // Now the main blank area in the centre of the tile.
+        if rot.is_some() {
+            coords[0] = x + hw;
+            coords[1] = y + hw;
+            rotate(&mut coords[0..], rot);
+            coords[2] = x + hw;
+            coords[3] = y + ts - 1 - hw;
+            rotate(&mut coords[2..], rot);
+            coords[4] = x + ts - 1 - hw;
+            coords[5] = y + ts - 1 - hw;
+            rotate(&mut coords[4..], rot);
+            coords[6] = x + ts - 1 - hw;
+            coords[7] = y + hw;
+            rotate(&mut coords[6..], rot);
+            dr.polygon(&coords, flash_colour, flash_colour);
+        } else {
+            dr.rect(x + hw, y + hw, ts - 2 * hw, ts - 2 * hw, flash_colour);
+        }
     }
 
     // Next, the triangle that shows the orientation.
@@ -876,11 +914,17 @@ impl Game for Twiddle {
             coords[9] = ds.coord(state.h) + hw - 1;
             coords[6] = coords[8] + ts;
             coords[7] = coords[9] - ts;
-            dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
+            if dr.modern() {
+                // The app's look: a rounded outline in place of the recess.
+                let at = ds.coord(0) - hw;
+                dr.frame(at, at, state.w * ts + 2 * hw, state.h * ts + 2 * hw, hw, COL_LOWLIGHT);
+            } else {
+                dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
 
-            coords[1] = ds.coord(0) - hw;
-            coords[0] = ds.coord(0) - hw;
-            dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
+                coords[1] = ds.coord(0) - hw;
+                coords[0] = ds.coord(0) - hw;
+                dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
+            }
 
             ds.started = true;
         }

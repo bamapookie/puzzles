@@ -131,6 +131,10 @@ struct DrawingInternal {
     /// The value the app says is held ready to be put down (the key that
     /// enters it), or 0: squares that hold it are ringed.
     held: u8,
+    /// The app's look (see [`drawing_set_look`]); the original's when false.
+    look: bool,
+    /// Under the app's look, how wide a plain line is in pixels.
+    hair: f32,
 }
 
 unsafe fn host<'a>(dr: *mut drawing) -> &'a mut dyn Host {
@@ -163,6 +167,8 @@ pub unsafe fn drawing_new(host: *mut dyn Host, me: *mut midend) -> *mut drawing 
         laststatus: core::ptr::null_mut(),
         glyphs: 0,
         held: 0,
+        look: false,
+        hair: 1.0,
     })) as *mut drawing
 }
 
@@ -254,6 +260,25 @@ pub unsafe fn drawing_set_held(dr: *mut drawing, held: u8) -> bool {
     changed
 }
 
+/// Says whether things are drawn in the app's look rather than the
+/// original's (flat rounded tiles for bevelled ones, which each puzzle
+/// sees to by asking [`drawing_look`]), and how wide a plain line then
+/// is. Only the app asks for it. Returns whether the look changed.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn drawing_set_look(dr: *mut drawing, look: bool, hair: f32) -> bool {
+    let dri = dr as *mut DrawingInternal;
+    let changed = (*dri).look != look;
+    (*dri).look = look;
+    (*dri).hair = if look { hair.max(1.0) } else { 1.0 };
+    changed
+}
+
+/// Whether the app's look is wanted.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn drawing_look(dr: *mut drawing) -> bool {
+    (*(dr as *mut DrawingInternal)).look
+}
+
 /// Whether `text` is the value held ready: the one character its key
 /// enters, in either case.
 fn is_held(held: u8, text: &[u8]) -> bool {
@@ -288,6 +313,10 @@ pub unsafe fn draw_rect(dr: *mut drawing, x: c_int, y: c_int, w: c_int, h: c_int
 
 #[allow(clippy::missing_safety_doc)]
 pub unsafe fn draw_line(dr: *mut drawing, x1: c_int, y1: c_int, x2: c_int, y2: c_int, colour: c_int) {
+    let hair = (*(dr as *mut DrawingInternal)).hair;
+    if hair > 1.0 && host(dr).draw_thick_line(hair, x1 as f32, y1 as f32, x2 as f32, y2 as f32, colour) {
+        return;
+    }
     host(dr).draw_line(x1, y1, x2, y2, colour)
 }
 

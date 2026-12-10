@@ -63,6 +63,12 @@ pub const APP_EXTRAS_OFF: c_int = 0x0222;
 /// dots for numbers (`glyphs::DOTS`), icons for labels (`glyphs::ICONS`)
 /// and both.
 pub const APP_GLYPHS: c_int = 0x0224;
+/// The app saying how things are to look, for the mid-end and not for
+/// the puzzle: this code for its own look (softer shapes in place of
+/// bevels: flat rounded tiles, a rounded outline for a sunken border,
+/// plain lines that grow heavier with the squares) and the next for the
+/// original's. Without it everything is drawn as the original draws it.
+pub const APP_LOOK: c_int = 0x0228;
 /// The app saying which value is held ready to be put down by touching
 /// squares, for the mid-end and not for the puzzle: this code plus the
 /// key that enters the value (a character under 0x100), or this code

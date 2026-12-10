@@ -20,6 +20,9 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   Guess).
 - Accessibility settings: dots for numbers and icons for labels.
 - Longer endings, a spreading fill in Flood and falling squares in Same Game.
+- A refreshed look: softer colours in the light and dark themes, flat rounded tiles in place of
+  bevels (Fifteen, Sixteen, Twiddle, Mines, Inertia, Pegs), rounded borders, and lines that grow
+  heavier as the squares grow.
 - Faster generation of large boards in many puzzles, with the original methods behind the "Original
   generators" setting.
 
