@@ -145,6 +145,11 @@ pub struct Blitter(*mut ffi::blitter);
 pub struct Drawing(*mut ffi::drawing);
 
 impl Drawing {
+    /// # Safety
+    /// `dr` must be a live drawing, used by nothing else meanwhile.
+    pub unsafe fn from_raw(dr: *mut ffi::drawing) -> Drawing {
+        Drawing(dr)
+    }
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
         unsafe { ffi::draw_rect(self.0, x, y, w, h, colour) }
     }

@@ -3909,6 +3909,145 @@ impl Game for Tracks {
 
 crate::export_game!(tracks, Tracks);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): a steam train runs
+// the finished track from A to B, puffing, and stops at the far end.
+
+use crate::celebrate as party;
+
+/// The middle of each side the track crosses, from the side it comes in
+/// by to the side it leaves by, in pixels.
+fn scene_route(ds: &DrawState, state: &State) -> Vec<(f32, f32)> {
+    let tile = ds.tile() as f32;
+    let centre = |x: i32, y: i32| (ds.centered_coord(x) as f32, ds.centered_coord(y) as f32);
+    let (mut x, mut y, mut from) = (0, state.numbers.row_s, L);
+    let mut route = Vec::new();
+    let (cx, cy) = centre(x, y);
+    route.push((cx - tile / 2.0, cy));
+    for _ in 0..state.w * state.h {
+        if x < 0 || y < 0 || x >= state.w || y >= state.h {
+            break;
+        }
+        let out = state.e_dirs(x, y, E_TRACK) & !from;
+        let (dx, dy, back) = match out {
+            R => (1, 0, L),
+            U => (0, -1, D),
+            L => (-1, 0, R),
+            D => (0, 1, U),
+            _ => break,
+        };
+        let (cx, cy) = centre(x, y);
+        route.push((cx + dx as f32 * tile / 2.0, cy + dy as f32 * tile / 2.0));
+        (x, y, from) = (x + dx, y + dy, back);
+    }
+    route
+}
+
+fn scene_length(state: &State) -> f32 {
+    // A longer track takes longer, within reason.
+    let squares = state.sflags.iter().filter(|&&f| f & S_TRACK != 0).count();
+    (1.6 + 0.09 * squares as f32).clamp(2.6, 5.0)
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let tile = ds.tile() as f32;
+    let route = scene_route(ds, state);
+    if route.len() < 2 || tile < 6.0 {
+        return;
+    }
+    // How far along the route each point is.
+    let mut along = vec![0.0f32; route.len()];
+    for i in 1..route.len() {
+        let (dx, dy) = (route[i].0 - route[i - 1].0, route[i].1 - route[i - 1].1);
+        along[i] = along[i - 1] + unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 };
+    }
+    let total = along[route.len() - 1];
+    // Where something `s` along the route is, and which way it faces.
+    let place = |s: f32| {
+        let s = s.clamp(0.0, total);
+        let i = (1..route.len() - 1).find(|&i| along[i] >= s).unwrap_or(route.len() - 1);
+        let (a, b) = (route[i - 1], route[i]);
+        let f = if along[i] > along[i - 1] { (s - along[i - 1]) / (along[i] - along[i - 1]) } else { 0.0 };
+        let angle = unsafe { crate::sys::atan2((b.1 - a.1) as f64, (b.0 - a.0) as f64) as f32 };
+        (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f, angle)
+    };
+
+    // The engine pulls two wagons; it leaves the first square as the
+    // scene begins and stops in the last, its run eased at both ends.
+    let run = scene_length(state) - 0.5;
+    let p = party::phase(t, 0.0, run);
+    let eased = p * p * (3.0 - 2.0 * p);
+    let gap = tile * 0.78;
+    let front = tile * 0.4 + (total - tile * 0.9) * eased;
+
+    // Steam, left behind where the engine was a moment ago.
+    let speed = (total / run).max(1.0);
+    let puffs = (front / (tile * 0.8)) as i32;
+    for k in (puffs - 8).max(0)..=puffs {
+        let at = k as f32 * tile * 0.8;
+        let age = (front - at) / speed + if p >= 1.0 { t - run } else { 0.0 };
+        let (x, y, _) = place(at);
+        party::puff(dr, x, y - tile * 0.15, tile * 0.9, age / 0.9, k as u32 + 3, party::PALE);
+    }
+
+    const BODY: [(f32, f32); 4] = [(-0.3, -0.19), (0.3, -0.19), (0.3, 0.19), (-0.3, 0.19)];
+    for (car, colour) in [(2, party::GREEN), (1, party::BLUE), (0, party::RED)] {
+        let s = front - car as f32 * gap;
+        if s < 0.0 {
+            continue; // not on the board yet
+        }
+        let (x, y, a) = place(s);
+        // The coupling to the one in front.
+        if car > 0 {
+            let (fx, fy, _) = place(s + gap);
+            dr.thick_line((tile / 14.0).max(1.0), x, y, fx, fy, party::BLACK);
+        }
+        party::shape(dr, x, y, tile, a, &BODY, colour, party::BLACK);
+        if car == 0 {
+            // The cab at the back, the boiler's dome and the chimney.
+            party::shape(
+                dr,
+                x,
+                y,
+                tile,
+                a,
+                &[(-0.3, -0.19), (-0.1, -0.19), (-0.1, 0.19), (-0.3, 0.19)],
+                party::BLACK,
+                party::BLACK,
+            );
+            let (c, sn) = (party::cos(a), party::sin(a));
+            let r = (tile * 0.07).max(1.0) as i32;
+            dr.circle(
+                (x + tile * 0.05 * c) as i32,
+                (y + tile * 0.05 * sn) as i32,
+                r,
+                party::GOLD,
+                party::BLACK,
+            );
+            dr.circle(
+                (x + tile * 0.2 * c) as i32,
+                (y + tile * 0.2 * sn) as i32,
+                r,
+                party::BLACK,
+                party::BLACK,
+            );
+        } else {
+            // A load.
+            let r = (tile * 0.09).max(1.0) as i32;
+            dr.circle(x as i32, y as i32, r, party::GOLD, party::BLACK);
+        }
+    }
+
+    // Arrived: a toot of the whistle.
+    let (x, y, _) = place(front);
+    party::burst(dr, x, y, tile * 1.2, party::phase(t, run, run + 0.5), 10, 5, party::GOLD);
+    let side = (state.w.max(state.h) + 2) * ds.tile() + 2 * ds.border;
+    dr.update(0, 0, side, side);
+}
+
+pub static SCENE: party::Scene =
+    crate::scene!(c"Train Tracks", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

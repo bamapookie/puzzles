@@ -168,6 +168,30 @@ The themes the app comes with are in `app/src/main/assets/palettes.json`, a ligh
 of each. "Material You" takes the structural colours from the app's own colour scheme, and
 "Custom" is a palette the user edits in Settings, with a puzzle drawn in it as a sample.
 
+### Celebrations
+
+When a game is finished by play (not by Solve) and the app has asked for what only it shows, the
+mid-end plays the puzzle's celebration: a scene themed after the puzzle, drawn over the finished
+board. `celebrate.rs` has the kit the scenes share (shapes, bursts, puffs, confetti, all worked out
+from the time alone) and the list of puzzles that have one; each scene lives at the foot of its
+puzzle's file as `scene_length`, `scene_draw` and a `SCENE` made by the `scene!` macro.
+
+- While a scene shows, every frame the mid-end has the board drawn from nothing and then calls the
+  scene to draw over it. When its time is up the last frame stays, until the next key or touch takes
+  it away and the board is drawn clean. The app's own events leave it be.
+- Scenes use sixteen colours of their own, the same for every puzzle, which the app supplies at
+  number 200 and on of every palette (`party` in `palette_roles.json`; `Themes.load` appends them).
+- `ffi::APP_PARTY` plays the scene on request.
+- `tools/celebration.py` makes a GIF of each from the frames the ignored test `write_celebrations`
+  writes down:
+
+```
+cd app/src/main/rust
+PUZZLES_PARTY_DIR=/tmp/party cargo test --features c-reference write_celebrations -- --ignored
+cd ../../../..
+tools/celebration.py /tmp/party --strip 6
+```
+
 ### The app's look
 
 The original draws raised tiles and sunken borders as bevels, and every plain line a pixel wide.

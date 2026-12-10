@@ -1,0 +1,252 @@
+//! Celebrations: the scene a puzzle plays over its finished board.
+//!
+//! These are the app's own; the original has nothing like them. When a
+//! game is finished by play, and the app has asked for what only it
+//! shows (`ffi::APP_EXTRAS_ON`), the mid-end plays the puzzle's scene:
+//! on every frame it has the board drawn afresh and then calls the
+//! scene to draw over it, with the time since the scene began. When the
+//! scene's time is up its last frame stays, until the next key or touch
+//! takes it away and shows the finished board as it is.
+//!
+//! A scene is drawn with the puzzle's own drawing functions and a
+//! palette of its own (`PARTY` and what follows it), which the app
+//! supplies past every puzzle's colours; `assets/palette_roles.json`
+//! says what they are. This module is the kit the scenes share: things
+//! that fly, fall, burst and drift, all worked out from the time alone,
+//! so that any frame can be drawn without the ones before it.
+
+use crate::ffi::{drawing, game_drawstate, game_state, game_ui};
+use crate::game::Drawing;
+use crate::sys;
+use core::ffi::CStr;
+
+/// A puzzle's celebration.
+pub struct Scene {
+    /// The puzzle's name, as in its `game` structure.
+    pub name: &'static CStr,
+    /// How long the scene runs for this finished game, in seconds.
+    pub length: unsafe fn(state: *const game_state) -> f32,
+    /// Draws the scene at `t` seconds, over the board just drawn.
+    pub draw: unsafe fn(
+        dr: *mut drawing,
+        ds: *const game_drawstate,
+        state: *const game_state,
+        ui: *const game_ui,
+        t: f32,
+    ),
+}
+
+/// Makes a [`Scene`] from a puzzle's own types: `length(&State) -> f32`
+/// and `draw(&mut Drawing, &DrawState, &State, &Ui, f32)`.
+#[macro_export]
+macro_rules! scene {
+    ($name:expr, $state:ty, $ds:ty, $ui:ty, $length:path, $draw:path) => {
+        $crate::celebrate::Scene {
+            name: $name,
+            length: {
+                unsafe fn length(state: *const $crate::ffi::game_state) -> f32 {
+                    // SAFETY: the mid-end passes this puzzle's own state.
+                    unsafe { $length(&*(state as *const $state)) }
+                }
+                length
+            },
+            draw: {
+                unsafe fn draw(
+                    dr: *mut $crate::ffi::drawing,
+                    ds: *const $crate::ffi::game_drawstate,
+                    state: *const $crate::ffi::game_state,
+                    ui: *const $crate::ffi::game_ui,
+                    t: f32,
+                ) {
+                    // SAFETY: the mid-end passes its drawing, and this
+                    // puzzle's own drawstate, state and UI.
+                    unsafe {
+                        $draw(
+                            &mut $crate::game::Drawing::from_raw(dr),
+                            &*(ds as *const $ds),
+                            &*(state as *const $state),
+                            &*(ui as *const $ui),
+                            t,
+                        )
+                    }
+                }
+                draw
+            },
+        }
+    };
+}
+
+/// Every puzzle that has a scene.
+static SCENES: &[&Scene] =
+    &[&crate::puzzles::net::SCENE, &crate::puzzles::tracks::SCENE, &crate::puzzles::undead::SCENE];
+
+/// The scene of the puzzle called `name`, if it has one.
+pub fn scene_for(name: &CStr) -> Option<&'static Scene> {
+    SCENES.iter().copied().find(|s| s.name == name)
+}
+
+/// The first of the colours the app supplies for scenes, the same for
+/// every puzzle: far past any puzzle's own.
+pub const PARTY: i32 = 200;
+pub const WHITE: i32 = PARTY;
+pub const BLACK: i32 = PARTY + 1;
+pub const GOLD: i32 = PARTY + 2;
+pub const RED: i32 = PARTY + 3;
+pub const ORANGE: i32 = PARTY + 4;
+pub const GREEN: i32 = PARTY + 5;
+pub const BLUE: i32 = PARTY + 6;
+pub const PURPLE: i32 = PARTY + 7;
+pub const SKY: i32 = PARTY + 8;
+pub const PINK: i32 = PARTY + 9;
+/// Smoke, stone and dust: a mid grey and a pale one.
+pub const GREY: i32 = PARTY + 10;
+pub const PALE: i32 = PARTY + 11;
+pub const WOOD: i32 = PARTY + 12;
+pub const NIGHT: i32 = PARTY + 13;
+/// The board's own background and ink, whatever the puzzle calls them.
+pub const GROUND: i32 = PARTY + 14;
+pub const INK: i32 = PARTY + 15;
+/// How many there are.
+pub const PARTY_COLOURS: i32 = 16;
+
+/// The bright ones, for confetti and fireworks.
+pub const BRIGHT: [i32; 8] = [GOLD, RED, ORANGE, GREEN, BLUE, PURPLE, SKY, PINK];
+
+/// `t` as a fraction of the way from `from` to `to`, kept within 0 to 1.
+pub fn phase(t: f32, from: f32, to: f32) -> f32 {
+    if to <= from {
+        return if t >= to { 1.0 } else { 0.0 };
+    }
+    ((t - from) / (to - from)).clamp(0.0, 1.0)
+}
+
+/// Starts fast and settles: for things that arrive.
+pub fn ease_out(p: f32) -> f32 {
+    1.0 - (1.0 - p) * (1.0 - p)
+}
+
+/// Starts slowly: for things that fall or leave.
+pub fn ease_in(p: f32) -> f32 {
+    p * p
+}
+
+/// A number from 0 up to 1 that is always the same for the same `seed`
+/// and `n`: scenes have no memory, so what looks random is worked out.
+pub fn chance(seed: u32, n: u32) -> f32 {
+    let mut x = seed.wrapping_mul(0x9E37_79B9).wrapping_add(n.wrapping_mul(0x85EB_CA6B)) ^ 0x2545_F491;
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B_3C6D);
+    x ^= x >> 12;
+    x = x.wrapping_mul(0x297A_2D39);
+    x ^= x >> 15;
+    (x >> 8) as f32 / (1u32 << 24) as f32
+}
+
+pub fn sin(a: f32) -> f32 {
+    unsafe { sys::sinf(a) }
+}
+
+pub fn cos(a: f32) -> f32 {
+    unsafe { sys::cosf(a) }
+}
+
+pub const TURN: f32 = core::f32::consts::TAU;
+
+/// A filled shape given as points about (`cx`, `cy`), each a pair of
+/// fractions of `size`, turned by `angle` (in radians, clockwise on the
+/// screen).
+pub fn shape(
+    dr: &mut Drawing,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    angle: f32,
+    points: &[(f32, f32)],
+    fill: i32,
+    outline: i32,
+) {
+    let (s, c) = (sin(angle), cos(angle));
+    let mut coords = alloc::vec::Vec::with_capacity(points.len() * 2);
+    for &(px, py) in points {
+        coords.push((cx + size * (px * c - py * s)) as i32);
+        coords.push((cy + size * (px * s + py * c)) as i32);
+    }
+    dr.polygon(&coords, fill, outline);
+}
+
+/// A star of five points, `r` from centre to tip.
+pub fn star(dr: &mut Drawing, cx: f32, cy: f32, r: f32, angle: f32, colour: i32) {
+    let mut points = [(0.0, 0.0); 10];
+    for (i, p) in points.iter_mut().enumerate() {
+        let a = TURN * i as f32 / 10.0 - TURN / 4.0;
+        let reach = if i % 2 == 0 { 1.0 } else { 0.42 };
+        *p = (reach * cos(a), reach * sin(a));
+    }
+    shape(dr, cx, cy, r, angle, &points, colour, colour);
+}
+
+/// A firework at (`cx`, `cy`): `n` sparks flying out to `reach` and
+/// falling a little as they fade, `p` of the way through its life.
+pub fn burst(dr: &mut Drawing, cx: f32, cy: f32, reach: f32, p: f32, n: u32, seed: u32, colour: i32) {
+    if p <= 0.0 || p >= 1.0 {
+        return;
+    }
+    let out = ease_out(p);
+    let size = (reach * 0.09 * (1.0 - p)).max(1.0);
+    for i in 0..n {
+        let a = TURN * (i as f32 + chance(seed, i) * 0.7) / n as f32;
+        let far = reach * out * (0.55 + 0.45 * chance(seed, i + 100));
+        let x = cx + far * cos(a);
+        let y = cy + far * sin(a) + reach * 0.35 * p * p;
+        dr.circle(x as i32, y as i32, size as i32, colour, colour);
+    }
+}
+
+/// A puff of smoke or dust at (`cx`, `cy`), `size` across at its
+/// largest: it swells, rises and thins away as `p` goes from 0 to 1.
+pub fn puff(dr: &mut Drawing, cx: f32, cy: f32, size: f32, p: f32, seed: u32, colour: i32) {
+    if p <= 0.0 || p >= 1.0 {
+        return;
+    }
+    let grow = ease_out(p);
+    for i in 0..5 {
+        let a = TURN * (i as f32 + chance(seed, i)) / 5.0;
+        let far = size * 0.32 * grow;
+        let r = size * 0.24 * (1.0 - p) * (0.7 + 0.6 * chance(seed, i + 50));
+        if r >= 1.0 {
+            let (x, y) = (cx + far * cos(a), cy + far * sin(a) - size * 0.3 * grow);
+            dr.circle(x as i32, y as i32, r as i32, colour, colour);
+        }
+    }
+}
+
+/// Confetti falling over the rectangle given: `n` pieces, each let go
+/// at its own moment in the first `spread` seconds and taking `fall`
+/// seconds to come down. `t` is the time since the first was let go.
+#[allow(clippy::too_many_arguments)]
+pub fn confetti(
+    dr: &mut Drawing,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    t: f32,
+    spread: f32,
+    fall: f32,
+    n: u32,
+    seed: u32,
+) {
+    let size = (w.min(h) / 40.0).max(2.0);
+    for i in 0..n {
+        let p = (t - spread * chance(seed, i)) / fall;
+        if p <= 0.0 || p >= 1.0 {
+            continue;
+        }
+        let sway = size * 3.0 * sin(TURN * (p * 2.0 + chance(seed, i + 300)));
+        let px = x + w * chance(seed, i + 100) + sway;
+        let py = y - size + (h + 2.0 * size) * p;
+        let colour = BRIGHT[(chance(seed, i + 200) * BRIGHT.len() as f32) as usize % BRIGHT.len()];
+        let a = TURN * (p * 3.0 + chance(seed, i + 400));
+        shape(dr, px, py, size, a, &[(-1.0, -0.5), (1.0, -0.5), (1.0, 0.5), (-1.0, 0.5)], colour, colour);
+    }
+}

@@ -69,6 +69,12 @@ pub const APP_GLYPHS: c_int = 0x0224;
 /// plain lines that grow heavier with the squares) and the next for the
 /// original's. Without it everything is drawn as the original draws it.
 pub const APP_LOOK: c_int = 0x0228;
+/// The app asking for the celebration of a finished game to be played
+/// (again, or for the first time if the game was not finished by play),
+/// for the mid-end and not for the puzzle. Nothing happens unless the
+/// puzzle has a scene (see `celebrate`); the app sends it only for a
+/// game that is finished.
+pub const APP_PARTY: c_int = 0x022A;
 /// The app saying which value is held ready to be put down by touching
 /// squares, for the mid-end and not for the puzzle: this code plus the
 /// key that enters the value (a character under 0x100), or this code

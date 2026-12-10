@@ -20,6 +20,9 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   Guess).
 - Accessibility settings: dots for numbers and icons for labels.
 - Longer endings, a spreading fill in Flood and falling squares in Same Game.
+- Celebrations when a game is finished by play, themed after the puzzle: the sun rises on Undead's
+  monsters, the power comes on in Net and its "no connection" beast runs off, and a steam train runs
+  the finished line in Tracks. More to follow.
 - A refreshed look: softer colours in the light and dark themes, flat rounded tiles in place of
   bevels (Fifteen, Sixteen, Twiddle, Mines, Inertia, Pegs), rounded borders, and lines that grow
   heavier as the squares grow.

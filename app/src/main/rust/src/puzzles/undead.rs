@@ -2222,6 +2222,145 @@ fn draw_pencils(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, pencil: i32) {
 
 crate::export_game!(undead, Undead);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the sun comes up,
+// and the monsters do not care for it. Ghosts fade away in a puff,
+// vampires crumble to a heap of dust, and zombies go back under a
+// headstone, the ones nearest the sun first.
+
+use crate::celebrate as party;
+
+/// How long a monster takes to go once the light reaches it.
+const DEMISE: f32 = 0.9;
+
+fn scene_length(_state: &State) -> f32 {
+    3.4
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let tsf = ts as f32;
+    let (w, h) = (ds.w, ds.h);
+    let common = &state.common;
+
+    // The sun, in the corner above the grid.
+    let (sx, sy) = (ts / 4 + (w + 1) * ts + ts / 2, ts / 4 + ts / 2 + ts / 4);
+    let grown = party::ease_out(party::phase(t, 0.0, 0.5));
+    let r = tsf * 0.36 * grown;
+    if r >= 1.0 {
+        for i in 0..8 {
+            let a = party::TURN * i as f32 / 8.0 + t * 0.7;
+            party::shape(
+                dr,
+                sx as f32,
+                sy as f32,
+                r,
+                a,
+                &[(1.25, -0.22), (1.25, 0.22), (1.75, 0.0)],
+                party::GOLD,
+                party::GOLD,
+            );
+        }
+        dr.circle(sx, sy, r as i32, party::GOLD, party::ORANGE);
+    }
+
+    // The light reaches each square in turn, the nearest first.
+    let far = {
+        let (dx, dy) = ((w * ts) as f32, (h * ts) as f32);
+        unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 }
+    };
+    for y in 1..=h {
+        for x in 1..=w {
+            let xy = (x + y * (w + 2)) as usize;
+            let Some(&xi) = common.xinfo.get(xy) else { continue };
+            if xi < 0 {
+                continue;
+            }
+            let monster = state.guess[xi as usize];
+            let (cx, cy) = (ts / 4 + x * ts + ts / 2, ts / 4 + y * ts + ts / 2 + ts);
+            let (dx, dy) = ((cx - sx) as f32, (cy - sy) as f32);
+            let dist = unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 };
+            let hit = 0.5 + 1.7 * (dist / far).min(1.0);
+            let p = party::phase(t, hit, hit + DEMISE);
+            if p <= 0.0 {
+                continue;
+            }
+            let seed = xy as u32 * 7 + 1;
+            let (fx, fy) = (cx as f32, cy as f32);
+            dr.rect(cx - ts / 2 + 1, cy - ts / 2 + 1, ts - 1, ts - 1, COL_BACKGROUND);
+
+            // What is left of the monster, shrinking where it stood.
+            let left = ((3 * ts / 4) as f32 * (1.0 - party::ease_in(party::phase(p, 0.0, 0.6)))) as i32;
+            match monster {
+                GHOST => {
+                    if left > ts / 6 {
+                        draw_monster(dr, cx, cy - (tsf * 0.25 * p) as i32, left, false, GHOST);
+                    }
+                    party::puff(dr, fx, fy, tsf * 0.9, party::phase(p, 0.15, 1.0), seed, party::PALE);
+                }
+                VAMPIRE => {
+                    if left > ts / 6 {
+                        // Caught in the light: its outline burns white.
+                        draw_monster(dr, cx, cy, left, p < 0.3, VAMPIRE);
+                    }
+                    party::puff(dr, fx, fy, tsf * 0.8, party::phase(p, 0.2, 0.9), seed, party::GREY);
+                    // The dust settles in a heap.
+                    let heap = party::ease_out(party::phase(p, 0.45, 1.0));
+                    if heap > 0.0 {
+                        let (hw, hh) = (tsf * 0.3 * heap, tsf * 0.16 * heap);
+                        let base = fy + tsf * 0.36;
+                        dr.polygon(
+                            &[
+                                (fx - hw) as i32,
+                                base as i32,
+                                (fx - hw * 0.3) as i32,
+                                (base - hh) as i32,
+                                (fx + hw * 0.4) as i32,
+                                (base - hh * 0.8) as i32,
+                                (fx + hw) as i32,
+                                base as i32,
+                            ],
+                            party::GREY,
+                            party::GREY,
+                        );
+                    }
+                }
+                ZOMBIE => {
+                    if left > ts / 6 {
+                        draw_monster(dr, cx, cy + (tsf * 0.2 * p) as i32, left, false, ZOMBIE);
+                    }
+                    // A headstone comes up where it went down.
+                    let up = party::ease_out(party::phase(p, 0.4, 1.0));
+                    if up > 0.0 {
+                        let (sw, sh) = ((tsf * 0.22) as i32, (tsf * 0.5 * up) as i32);
+                        let base = cy + (tsf * 0.36) as i32;
+                        if sh > sw {
+                            dr.rect(cx - sw, base - sh + sw, 2 * sw + 1, sh - sw, party::GREY);
+                            dr.circle(cx, base - sh + sw, sw, party::GREY, party::GREY);
+                            if up >= 1.0 {
+                                let bar = (ts / 24).max(1);
+                                dr.rect(cx - bar / 2, base - sh + sw / 2, bar, sw + sw / 2, party::PALE);
+                                dr.rect(cx - sw / 2, base - sh + sw, sw, bar, party::PALE);
+                            }
+                        }
+                        // The earth it stands in.
+                        dr.rect(cx - sw - sw / 2, base, 3 * sw + 1, (ts / 16).max(1), party::WOOD);
+                    }
+                }
+                _ => {}
+            }
+            // A glint as the light arrives.
+            let glint = party::phase(p, 0.0, 0.25);
+            if glint < 1.0 {
+                party::star(dr, fx, fy, tsf * 0.45 * (1.0 - glint), t * 3.0, party::GOLD);
+            }
+        }
+    }
+    dr.update(0, 0, ts / 2 + (w + 2) * ts, ts / 2 + (h + 3) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Undead", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

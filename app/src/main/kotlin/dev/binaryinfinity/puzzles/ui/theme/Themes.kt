@@ -90,12 +90,20 @@ object Themes {
             val o = p.getJSONObject(name)
             BasePalette(IntArray(BasePalette.NAMES.size) { parse(o.getString(BasePalette.NAMES[it])) })
         }
-        val r = read("palette_roles.json").getJSONObject("roles")
+        val file = read("palette_roles.json")
+        // The colours for celebrations, which follow every puzzle's own
+        // at the same place (the engine's celebrate.rs has the number).
+        val party = file.optJSONArray("party")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+        val r = file.getJSONObject("roles")
         roles = r.keys().asSequence().associateWith { id ->
             val a = r.getJSONArray(id)
-            List(a.length()) { a.getString(it) }
+            val own = List(a.length()) { a.getString(it) }
+            if (party.isEmpty() || own.size > PARTY) own else own + List(PARTY - own.size) { "" } + party
         }
     }
+
+    /** Where the colours for celebrations start in every puzzle's list. */
+    private const val PARTY = 200
 
     private val FALLBACK = BasePalette(
         intArrayOf(
