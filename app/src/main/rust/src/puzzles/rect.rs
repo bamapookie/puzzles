@@ -2333,6 +2333,56 @@ fn scan_rect(s: &[u8]) -> Option<(i32, i32, i32, i32)> {
     Some((x, y, w, h))
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    let at = |x: i32, y: i32| (y * w + x) as usize;
+    // Whether there is a wall on the left of a square, and above it.
+    let left = |x: i32, y: i32| x == 0 || x == w || state.vedge[at(x, y)] != 0;
+    let above = |x: i32, y: i32| y == 0 || y == h || state.hedge[at(x, y)] != 0;
+    for y in 0..h {
+        for x in 0..w {
+            let n = state.grid[at(x, y)];
+            let sides = [
+                (above(x, y), "above", y > 0, (ts / 2, 0)),
+                (left(x + 1, y), "right", x + 1 < w, (ts, ts / 2)),
+                (above(x, y + 1), "below", y + 1 < h, (ts / 2, ts)),
+                (left(x, y), "left", x > 0, (0, ts / 2)),
+            ];
+            let walls: Vec<&str> = sides.iter().filter(|s| s.0).map(|s| s.1).collect();
+            let text = phrase(&[
+                &if n == 0 { String::from("empty") } else { format!("{n}") },
+                &if walls.is_empty() {
+                    String::from("no walls")
+                } else {
+                    format!("walls {}", walls.join(", "))
+                },
+                if state.correct[at(x, y)] != 0 { "in a finished rectangle" } else { "" },
+            ]);
+            let origin = (ds.coord(x), ds.coord(y));
+            let item = board.square(y, x, origin, ts, text);
+            // A touch on the middle of an edge draws it, or rubs it out.
+            // (A rectangle is drawn whole by dragging from one of its
+            // corner squares to the opposite one.)
+            for (wall, side, inside, (dx, dy)) in sides {
+                if inside {
+                    let name =
+                        if wall { format!("Remove the wall {side}") } else { format!("Draw a wall {side}") };
+                    item.action(name, click((origin.0 + dx, origin.1 + dy), ffi::LEFT_BUTTON).to_vec());
+                }
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Rectangles", State, DrawState, Ui, describe);
+
 crate::export_game!(rect, Rectangles);
 
 #[cfg(test)]

@@ -1331,6 +1331,20 @@ mod tests {
                     assert!(notes(&now.words).is_empty(), "{why}");
                 } else if let Some(value) = label.strip_prefix("Mark as ") {
                     assert!(now.words.split(", ").any(|part| part == value), "{why}");
+                } else if let Some(side) = label.strip_prefix("Draw a wall ") {
+                    // The walls are a part of their own, "walls above, left".
+                    let walls = |words: &str| -> Vec<String> {
+                        let Some(at) = words.find("walls ") else { return Vec::new() };
+                        let rest = &words[at + 6..];
+                        rest.split(", ").take_while(|p| !p.contains(' ')).map(String::from).collect()
+                    };
+                    assert!(walls(&now.words).iter().any(|w| w == side), "{why}");
+                } else if let Some(side) = label.strip_prefix("Remove the wall ") {
+                    let rest = now.words.find("walls ").map_or("", |at| &now.words[at + 6..]);
+                    assert!(!rest.split(", ").take_while(|p| !p.contains(' ')).any(|w| w == side), "{why}");
+                } else if label.starts_with("Turn ") && label.ends_with("clockwise") {
+                    let same_turned = t.words.starts_with("cross") || t.words.starts_with("blank");
+                    assert!(same_turned || now.words != t.words, "{why}");
                 } else if label.starts_with("Jump ") {
                     assert_eq!(now.words, "hole", "{why}");
                 } else if label == "Unmark" {

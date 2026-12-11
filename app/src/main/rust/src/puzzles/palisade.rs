@@ -1505,6 +1505,59 @@ fn scan_flip(p: &[u8]) -> Option<(i32, i32, i32, &[u8])> {
     Some((x, y, flag, p))
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.params.w, state.params.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    const SIDES: [&str; 4] = ["above", "right", "below", "left"];
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let clue = state.clues[i];
+            let b = state.borders[i];
+            let walls: Vec<&str> = (0..4).filter(|&d| b & border(d) != 0).map(|d| SIDES[d]).collect();
+            let ruled: Vec<&str> = (0..4)
+                .filter(|&d| b & disabled(border(d)) != 0 && b & border(d) == 0)
+                .map(|d| SIDES[d])
+                .collect();
+            let text = phrase(&[
+                &if clue < 0 { String::from("no clue") } else { format!("clue {clue}") },
+                &if walls.is_empty() {
+                    String::from("no walls")
+                } else {
+                    format!("walls {}", walls.join(", "))
+                },
+                &if ruled.is_empty() { String::new() } else { format!("ruled out {}", ruled.join(" and ")) },
+            ]);
+            let origin = (ds.margin() + x * ts, ds.margin() + y * ts);
+            let item = board.square(y, x, origin, ts, text);
+            // A touch nearest one edge of the square takes that edge from
+            // unknown to a wall to ruled out and back, and a long press
+            // the other way; the edges round the outside are always there.
+            for d in 0..4 {
+                if out_of_bounds(x + DX[d], y + DY[d], w, h) {
+                    continue;
+                }
+                let near = (origin.0 + ts / 2 + DX[d] * ts * 3 / 8, origin.1 + ts / 2 + DY[d] * ts * 3 / 8);
+                let (wall, ruled_out) = (b & border(d) != 0, b & disabled(border(d)) != 0);
+                let (name, button) = match (wall, ruled_out) {
+                    (true, _) => (format!("Remove the wall {}", SIDES[d]), ffi::RIGHT_BUTTON),
+                    (false, true) => (format!("Draw a wall {}", SIDES[d]), ffi::RIGHT_BUTTON),
+                    (false, false) => (format!("Draw a wall {}", SIDES[d]), ffi::LEFT_BUTTON),
+                };
+                item.action(name, click(near, button).to_vec());
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Palisade", State, DrawState, Ui, describe);
+
 crate::export_game!(palisade, Palisade);
 
 #[cfg(test)]
