@@ -23,7 +23,8 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
 - Celebrations when a game is finished by play, themed after the puzzle. Where the answer is a
   line, it turns the victory colour as something travels it: the power spreads down Net's wires
   from the source and each terminal sparkles, a steam train runs Tracks, a racing car laps Loopy, a
-  gleam goes round Pearl's necklace, and a traveller hops Signpost's route. Elsewhere: the sun
+  gleam goes round Pearl's necklace, and a traveller hops Signpost's route. Netslide's wires, Bridges'
+  bridges, Slant's lines, Palisade's fences and Dominosa's dominoes turn it in a wave. Elsewhere: the sun
   rises on Undead's monsters, Same Game rains confetti, Tents lights a fire by every tent under a
   rising moon, Light Up's bulbs flare, rockets go up from Towers' tallest roofs, a paper boat sails
   Flood, Keen's cages are ticked and starred, Solo is checked and gets a firework per digit, and
