@@ -2399,10 +2399,8 @@ crate::export_game!(net, Net);
 
 // ----------------------------------------------------------------------
 // The celebration (the app's own; see `celebrate`): the power comes on.
-// A pulse runs down the wires from the source and every terminal lights
-// as it arrives; the little beast that has been standing on the board
-// with its "no connection" sign sees the sign turn good, takes fright
-// and runs off the edge.
+// The wires turn the victory colour from the source outwards, along
+// every path at once, and each terminal sparkles as it is reached.
 
 use crate::celebrate as party;
 
@@ -2430,62 +2428,11 @@ fn scene_distances(state: &State, cx: i32, cy: i32) -> Vec<i32> {
     dist
 }
 
+/// When the last terminal has been reached.
+const SCENE_LIT: f32 = 2.4;
+
 fn scene_length(_state: &State) -> f32 {
-    3.6
-}
-
-/// When the pulse has reached the last terminal.
-const SCENE_LIT: f32 = 1.9;
-
-/// The beast, `u` tall, standing on `base` with its middle at `x`.
-/// `stride` moves its legs; `fright` opens its eyes and mouth.
-fn scene_beast(dr: &mut Drawing, x: f32, base: f32, u: f32, stride: f32, fright: bool, facing: f32) {
-    let y = base - u * 0.5;
-    let leg = (u * 0.09).max(1.0);
-    for side in [-1.0f32, 1.0] {
-        let lift = (party::sin(stride + side * party::TURN / 4.0)).max(0.0) * u * 0.1;
-        dr.rect(
-            (x + side * u * 0.16 - leg) as i32,
-            (base - u * 0.16 - lift) as i32,
-            (2.0 * leg) as i32,
-            (u * 0.16) as i32,
-            party::BLACK,
-        );
-    }
-    dr.circle(x as i32, y as i32, (u * 0.36) as i32, party::NIGHT, party::BLACK);
-    // An aerial with a red tip, for a signal it never gets.
-    dr.thick_line((u * 0.05).max(1.0), x, y - u * 0.34, x + u * 0.1, y - u * 0.56, party::BLACK);
-    dr.circle(
-        (x + u * 0.1) as i32,
-        (y - u * 0.56) as i32,
-        (u * 0.06).max(1.0) as i32,
-        party::RED,
-        party::RED,
-    );
-    for side in [-1.0f32, 1.0] {
-        let (ex, ey) = (x + side * u * 0.14 + facing * u * 0.04, y - u * 0.06);
-        let white = if fright { u * 0.12 } else { u * 0.1 };
-        dr.circle(ex as i32, ey as i32, white.max(1.0) as i32, party::WHITE, party::BLACK);
-        dr.circle(
-            (ex + facing * u * 0.04) as i32,
-            ey as i32,
-            (u * 0.045).max(1.0) as i32,
-            party::BLACK,
-            party::BLACK,
-        );
-    }
-    if fright {
-        dr.circle(x as i32, (y + u * 0.16) as i32, (u * 0.06).max(1.0) as i32, party::BLACK, party::BLACK);
-    } else {
-        dr.thick_line(
-            (u * 0.04).max(1.0),
-            x - u * 0.08,
-            y + u * 0.17,
-            x + u * 0.08,
-            y + u * 0.17,
-            party::BLACK,
-        );
-    }
+    SCENE_LIT + 0.9
 }
 
 fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, ui: &Ui, t: f32) {
@@ -2495,119 +2442,82 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, ui: &Ui, t: f32) 
     let lt = line_thick(ts);
     let centre = |x: i32, y: i32| {
         let (sx, sy) = ((x - ui.org_x).rem_euclid(w), (y - ui.org_y).rem_euclid(h));
-        (
-            (WINDOW_OFFSET + ts * (sx + g) + lt / 2 + ts / 2) as f32,
-            (WINDOW_OFFSET + ts * (sy + g) + lt / 2 + ts / 2) as f32,
-        )
+        (WINDOW_OFFSET + ts * (sx + g) + lt / 2 + ts / 2, WINDOW_OFFSET + ts * (sy + g) + lt / 2 + ts / 2)
     };
 
-    // The pulse: a bright bead on every tile the front is passing, and
-    // a spark at each terminal it lights.
+    // The front goes out from the source a tile at a time. In each tile
+    // the wire it comes in by fills from the edge to the middle, then
+    // the others from the middle to their edges.
     let dist = scene_distances(state, ui.cx, ui.cy);
     let far = dist.iter().copied().max().unwrap_or(0).max(1) as f32;
-    let front = (far + 2.0) * party::phase(t, 0.15, SCENE_LIT);
-    let per_tile = (SCENE_LIT - 0.15) / (far + 2.0);
+    let front = (far + 1.0) * party::phase(t, 0.1, SCENE_LIT) - 0.5;
+    let per_tile = (SCENE_LIT - 0.1) / (far + 1.0);
+    // As wide as the wire with its outline, and half a tile long.
+    let half = 2 * lt - 1;
+    let reach = ts / 2;
     for y in 0..h {
         for x in 0..w {
             let d = dist[state.at(x, y)];
-            if d < 0 {
-                continue;
-            }
-            let behind = front - d as f32;
-            if behind <= 0.0 {
+            if d < 0 || front <= d as f32 - 0.5 {
                 continue;
             }
             let (cx, cy) = centre(x, y);
-            if behind < 2.0 && t < SCENE_LIT {
-                let r = tsf * 0.2 * (1.0 - behind / 2.0);
-                if r >= 1.0 {
-                    dr.circle(cx as i32, cy as i32, r as i32, party::GOLD, party::WHITE);
+            let mut inward = 0u8;
+            for dir in DIRECTIONS {
+                if state.tile(x, y) & dir == 0 {
+                    continue;
                 }
+                let (nx, ny) = state.offset(x, y, dir);
+                let joined = state.tile(nx, ny) & reverse(dir) != 0 && state.barrier(x, y) & dir == 0;
+                // The first joined neighbour that is nearer the source
+                // is the way in.
+                let comes_in = inward == 0 && d > 0 && joined && dist[state.at(nx, ny)] == d - 1;
+                if comes_in {
+                    inward = dir;
+                }
+                // How much of this arm is filled, from which end.
+                let (from, to) = if comes_in {
+                    let p = party::phase(front, d as f32 - 0.5, d as f32);
+                    (reach - (reach as f32 * p) as i32, reach)
+                } else {
+                    (0, (reach as f32 * party::phase(front, d as f32, d as f32 + 0.5)) as i32)
+                };
+                if to <= from {
+                    continue;
+                }
+                // A rectangle from `from` to `to` out from the middle.
+                let (ax, ay) = (cx + dx(dir) * from, cy + dy(dir) * from);
+                let (bx, by) = (cx + dx(dir) * to, cy + dy(dir) * to);
+                let (left, top) = (ax.min(bx) - half * dy(dir).abs(), ay.min(by) - half * dx(dir).abs());
+                let (wide, tall) = (
+                    (ax - bx).abs() + 2 * half * dy(dir).abs() + 1,
+                    (ay - by).abs() + 2 * half * dx(dir).abs() + 1,
+                );
+                dr.rect(left, top, wide, tall, party::VICTORY);
             }
-            let wires = state.tile(x, y) & (R | U | L | D);
-            if wires.count_ones() == 1 && d > 0 {
-                let since = behind * per_tile;
-                party::burst(dr, cx, cy, tsf * 0.6, since / 0.5, 8, (x * 31 + y) as u32, party::GOLD);
+            if front < d as f32 {
+                continue;
+            }
+            // The middle of the tile: the joint, or the box of a
+            // terminal, which sparkles as it lights. The source keeps
+            // its own box.
+            let terminal = (state.tile(x, y) & (R | U | L | D)).count_ones() == 1;
+            let source = x == ui.cx && y == ui.cy;
+            if terminal || source {
+                let r = (tsf * 0.24) as i32;
+                let fill = if source { party::BLACK } else { party::VICTORY };
+                dr.rect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, party::BLACK);
+                dr.rect(cx - r + lt, cy - r + lt, 2 * (r - lt) + 1, 2 * (r - lt) + 1, fill);
+            } else {
+                dr.rect(cx - half, cy - half, 2 * half + 1, 2 * half + 1, party::VICTORY);
+            }
+            if terminal && !source {
+                let since = (front - d as f32) * per_tile + (t - SCENE_LIT).max(0.0);
+                let seed = (x * 31 + y) as u32;
+                party::glint(dr, cx as f32, cy as f32, tsf * 0.8, since / 0.6, party::WHITE);
+                party::burst(dr, cx as f32, cy as f32, tsf * 0.7, since / 0.7, 8, seed, party::GOLD);
             }
         }
-    }
-
-    // The beast stands at the foot of the board under its sign.
-    let (left, top) = ((WINDOW_OFFSET + ts * g) as f32, (WINDOW_OFFSET + ts * g) as f32);
-    let (bw, bh) = ((ts * w) as f32, (ts * h) as f32);
-    let u = tsf * 1.1;
-    let base = top + bh - tsf * 0.08;
-    let home = left + bw / 2.0;
-    let arrive = party::ease_out(party::phase(t, 0.0, 0.3));
-    let flee = party::ease_in(party::phase(t, SCENE_LIT + 0.45, 3.3));
-    let jump = {
-        let p = party::phase(t, SCENE_LIT + 0.1, SCENE_LIT + 0.45);
-        if p > 0.0 && p < 1.0 {
-            party::sin(p * party::TURN / 2.0) * u * 0.35
-        } else {
-            0.0
-        }
-    };
-    let x = home + flee * (bw / 2.0 + lt as f32 + WINDOW_OFFSET as f32 + (ts * g) as f32 + u);
-    if arrive > 0.0 && flee < 1.0 {
-        if flee > 0.0 {
-            // Dust at its heels.
-            party::puff(
-                dr,
-                x - u * 0.5,
-                base - u * 0.1,
-                u * 0.5,
-                (t * 5.0) % 1.0,
-                (t * 5.0) as u32,
-                party::PALE,
-            );
-        }
-        scene_beast(
-            dr,
-            x,
-            base - jump - (1.0 - arrive) * u * 0.3,
-            u * (0.4 + 0.6 * arrive),
-            if flee > 0.0 { t * 30.0 } else { 0.0 },
-            t > SCENE_LIT,
-            if flee > 0.0 { 1.0 } else { 0.0 },
-        );
-    }
-
-    // Its sign: a cross while there is no connection, a tick once there
-    // is. The tick stays a moment after the beast has gone, then goes.
-    let leaving = party::phase(t, 3.1, 3.5);
-    let size = u * 0.34 * arrive * (1.0 - leaving);
-    if size >= 2.0 {
-        let (sx, sy) = (home, base - u * 1.25);
-        let good = t > SCENE_LIT;
-        let half = size as i32;
-        dr.round_rect(
-            (sx as i32) - half,
-            (sy as i32) - half,
-            2 * half + 1,
-            2 * half + 1,
-            half / 3,
-            party::BLACK,
-        );
-        let inset = (half / 8).max(1);
-        dr.round_rect(
-            (sx as i32) - half + inset,
-            (sy as i32) - half + inset,
-            2 * (half - inset) + 1,
-            2 * (half - inset) + 1,
-            half / 3 - inset,
-            if good { party::GREEN } else { party::RED },
-        );
-        let pen = (size * 0.22).max(1.0);
-        let k = size * 0.45;
-        if good {
-            dr.thick_line(pen, sx - k, sy, sx - k * 0.25, sy + k * 0.7, party::WHITE);
-            dr.thick_line(pen, sx - k * 0.25, sy + k * 0.7, sx + k, sy - k * 0.65, party::WHITE);
-        } else {
-            dr.thick_line(pen, sx - k, sy - k, sx + k, sy + k, party::WHITE);
-            dr.thick_line(pen, sx - k, sy + k, sx + k, sy - k, party::WHITE);
-        }
-        party::burst(dr, sx, sy, u * 1.1, party::phase(t, SCENE_LIT, SCENE_LIT + 0.6), 12, 9, party::GREEN);
     }
     let side = 2 * WINDOW_OFFSET + ts * (w.max(h) + 2 * g) + lt;
     dr.update(0, 0, side, side);

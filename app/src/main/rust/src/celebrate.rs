@@ -26,6 +26,9 @@ pub struct Scene {
     pub name: &'static CStr,
     /// How long the scene runs for this finished game, in seconds.
     pub length: unsafe fn(state: *const game_state) -> f32,
+    /// Whether the scene plays as well when a move leaves the game like
+    /// this, finished or not (Mines, when a mine goes off).
+    pub also: Option<unsafe fn(state: *const game_state) -> bool>,
     /// Draws the scene at `t` seconds, over the board just drawn.
     pub draw: unsafe fn(
         dr: *mut drawing,
@@ -41,8 +44,21 @@ pub struct Scene {
 #[macro_export]
 macro_rules! scene {
     ($name:expr, $state:ty, $ds:ty, $ui:ty, $length:path, $draw:path) => {
+        $crate::scene!(@make $name, $state, $ds, $ui, $length, $draw, None)
+    };
+    ($name:expr, $state:ty, $ds:ty, $ui:ty, $length:path, $draw:path, $also:path) => {
+        $crate::scene!(@make $name, $state, $ds, $ui, $length, $draw, {
+            unsafe fn also(state: *const $crate::ffi::game_state) -> bool {
+                // SAFETY: the mid-end passes this puzzle's own state.
+                unsafe { $also(&*(state as *const $state)) }
+            }
+            Some(also)
+        })
+    };
+    (@make $name:expr, $state:ty, $ds:ty, $ui:ty, $length:path, $draw:path, $also:expr) => {
         $crate::celebrate::Scene {
             name: $name,
+            also: $also,
             length: {
                 unsafe fn length(state: *const $crate::ffi::game_state) -> f32 {
                     // SAFETY: the mid-end passes this puzzle's own state.
@@ -121,8 +137,12 @@ pub const NIGHT: i32 = PARTY + 13;
 /// The board's own background and ink, whatever the puzzle calls them.
 pub const GROUND: i32 = PARTY + 14;
 pub const INK: i32 = PARTY + 15;
+/// What a finished line, wire or track turns as the scene passes along
+/// it, and a tint of it for whole squares.
+pub const VICTORY: i32 = PARTY + 16;
+pub const TINT: i32 = PARTY + 17;
 /// How many there are.
-pub const PARTY_COLOURS: i32 = 16;
+pub const PARTY_COLOURS: i32 = 18;
 
 /// The bright ones, for confetti and fireworks.
 pub const BRIGHT: [i32; 8] = [GOLD, RED, ORANGE, GREEN, BLUE, PURPLE, SKY, PINK];
@@ -292,6 +312,40 @@ impl Path {
     /// The length of the whole path.
     pub fn total(&self) -> f32 {
         self.along.last().copied().unwrap_or(0.0)
+    }
+
+    /// Draws the path from `from` to `to` along it as a line `thick`
+    /// wide with round joints, `offset` to the right of the way it goes
+    /// (0 for the path itself; a pair of rails is one each side).
+    pub fn trace(&self, dr: &mut Drawing, from: f32, to: f32, offset: f32, thick: f32, colour: i32) {
+        let (from, to) = (from.max(0.0), to.min(self.total()));
+        if self.is_empty() || to <= from {
+            return;
+        }
+        let aside = |s: f32| {
+            let (x, y, a) = self.place(s);
+            (x - offset * sin(a), y + offset * cos(a))
+        };
+        // The corners between `from` and `to`, and the two ends. Each
+        // run is drawn from just after one to just before the next, so
+        // that it faces the way of its own run.
+        let mut stops = alloc::vec![from];
+        stops.extend(self.along.iter().copied().filter(|&s| s > from && s < to));
+        stops.push(to);
+        let nudge = 0.001 * self.total();
+        let r = (thick / 2.0) as i32;
+        for pair in stops.windows(2) {
+            if pair[1] - pair[0] <= 2.0 * nudge {
+                continue;
+            }
+            let (ax, ay) = aside(pair[0] + nudge);
+            let (bx, by) = aside(pair[1] - nudge);
+            dr.thick_line(thick, ax, ay, bx, by, colour);
+            if r >= 1 {
+                dr.circle(ax as i32, ay as i32, r, colour, colour);
+                dr.circle(bx as i32, by as i32, r, colour, colour);
+            }
+        }
     }
 
     /// Where something `s` along the path is, and the angle it faces.

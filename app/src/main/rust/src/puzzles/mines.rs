@@ -2719,17 +2719,47 @@ impl Game for Mines {
 crate::export_game!(mines, Mines);
 
 // ----------------------------------------------------------------------
-// The celebration (the app's own; see `celebrate`): the mines, all found
-// and flagged, are set off safely, one after another, as fireworks.
+// The ending (the app's own; see `celebrate`). When the field is
+// cleared, each flag in turn comes off to show its mine made safe. When
+// a mine is trodden on it goes up, and then every flag is marked: a
+// green tick if there was a mine under it, a red cross if not.
 
 use crate::celebrate as party;
 
-/// The time over which the mines go off, and how long each one takes.
+/// How long the mines or the marks take to appear, one after another.
 const SCENE_SPREAD: f32 = 2.0;
-const SCENE_BANG: f32 = 0.9;
+/// How long the explosion lasts.
+const SCENE_BANG: f32 = 1.2;
 
-fn scene_length(_state: &State) -> f32 {
-    SCENE_SPREAD + SCENE_BANG
+fn scene_length(state: &State) -> f32 {
+    if state.dead {
+        SCENE_BANG + SCENE_SPREAD + 0.4
+    } else {
+        SCENE_SPREAD + 0.6
+    }
+}
+
+/// Whether a mine has just gone off: the scene plays then too.
+fn scene_also(state: &State) -> bool {
+    state.dead && !state.used_solve
+}
+
+/// A tick or a cross in a disc, `r` in radius.
+fn scene_mark(dr: &mut Drawing, cx: f32, cy: f32, r: f32, good: bool) {
+    if r < 2.0 {
+        return;
+    }
+    let colour = if good { party::GREEN } else { party::RED };
+    dr.circle(cx as i32, cy as i32, r as i32, colour, party::WHITE);
+    let pen = (r * 0.3).max(1.0);
+    let k = r * 0.5;
+    if good {
+        dr.thick_line(pen, cx - k, cy, cx - k * 0.25, cy + k * 0.7, party::WHITE);
+        dr.thick_line(pen, cx - k * 0.25, cy + k * 0.7, cx + k, cy - k * 0.65, party::WHITE);
+    } else {
+        dr.thick_line(pen, cx - k, cy - k, cx + k, cy + k, party::WHITE);
+        dr.thick_line(pen, cx - k, cy + k, cx + k, cy - k, party::WHITE);
+    }
 }
 
 fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
@@ -2737,41 +2767,97 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32)
     if ts < 4.0 {
         return;
     }
-    // (After Solve the mines are shown, not flagged: those count too.)
-    let mine = |v: i8| v == FLAGGED || v == MINE_SHOWN;
-    let count = state.grid.iter().filter(|&&v| mine(v)).count().max(1) as f32;
-    // On a board with a great many mines each one makes a smaller show.
-    let reach = ts * if count > 60.0 { 1.3 } else { 1.9 };
-    for y in 0..state.h {
-        for x in 0..state.w {
-            if !mine(state.at(x, y)) {
-                continue;
+    let origin = |x: i32, y: i32| (BORDER + x * ds.tilesize, BORDER + y * ds.tilesize);
+    // Each flag has its moment, in an order that looks like chance.
+    let turn = |x: i32, y: i32| SCENE_SPREAD * party::chance((y * state.w + x) as u32, 7);
+    let layout = state.layout.borrow();
+    let mined = |x: i32, y: i32| layout.mines.as_ref().is_some_and(|m| m[(y * state.w + x) as usize]);
+
+    if state.dead {
+        // The flags are judged once the smoke has cleared.
+        for y in 0..state.h {
+            for x in 0..state.w {
+                let v = state.at(x, y);
+                if v != FLAGGED && v != MINE_WRONG {
+                    continue;
+                }
+                let at = SCENE_BANG * 0.8 + turn(x, y);
+                let pop = party::ease_out(party::phase(t, at, at + 0.2));
+                let (ox, oy) = origin(x, y);
+                let good = v == FLAGGED && mined(x, y);
+                scene_mark(dr, ox as f32 + ts * 0.68, oy as f32 + ts * 0.68, ts * 0.3 * pop, good);
             }
-            let seed = (y * state.w + x) as u32;
-            let p = party::phase(
-                t,
-                SCENE_SPREAD * party::chance(seed, 7),
-                SCENE_SPREAD * party::chance(seed, 7) + SCENE_BANG,
-            );
-            if p <= 0.0 || p >= 1.0 {
-                continue;
+        }
+        // The mine that was trodden on: a flash, a ball of fire with
+        // sparks thrown out of it, and smoke.
+        for y in 0..state.h {
+            for x in 0..state.w {
+                if state.at(x, y) != MINE_HIT {
+                    continue;
+                }
+                let (ox, oy) = origin(x, y);
+                let (cx, cy) = (ox as f32 + ts / 2.0, oy as f32 + ts / 2.0);
+                let p = party::phase(t, 0.0, SCENE_BANG);
+                if p < 1.0 {
+                    let swell = party::ease_out(party::phase(p, 0.0, 0.35));
+                    let fade = 1.0 - party::phase(p, 0.35, 0.8);
+                    for (colour, size) in
+                        [(party::RED, 1.6), (party::ORANGE, 1.2), (party::GOLD, 0.8), (party::WHITE, 0.4)]
+                    {
+                        let r = ts * size * swell * fade;
+                        if r >= 1.0 {
+                            dr.circle(cx as i32, cy as i32, r as i32, colour, colour);
+                        }
+                    }
+                    party::burst(dr, cx, cy, ts * 3.2, p, 18, 1, party::ORANGE);
+                    party::burst(dr, cx, cy, ts * 2.2, p, 12, 2, party::BLACK);
+                    for k in 0..4u32 {
+                        let a = party::TURN * k as f32 / 4.0 + 0.6;
+                        let (sx, sy) = (cx + ts * 0.7 * party::cos(a), cy + ts * 0.7 * party::sin(a));
+                        party::puff(dr, sx, sy, ts * 1.6, party::phase(p, 0.25, 1.0), k + 5, party::GREY);
+                    }
+                }
             }
-            let cx = (BORDER + x * ds.tilesize) as f32 + ts / 2.0;
-            let cy = (BORDER + y * ds.tilesize) as f32 + ts / 2.0;
-            let colour = party::BRIGHT[(party::chance(seed, 8) * 8.0) as usize % 8];
-            // A white flash as it goes, then the sparks.
-            if p < 0.18 {
-                let r = ts * 0.5 * (1.0 - p / 0.18);
-                dr.circle(cx as i32, cy as i32, r as i32, party::WHITE, party::WHITE);
+        }
+    } else {
+        // (After Solve the mines are shown, not flagged: those count too.)
+        for y in 0..state.h {
+            for x in 0..state.w {
+                let v = state.at(x, y);
+                if (v != FLAGGED && v != MINE_SHOWN) || t < turn(x, y) {
+                    continue;
+                }
+                let since = t - turn(x, y);
+                let (ox, oy) = origin(x, y);
+                let (cx, cy) = (ox as f32 + ts / 2.0, oy as f32 + ts / 2.0);
+                // The square opened, and the mine in it gone grey: safe.
+                draw_tile(dr, ds.tilesize, ox, oy, 0, COL_BACKGROUND);
+                let r = ts / 2.0 - 3.0;
+                if r >= 2.0 {
+                    let body = (r * 5.0 / 6.0) as i32;
+                    let arm = (r / 6.0) as i32;
+                    dr.circle(cx as i32, cy as i32, body, party::GREY, party::GREY);
+                    dr.rect(cx as i32 - arm, (cy - r) as i32, 2 * arm + 1, (2.0 * r) as i32 + 1, party::GREY);
+                    dr.rect((cx - r) as i32, cy as i32 - arm, (2.0 * r) as i32 + 1, 2 * arm + 1, party::GREY);
+                    dr.circle(
+                        (cx - r * 0.25) as i32,
+                        (cy - r * 0.25) as i32,
+                        (r / 6.0).max(1.0) as i32,
+                        party::PALE,
+                        party::PALE,
+                    );
+                }
+                let pop = party::ease_out(party::phase(since, 0.1, 0.3));
+                scene_mark(dr, ox as f32 + ts * 0.7, oy as f32 + ts * 0.7, ts * 0.26 * pop, true);
+                party::puff(dr, cx, cy, ts * 1.1, since / 0.5, (y * state.w + x) as u32, party::PALE);
             }
-            party::burst(dr, cx, cy, reach, p, 12, seed, colour);
-            party::burst(dr, cx, cy, reach * 0.55, p, 7, seed + 1000, party::GOLD);
         }
     }
     dr.update(0, 0, 2 * BORDER + state.w * ds.tilesize, 2 * BORDER + state.h * ds.tilesize);
 }
 
-pub static SCENE: party::Scene = crate::scene!(c"Mines", State, DrawState, Ui, scene_length, scene_draw);
+pub static SCENE: party::Scene =
+    crate::scene!(c"Mines", State, DrawState, Ui, scene_length, scene_draw, scene_also);
 
 #[cfg(test)]
 mod tests {

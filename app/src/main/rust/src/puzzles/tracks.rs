@@ -3911,7 +3911,8 @@ crate::export_game!(tracks, Tracks);
 
 // ----------------------------------------------------------------------
 // The celebration (the app's own; see `celebrate`): a steam train runs
-// the finished track from A to B, puffing, and stops at the far end.
+// the finished track from A to B, puffing, the rails turning the victory
+// colour behind it, and stops at the far end.
 
 use crate::celebrate as party;
 
@@ -3937,7 +3938,27 @@ fn scene_route(ds: &DrawState, state: &State) -> Vec<(f32, f32)> {
             _ => break,
         };
         let (cx, cy) = centre(x, y);
-        route.push((cx + dx as f32 * tile / 2.0, cy + dy as f32 * tile / 2.0));
+        let end = (cx + dx as f32 * tile / 2.0, cy + dy as f32 * tile / 2.0);
+        if out != flip(from) {
+            // A bend: round the corner of the square that the two
+            // sides share, as the rails go.
+            let begin = *route.last().expect("the way in");
+            let corner = (begin.0 + end.0 - cx, begin.1 + end.1 - cy);
+            let angle = |p: (f32, f32)| unsafe {
+                crate::sys::atan2((p.1 - corner.1) as f64, (p.0 - corner.0) as f64) as f32
+            };
+            let (a, mut b) = (angle(begin), angle(end));
+            if b - a > party::TURN / 2.0 {
+                b -= party::TURN;
+            } else if a - b > party::TURN / 2.0 {
+                b += party::TURN;
+            }
+            for k in 1..6 {
+                let at = a + (b - a) * k as f32 / 6.0;
+                route.push((corner.0 + tile / 2.0 * party::cos(at), corner.1 + tile / 2.0 * party::sin(at)));
+            }
+        }
+        route.push(end);
         (x, y, from) = (x + dx, y + dy, back);
     }
     route
@@ -3966,6 +3987,11 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32)
     let eased = p * p * (3.0 - 2.0 * p);
     let gap = tile * 0.78;
     let front = tile * 0.4 + (total - tile * 0.9) * eased;
+
+    // The rails behind the engine turn the victory colour.
+    for side in [-1.0f32, 1.0] {
+        path.trace(dr, 0.0, front, side * tile / 6.0, tile / 8.0 + 1.0, party::VICTORY);
+    }
 
     // Steam, left behind where the engine was a moment ago.
     let speed = (total / run).max(1.0);

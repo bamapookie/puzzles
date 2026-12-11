@@ -2666,8 +2666,8 @@ crate::export_game!(pearl, Pearl);
 
 // ----------------------------------------------------------------------
 // The celebration (the app's own; see `celebrate`): the loop is a
-// necklace. A gleam runs twice round the string, and each pearl shines
-// as it goes by.
+// necklace. A gleam runs once round the string, which turns the victory
+// colour behind it, and each pearl shines as it goes by.
 
 use crate::celebrate as party;
 
@@ -2703,11 +2703,11 @@ fn scene_loop(lay: &Layout, state: &State) -> Vec<(f32, f32)> {
     route
 }
 
-/// The time each lap of the gleam takes.
-const SCENE_LAP: f32 = 1.5;
+/// The time the gleam takes to go round.
+const SCENE_LAP: f32 = 3.0;
 
 fn scene_length(_state: &State) -> f32 {
-    2.0 * SCENE_LAP + 0.5
+    SCENE_LAP + 0.6
 }
 
 fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, ui: &Ui, t: f32) {
@@ -2718,34 +2718,39 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, ui: &Ui, t: f32) 
         return;
     }
     let total = path.total();
-    let lap = (t / SCENE_LAP).min(2.0);
-    let head = total * (lap - (lap as i32).min(1) as f32);
+    let head = total * party::phase(t, 0.0, SCENE_LAP);
 
-    // Each pearl shines when the gleam reaches it, on both laps.
+    // The string behind the gleam, as wide as the board draws it.
+    let thick = (2 * (lay.halfsz / 4) + 1) as f32;
+    path.trace(dr, 0.0, head, 0.0, thick, party::VICTORY);
+
+    // The pearls on that part of the string go back on top of it, and
+    // each shines when the gleam reaches it.
     let (w, h) = (state.shared.w, state.shared.h);
     let steps = (total / tile + 0.5) as i32;
     for k in 0..steps {
-        let (px, py, _) = path.place(k as f32 * tile);
+        let at = k as f32 * tile;
+        let (px, py, _) = path.place(at);
         let (gx, gy) = (lay.fromcoord(px as i32), lay.fromcoord(py as i32));
-        if gx < 0 || gy < 0 || gx >= w || gy >= h || state.shared.clues[(gy * w + gx) as usize] == NOCLUE {
+        if gx < 0 || gy < 0 || gx >= w || gy >= h || at > head {
             continue;
         }
-        for round in 0..2 {
-            let reached = SCENE_LAP * (round as f32 + k as f32 * tile / total);
-            let colour = if round == 0 { party::WHITE } else { party::GOLD };
-            party::glint(dr, px, py, tile * 0.75, party::phase(t, reached, reached + 0.55), colour);
+        let clue = state.shared.clues[(gy * w + gx) as usize];
+        if clue == NOCLUE {
+            continue;
         }
+        let fill = if clue == STRAIGHT { COL_WHITE } else { COL_BLACK };
+        dr.circle(px as i32, py as i32, lay.tile() / 4, fill, party::VICTORY);
+        let reached = SCENE_LAP * at / total;
+        party::glint(dr, px, py, tile * 0.75, party::phase(t, reached, reached + 0.7), party::GOLD);
     }
 
     // The gleam: a bright bead with a tail thinning out behind it.
-    if lap < 2.0 {
+    if t < SCENE_LAP {
         for k in (0..7).rev() {
-            let mut s = head - k as f32 * tile * 0.22;
+            let s = head - k as f32 * tile * 0.22;
             if s < 0.0 {
-                if lap < 1.0 {
-                    continue;
-                }
-                s += total;
+                continue;
             }
             let (x, y, _) = path.place(s);
             let r = (tile * 0.2 * (1.0 - k as f32 / 8.0)).max(1.0);
@@ -2755,16 +2760,7 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, ui: &Ui, t: f32) 
     }
     // The clasp closes: a last sparkle where the gleam began and ended.
     let (x, y, _) = path.place(0.0);
-    party::burst(
-        dr,
-        x,
-        y,
-        tile * 1.4,
-        party::phase(t, 2.0 * SCENE_LAP, 2.0 * SCENE_LAP + 0.5),
-        12,
-        9,
-        party::GOLD,
-    );
+    party::burst(dr, x, y, tile * 1.4, party::phase(t, SCENE_LAP, SCENE_LAP + 0.6), 12, 9, party::GOLD);
     dr.update(0, 0, w * lay.tile() + 2 * lay.border(), h * lay.tile() + 2 * lay.border());
 }
 

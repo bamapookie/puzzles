@@ -20,14 +20,17 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   Guess).
 - Accessibility settings: dots for numbers and icons for labels.
 - Longer endings, a spreading fill in Flood and falling squares in Same Game.
-- Celebrations when a game is finished by play, themed after the puzzle: the sun rises on Undead's
-  monsters, the power comes on in Net and its "no connection" beast runs off, and a steam train runs
-  the finished line in Tracks. Mines sets its flagged mines off as fireworks, Same Game rains
-  confetti, Tents lights a fire by every tent under a rising moon, Light Up's bulbs flare and draw
-  moths, a gleam runs round Pearl's necklace, and rockets go up from Towers' tallest roofs. A racing car laps Loopy's
-  loop, a traveller hops Signpost's route, a paper boat sails Flood, Keen's cages are ticked and
-  starred, Solo is checked and gets a firework per digit, and Rectangles are tied up as parcels.
-  More to follow.
+- Celebrations when a game is finished by play, themed after the puzzle. Where the answer is a
+  line, it turns the victory colour as something travels it: the power spreads down Net's wires
+  from the source and each terminal sparkles, a steam train runs Tracks, a racing car laps Loopy, a
+  gleam goes round Pearl's necklace, and a traveller hops Signpost's route. Elsewhere: the sun
+  rises on Undead's monsters, Same Game rains confetti, Tents lights a fire by every tent under a
+  rising moon, Light Up's bulbs flare, rockets go up from Towers' tallest roofs, a paper boat sails
+  Flood, Keen's cages are ticked and starred, Solo is checked and gets a firework per digit, and
+  Rectangles are tied up as parcels. More to follow.
+- Mines: winning shows each mine made safe. Treading on a mine shows it going off, then a green
+  tick on every flag that had a mine under it and a red cross on every one that did not.
+- Light Up: a new light is shown spreading along its row and column.
 - A refreshed look: softer colours in the light and dark themes, flat rounded tiles in place of
   bevels (Fifteen, Sixteen, Twiddle, Mines, Inertia, Pegs), rounded borders, and lines that grow
   heavier as the squares grow.

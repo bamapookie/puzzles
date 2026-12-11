@@ -991,7 +991,10 @@ unsafe fn midend_finish_move(me: *mut Midend) {
         }
         // The app's own: a game just finished by play is celebrated.
         let status = g(me).status.unwrap();
-        if (*me).long_endings && dir > 0 && status(from) <= 0 && status(state_at(me, statepos - 1)) > 0 {
+        let now = state_at(me, statepos - 1);
+        let scene = crate::celebrate::scene_for(CStr::from_ptr(g(me).name));
+        let also = scene.and_then(|s| s.also).is_some_and(|also| !also(from) && also(now));
+        if (*me).long_endings && dir > 0 && ((status(from) <= 0 && status(now) > 0) || also) {
             midend_start_party(me);
         }
     }
@@ -3862,6 +3865,32 @@ mod tests {
                 s.key(-1, -1, crate::ffi::APP_LOOK);
             }
             std::fs::write(dir.join(format!("{name}.txt")), s.transcript()).unwrap();
+
+            if name == "mines" {
+                // The other ending: some flags put down at a guess, then
+                // squares opened until a mine goes off.
+                let mut s = Session::new(game, Some("9x9n30"), "party");
+                s.key(-1, -1, crate::ffi::APP_LOOK);
+                s.fit(side, side, true, 1.0);
+                let ts = (side - 16) / 9;
+                let at = |i: i32| 8 + i * ts + ts / 2;
+                let mut click = |x: i32, y: i32, button: i32| {
+                    s.key(at(x), at(y), button);
+                    s.key(at(x), at(y), button + 6);
+                };
+                click(4, 4, crate::ffi::LEFT_BUTTON);
+                for k in 0..14 {
+                    click((k * 5 + 1) % 9, (k * 2 + k / 3) % 9, crate::ffi::RIGHT_BUTTON);
+                }
+                for k in 0..81 {
+                    click(k % 9, k / 9, crate::ffi::LEFT_BUTTON);
+                }
+                s.key(-1, -1, crate::ffi::APP_PARTY);
+                for _ in 0..4 {
+                    s.key(-1, -1, crate::ffi::APP_LOOK);
+                }
+                std::fs::write(dir.join("mines-loss.txt"), s.transcript()).unwrap();
+            }
         }
     }
 
@@ -4117,6 +4146,28 @@ mod tests {
         let before = s.transcript().len();
         s.key(-1, -1, crate::ffi::APP_PARTY);
         assert!(!party(&s.transcript()[before..]));
+
+        // Mines has an ending for a game that is lost, too: it plays
+        // when a mine goes off, though the game is not finished.
+        let mines =
+            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == c"Mines").unwrap();
+        let mut s = Session::new(mines, Some("9x9n30"), "celebrate");
+        s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+        s.fit(300, 300, true, 1.0);
+        let ts = (300 - 16) / 9;
+        let mut went_off = false;
+        for k in [40].into_iter().chain(0..81) {
+            let (x, y) = (8 + (k % 9) * ts + ts / 2, 8 + (k / 9) * ts + ts / 2);
+            let before = s.transcript().len();
+            s.key(x, y, crate::ffi::LEFT_BUTTON);
+            s.key(x, y, crate::ffi::LEFT_RELEASE);
+            if party(&s.transcript()[before..]) {
+                went_off = true;
+                break;
+            }
+        }
+        assert!(went_off);
+        assert_eq!(s.status(), 0);
     }
 
     #[test]

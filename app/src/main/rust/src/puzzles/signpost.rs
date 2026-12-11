@@ -1789,6 +1789,7 @@ fn tile_redraw(
     num: i32,
     f: u32,
     angle_offset: f64,
+    ground: Option<i32>,
 ) {
     let ts = ds.tilesize;
     let cb = ts / 16;
@@ -1833,7 +1834,8 @@ fn tile_redraw(
     let sarrowcol = if f & F_DIM != 0 { dim(setcol) } else { COL_ARROW };
 
     // The background.
-    dr.rect(tx, ty, ts, ts, if f & F_DIM != 0 { dimbg(setcol) } else { setcol });
+    // (A celebration has its own colour for it.)
+    dr.rect(tx, ty, ts, ts, ground.unwrap_or(if f & F_DIM != 0 { dimbg(setcol) } else { setcol }));
 
     // The large arrow, pointing out; or a star in the last square.
     let asz = ds.arrow_halfsz();
@@ -2592,6 +2594,7 @@ impl Game for Signpost {
                         state.nums[i],
                         f,
                         sign as f64 * angle_offset,
+                        None,
                     );
                     ds.nums[i] = state.nums[i];
                     ds.f[i] = f;
@@ -2659,13 +2662,14 @@ crate::export_game!(signpost, Signpost);
 
 // ----------------------------------------------------------------------
 // The celebration (the app's own; see `celebrate`): a traveller follows
-// the signposts, hopping from 1 all the way to the last square, and
-// plants a flag there.
+// the signposts, hopping from 1 all the way to the last square, each
+// square turning the victory colour as it is left, and plants a flag at
+// the end.
 
 use crate::celebrate as party;
 
 fn scene_hops(state: &State) -> f32 {
-    (0.9 + 0.11 * state.n as f32).clamp(2.2, 4.6)
+    (1.2 + 0.24 * state.n as f32).clamp(4.0, 9.0)
 }
 
 fn scene_length(state: &State) -> f32 {
@@ -2694,10 +2698,13 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32)
     let k = (done as i32).min(n - 2);
     let f = (done - k as f32).min(1.0);
 
-    // Footprints where the traveller has been.
-    for &i in order.iter().take(k as usize + 1) {
-        let (x, y) = centre(i);
-        dr.circle(x as i32, (y + ts * 0.3) as i32, (ts * 0.07).max(1.0) as i32, party::GOLD, party::GOLD);
+    // The squares the traveller has been through, and the last one once
+    // it is reached, drawn again on the victory colour.
+    let through = if t >= hops { n } else { k + 1 };
+    for &i in order.iter().take(through as usize) {
+        let f = if state.flags[i as usize] & FLAG_IMMUTABLE != 0 { F_IMMUTABLE } else { 0 };
+        let (x, y) = (ds.coord(i % state.w), ds.coord(i / state.w));
+        tile_redraw(dr, ds, x, y, state.dirs[i as usize], state.nums[i as usize], f, 0.0, Some(party::TINT));
     }
 
     let (ax, ay) = centre(order[k as usize]);

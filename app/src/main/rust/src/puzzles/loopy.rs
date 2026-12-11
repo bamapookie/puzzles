@@ -2727,7 +2727,8 @@ mod export {
 
 // ----------------------------------------------------------------------
 // The celebration (the app's own; see `celebrate`): the loop is a race
-// track. A car drives one lap of it and takes the chequered flag.
+// track. A car drives one lap of it, the line turning the victory
+// colour behind it, and takes the chequered flag.
 
 use crate::celebrate as party;
 
@@ -2769,7 +2770,7 @@ fn scene_loop(ds: &DrawState, state: &State) -> Vec<(f32, f32)> {
     route
 }
 
-const SCENE_LAP: f32 = 3.0;
+const SCENE_LAP: f32 = 3.4;
 
 fn scene_length(_state: &State) -> f32 {
     SCENE_LAP + 0.8
@@ -2784,6 +2785,9 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32)
     let total = path.total();
     let p = party::phase(t, 0.0, SCENE_LAP);
     let s = total * p * p * (3.0 - 2.0 * p);
+
+    // The line behind the car, a little wider than the board draws it.
+    path.trace(dr, 0.0, s, 0.0, ts * 0.11, party::VICTORY);
 
     // The flag by the line, which waves once the car is home.
     let (fx, fy, _) = path.place(0.0);

@@ -179,8 +179,11 @@ puzzle's file as `scene_length`, `scene_draw` and a `SCENE` made by the `scene!`
 - While a scene shows, every frame the mid-end has the board drawn from nothing and then calls the
   scene to draw over it. When its time is up the last frame stays, until the next key or touch takes
   it away and the board is drawn clean. The app's own events leave it be.
-- Scenes use sixteen colours of their own, the same for every puzzle, which the app supplies at
+- Scenes use eighteen colours of their own, the same for every puzzle, which the app supplies at
   number 200 and on of every palette (`party` in `palette_roles.json`; `Themes.load` appends them).
+  The last two are the victory colour, which a finished line, wire or track turns as the scene
+  passes along it (`Path::trace`), and a tint of it for whole squares.
+- A scene may also say when else it plays (`Scene::also`): Mines plays its own when a mine goes off.
 - `ffi::APP_PARTY` plays the scene on request.
 - `tools/celebration.py` makes a GIF of each from the frames the ignored test `write_celebrations`
   writes down:
