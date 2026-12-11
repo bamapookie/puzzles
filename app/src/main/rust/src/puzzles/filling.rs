@@ -1914,6 +1914,41 @@ fn draw_grid(dr: &mut Drawing, ds: &mut DrawState, state: &State, ui: &Ui, flash
 
 crate::export_game!(filling, Filling);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the regions are
+// counted off in number order. First every 1 is marked in the victory
+// colour, then the 2s, and so on up, each with a sparkle.
+
+use crate::celebrate as party;
+
+const SCENE_COUNT: f32 = 2.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_COUNT + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.par.w, state.par.h);
+    let top = state.board.iter().copied().max().unwrap_or(1).max(1) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let v = state.board[(y * w + x) as usize];
+            if v <= 0 {
+                continue;
+            }
+            // A step for each number, and a little way along the board
+            // within the step.
+            let within = (x + y) as f32 / (w + h) as f32;
+            let since = t - SCENE_COUNT * ((v - 1) as f32 + 0.5 * within) / top;
+            party::mark(dr, ds.border() + x * ts, ds.border() + y * ts, ts, since, (x + y * 2) % 3 == 0);
+        }
+    }
+    dr.update(0, 0, w * ts + 2 * ds.border(), h * ts + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Filling", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -94,6 +94,12 @@ macro_rules! scene {
 
 /// Every puzzle that has a scene.
 static SCENES: &[&Scene] = &[
+    &crate::puzzles::galaxies::SCENE,
+    &crate::puzzles::map::SCENE,
+    &crate::puzzles::filling::SCENE,
+    &crate::puzzles::unruly::SCENE,
+    &crate::puzzles::singles::SCENE,
+    &crate::puzzles::range::SCENE,
     &crate::puzzles::dominosa::SCENE,
     &crate::puzzles::palisade::SCENE,
     &crate::puzzles::slant::SCENE,
@@ -416,4 +422,22 @@ pub fn crescent(dr: &mut Drawing, cx: f32, cy: f32, r: f32, colour: i32) {
         points[11 + i] = (0.6 + 0.992 * cos(b), 0.992 * sin(b));
     }
     shape(dr, cx, cy, r, 0.0, &points, colour, colour);
+}
+
+/// A square of the board marked as right: a rounded ring in the victory
+/// colour just inside it, which lands `since` seconds after its moment
+/// (nothing before it) and stays; with `sparkle`, a glint as it lands.
+pub fn mark(dr: &mut Drawing, left: i32, top: i32, ts: i32, since: f32, sparkle: bool) {
+    if since <= 0.0 || ts < 6 {
+        return;
+    }
+    // It comes in a little large and settles.
+    let settle = ease_out(phase(since, 0.0, 0.2));
+    let inset = ((ts as f32) * (0.02 + 0.08 * settle)) as i32;
+    let thick = (ts / 12).max(2);
+    dr.frame(left + inset, top + inset, ts - 2 * inset, ts - 2 * inset, thick, VICTORY);
+    if sparkle {
+        let (cx, cy) = (left as f32 + ts as f32 / 2.0, top as f32 + ts as f32 / 2.0);
+        glint(dr, cx, cy, ts as f32 * 0.8, since / 0.6, GOLD);
+    }
 }

@@ -1539,6 +1539,34 @@ impl Game for Unruly {
 
 crate::export_game!(unruly, Unruly);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the rows are
+// checked off. A ripple runs across the board from the top left corner,
+// marking every square in the victory colour, with sparkles.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.w2, state.h2);
+    let far = (w + h).max(1) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let since = t - SCENE_SWEEP * (x + y) as f32 / far;
+            party::mark(dr, ds.coord(x), ds.coord(y), ts, since, (x * 5 + y * 3) % 5 == 0);
+        }
+    }
+    dr.update(0, 0, (w + 1) * ts, (h + 1) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Unruly", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

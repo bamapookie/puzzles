@@ -2468,6 +2468,50 @@ mod export {
     crate::export_game!(map, super::MapGame);
 }
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the map is claimed.
+// A white flag is planted in each region, one after
+// another, with a sparkle.
+
+use crate::celebrate as party;
+
+const SCENE_PLANTING: f32 = 2.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_PLANTING + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    // (The squares of a map are small: the flags are sized by the map.)
+    let big = ts.max((state.p.w.min(state.p.h) * ds.tilesize) as f32 / 8.0);
+    let regions = state.map.regionx.len();
+    if ts < 3.0 || regions == 0 {
+        return;
+    }
+    for i in 0..regions {
+        let at = SCENE_PLANTING * i as f32 / regions as f32;
+        if t < at {
+            continue;
+        }
+        // The label point of the region, which is given in half squares.
+        let x = ds.coord(0) as f32 + state.map.regionx[i] as f32 * ts / 2.0;
+        let y = ds.coord(0) as f32 + state.map.regiony[i] as f32 * ts / 2.0;
+        let up = party::ease_out(party::phase(t, at, at + 0.25));
+        let (base, top) = (y + big * 0.3, y + big * 0.3 - big * 0.75 * up);
+        dr.thick_line((big / 12.0).max(1.5), x, base, x, top, party::BLACK);
+        let wave = 0.06 * party::sin(party::TURN * (t * 1.5 + i as f32 * 0.3));
+        let flag = [(0.0, 0.0), (0.45, 0.12 + wave), (0.0, 0.32)];
+        party::shape(dr, x, top, big * up, 0.0, &flag, party::WHITE, party::BLACK);
+        party::burst(dr, x, top, big * 0.9, (t - at - 0.2) / 0.6, 8, i as u32, party::GOLD);
+    }
+    let (w, h) =
+        (state.p.w * ds.tilesize + 2 * ds.tilesize + 1, state.p.h * ds.tilesize + 2 * ds.tilesize + 1);
+    dr.update(0, 0, w, h);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Map", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

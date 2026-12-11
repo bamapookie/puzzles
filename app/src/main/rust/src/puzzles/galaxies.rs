@@ -2687,6 +2687,68 @@ const PRESETS: [Params; 6] = [
 
 crate::export_game!(galaxies, Galaxies);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the galaxies are
+// charted. In a wave from the top left corner the borders between them
+// turn the victory colour, and each centre sparkles as it is reached.
+
+use crate::celebrate as party;
+
+const SCENE_CHARTING: f32 = 2.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_CHARTING + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    if ts < 6 {
+        return;
+    }
+    // A wave from the top left corner: each tile's borders turn as it
+    // passes, and each dot sparkles.
+    let far = (state.sx + state.sy).max(1) as f32;
+    let turn = |gx: i32, gy: i32| SCENE_CHARTING * (gx + gy) as f32 / far;
+    let line = (ts / 10).max(2);
+    // A side of a tile is a border if it has an edge drawn on it or is
+    // the edge of the board.
+    let fenced = |x: i32, y: i32| {
+        x <= 0 || y <= 0 || x >= state.sx - 1 || y >= state.sy - 1 || state.sp(x, y).flags & F_EDGE_SET != 0
+    };
+    for ty in 0..state.h {
+        for tx in 0..state.w {
+            let (gx, gy) = (2 * tx + 1, 2 * ty + 1);
+            if t < turn(gx, gy) {
+                continue;
+            }
+            let (x, y) = (ds.coord(tx), ds.coord(ty));
+            let half = line / 2;
+            if fenced(gx, gy - 1) {
+                dr.rect(x - half, y - half, ts + line, line, party::VICTORY);
+            }
+            if fenced(gx, gy + 1) {
+                dr.rect(x - half, y + ts - half, ts + line, line, party::VICTORY);
+            }
+            if fenced(gx - 1, gy) {
+                dr.rect(x - half, y - half, line, ts + line, party::VICTORY);
+            }
+            if fenced(gx + 1, gy) {
+                dr.rect(x + ts - half, y - half, line, ts + line, party::VICTORY);
+            }
+        }
+    }
+    for &dot in &state.dots {
+        let (gx, gy) = state.xy(dot);
+        let (cx, cy) = ((ds.coord(0) + gx * ts / 2) as f32, (ds.coord(0) + gy * ts / 2) as f32);
+        let since = t - turn(gx, gy);
+        party::glint(dr, cx, cy, ts as f32 * 0.9, since / 0.7, party::GOLD);
+        party::burst(dr, cx, cy, ts as f32 * 0.8, since / 0.7, 8, dot as u32, party::GOLD);
+    }
+    dr.update(0, 0, (state.w + 2) * ts, (state.h + 2) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Galaxies", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;
