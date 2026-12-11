@@ -148,6 +148,89 @@ impl Drawing {
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, colour: i32) {
         unsafe { ffi::draw_rect(self.0, x, y, w, h, colour) }
     }
+    /// Whether the app's look is wanted in place of the original's:
+    /// flat rounded tiles ([`Drawing::tile`]) for bevelled ones, and a
+    /// rounded outline ([`Drawing::frame`]) for a sunken border. Only
+    /// the app asks for it.
+    pub fn modern(&self) -> bool {
+        unsafe { crate::drawing::drawing_look(self.0) }
+    }
+    /// A filled rectangle with its corners rounded to radius `r`.
+    pub fn round_rect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, colour: i32) {
+        let r = r.min((w - 1) / 2).min((h - 1) / 2);
+        if r < 1 {
+            return self.rect(x, y, w, h, colour);
+        }
+        self.rect(x + r, y, w - 2 * r, h, colour);
+        self.rect(x, y + r, w, h - 2 * r, colour);
+        for (cx, cy) in
+            [(x + r, y + r), (x + w - 1 - r, y + r), (x + r, y + h - 1 - r), (x + w - 1 - r, y + h - 1 - r)]
+        {
+            self.circle(cx, cy, r, colour, colour);
+        }
+    }
+    /// The app's look for a raised tile filling the square at `x`, `y`:
+    /// the square is cleared to `ground`, and on it goes a flat tile of
+    /// colour `face` with rounded corners, a little smaller than the
+    /// square, standing on a thin edge of colour `edge` along its foot.
+    /// Returns how far in from the square's sides the face is sure to
+    /// be flat, for what is drawn on it.
+    pub fn tile(&mut self, x: i32, y: i32, w: i32, h: i32, face: i32, edge: i32, ground: i32) -> i32 {
+        let size = w.min(h);
+        let gap = (size * 7 / 200).max(1);
+        let r = (size * 14 / 100).max(1);
+        let drop = (size / 20).max(1);
+        // The edge shows as a hairline all round as well, so that the
+        // tile has a shape where its face is the colour of the ground
+        // (a white tile on a white board, in a high contrast theme).
+        let rim = (size / 64).max(1);
+        self.rect(x, y, w, h, ground);
+        self.round_rect(x + gap, y + gap, w - 2 * gap, h - 2 * gap, r, edge);
+        self.round_rect(
+            x + gap + rim,
+            y + gap + rim,
+            w - 2 * (gap + rim),
+            h - 2 * (gap + rim) - drop,
+            r - rim,
+            face,
+        );
+        gap + rim + r / 3
+    }
+    /// The app's look for the sunken border round a board: a rounded
+    /// outline of colour `colour`, `thick` pixels wide, whose outer edge
+    /// is the rectangle given. What is inside is not touched.
+    pub fn frame(&mut self, x: i32, y: i32, w: i32, h: i32, thick: i32, colour: i32) {
+        let thick = thick.max(1);
+        let r = thick * 2;
+        let t = thick as f32;
+        let (x0, y0) = (x as f32 + t / 2.0 - 0.5, y as f32 + t / 2.0 - 0.5);
+        let (x1, y1) = (x0 + (w - thick) as f32, y0 + (h - thick) as f32);
+        let r = r as f32;
+        self.thick_line(t, x0 + r, y0, x1 - r, y0, colour);
+        self.thick_line(t, x0 + r, y1, x1 - r, y1, colour);
+        self.thick_line(t, x0, y0 + r, x0, y1 - r, colour);
+        self.thick_line(t, x1, y0 + r, x1, y1 - r, colour);
+        // The corners: quarter circles, as a few short strokes each.
+        for (cx, cy, sx, sy) in [
+            (x0 + r, y0 + r, -1.0, -1.0),
+            (x1 - r, y0 + r, 1.0, -1.0),
+            (x0 + r, y1 - r, -1.0, 1.0),
+            (x1 - r, y1 - r, 1.0, 1.0),
+        ] {
+            const H: f32 = core::f32::consts::FRAC_1_SQRT_2;
+            const ARC: [(f32, f32); 5] = [(1.0, 0.0), (0.9239, 0.3827), (H, H), (0.3827, 0.9239), (0.0, 1.0)];
+            for pair in ARC.windows(2) {
+                self.thick_line(
+                    t,
+                    cx + sx * r * pair[0].0,
+                    cy + sy * r * pair[0].1,
+                    cx + sx * r * pair[1].0,
+                    cy + sy * r * pair[1].1,
+                    colour,
+                );
+            }
+        }
+    }
     /// Corner marks of a square of radius `r` about a point, as
     /// `draw_rect_corners` in `misc.c`: a keyboard cursor.
     pub fn rect_corners(&mut self, cx: i32, cy: i32, r: i32, colour: i32) {

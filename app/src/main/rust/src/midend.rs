@@ -197,6 +197,8 @@ pub struct Midend {
     /// last that long, so that it is not missed. Only the app asks for it
     /// (`ffi::APP_EXTRAS_ON`); the original plays every flash as it comes.
     long_endings: bool,
+    /// Whether the app has asked for its own look (`ffi::APP_LOOK`).
+    look: bool,
     dir: c_int,
 
     timing: bool,
@@ -396,6 +398,7 @@ pub unsafe fn midend_create(host: HostCell, ourgame: *const game, draws: bool) -
         flash_pos: 0.0,
         flash_slow: 1.0,
         long_endings: false,
+        look: false,
         dir: 0,
         timing: false,
         elapsed: 0.0,
@@ -507,9 +510,34 @@ pub unsafe extern "C" fn midend_free(me: *mut Midend) {
 // ----------------------------------------------------------------------
 // Sizes.
 
+/// Puzzles whose plain lines stay a pixel wide in the app's look: a
+/// heavier line would reach into the squares next to the one being
+/// drawn, and be cut off when those are drawn again.
+const PLAIN_LINES: &[&str] = &["Flip", "Netslide", "Tents"];
+
+/// A plain line in the app's look is the tile size divided by this, and
+/// never under a pixel.
+const LINE_WEIGHT: f32 = 16.0;
+
+/// Tells the drawing whether the app's look is wanted (`ffi::APP_LOOK`)
+/// and how heavy lines are at the present tile size. Returns whether the look changed.
+unsafe fn midend_apply_look(me: *mut Midend) -> bool {
+    if (*me).drawing.is_null() {
+        return false;
+    }
+    let name = CStr::from_ptr(g(me).name).to_bytes();
+    let hair = if PLAIN_LINES.iter().any(|n| n.as_bytes() == name) {
+        1.0
+    } else {
+        (*me).tilesize as f32 / LINE_WEIGHT
+    };
+    drawing::drawing_set_look((*me).drawing, (*me).look, hair)
+}
+
 unsafe fn midend_size_new_drawstate(me: *mut Midend) {
     // Nothing to do until a tile size has been worked out.
     if (*me).tilesize > 0 {
+        midend_apply_look(me);
         (g(me).compute_size.unwrap())(
             (*me).params,
             (*me).tilesize,
@@ -1170,6 +1198,18 @@ pub unsafe extern "C" fn midend_process_key(me: *mut Midend, x: c_int, y: c_int,
             return PKR_NO_EFFECT;
         }
         if !(*me).drawstate.is_null() {
+            midend_force_redraw(me);
+        }
+        return PKR_SOME_EFFECT;
+    }
+
+    // Likewise how things are to look.
+    if button == ffi::APP_LOOK || button == ffi::APP_LOOK + 1 {
+        (*me).look = button == ffi::APP_LOOK;
+        if !midend_apply_look(me) {
+            return PKR_NO_EFFECT;
+        }
+        if !(*me).drawstate.is_null() && (*me).tilesize > 0 {
             midend_force_redraw(me);
         }
         return PKR_SOME_EFFECT;
@@ -3619,8 +3659,59 @@ mod tests {
             }
             let params = only.and_then(|_| std::env::var("PUZZLES_PREVIEW_PARAMS").ok());
             let mut s = Session::new(game, params.as_deref(), "preview");
+            let name = name.trim_start_matches("cref_");
+            let side = std::env::var("PUZZLES_PREVIEW_SIZE").ok().and_then(|v| v.parse::<i32>().ok());
+            let extras = std::env::var_os("PUZZLES_PREVIEW_EXTRAS").is_some();
+            if std::env::var_os("PUZZLES_PREVIEW_LOOK").is_some() {
+                // The app's look (see `ffi::APP_LOOK`).
+                s.key(-1, -1, crate::ffi::APP_LOOK);
+            }
+            // `PUZZLES_PREVIEW_INCR` also writes `<name>.incr.txt`: the
+            // same game given its size first and played afterwards, so
+            // that its picture is built up a move at a time as on a
+            // screen. Anything that differs from the picture drawn in
+            // one go is a move leaving something behind.
+            let incr = std::env::var_os("PUZZLES_PREVIEW_INCR").is_some();
+            if incr {
+                s.fit(side.unwrap_or(500), side.unwrap_or(500), true, 1.0);
+            }
             s.run(7, play, "");
-            if std::env::var_os("PUZZLES_PREVIEW_EXTRAS").is_some() {
+            if incr {
+                // The script above changes the size now and then, which
+                // draws everything afresh: so settle on one size, and
+                // then touch squares and press keys all over.
+                let (_, w, h) = s.fit(side.unwrap_or(500), side.unwrap_or(500), true, 1.0);
+                let mut seed = 12345u32;
+                let mut next = |limit: i32| {
+                    seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
+                    ((seed >> 16) % limit as u32) as i32
+                };
+                for _ in 0..4 * play {
+                    let (x, y) = (next(w.max(1)), next(h.max(1)));
+                    match next(6) {
+                        0 | 1 => {
+                            s.key(x, y, crate::ffi::LEFT_BUTTON);
+                            s.key(x, y, crate::ffi::LEFT_RELEASE);
+                        }
+                        2 => {
+                            s.key(x, y, crate::ffi::RIGHT_BUTTON);
+                            s.key(x, y, crate::ffi::RIGHT_RELEASE);
+                        }
+                        3 => {
+                            let (x2, y2) = (next(w.max(1)), next(h.max(1)));
+                            s.key(x, y, crate::ffi::LEFT_BUTTON);
+                            s.key(x2, y2, crate::ffi::LEFT_DRAG);
+                            s.key(x2, y2, crate::ffi::LEFT_RELEASE);
+                        }
+                        4 => s.key(-1, -1, crate::ffi::CURSOR_UP + next(4)),
+                        _ => {
+                            s.key(-1, -1, if next(2) == 0 { crate::ffi::CURSOR_SELECT } else { b'u' as i32 })
+                        }
+                    }
+                }
+                std::fs::write(dir.join(format!("{name}.incr.txt")), s.transcript()).unwrap();
+            }
+            if extras {
                 // What only the app asks for (see `ffi::APP_EXTRAS_ON`).
                 s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
             }
@@ -3637,11 +3728,16 @@ mod tests {
             // A new size makes the puzzle draw everything again: its own
             // choice of size, or the largest that fits a square of
             // `PUZZLES_PREVIEW_SIZE` pixels, as on a screen that wide.
-            match std::env::var("PUZZLES_PREVIEW_SIZE").ok().and_then(|v| v.parse::<i32>().ok()) {
-                Some(side) => s.fit(side, side, true, 1.0),
-                None => s.fit(i32::MAX, i32::MAX, false, 1.0),
+            // In step with `.incr.txt`, that is the size it was last given.
+            let last = s.transcript().lines().rev().find_map(|l| {
+                let mut words = l[l.find("size ")?..].split(' ').skip(1).map(|v| v.parse::<i32>().ok());
+                Some((words.next()??, words.next()??))
+            });
+            match (side, last.filter(|_| incr)) {
+                (_, Some((w, h))) => s.fit(w, h, true, 1.0),
+                (Some(side), _) => s.fit(side, side, true, 1.0),
+                (None, _) => s.fit(i32::MAX, i32::MAX, false, 1.0),
             };
-            let name = name.trim_start_matches("cref_");
             std::fs::write(dir.join(format!("{name}.txt")), s.transcript()).unwrap();
         }
     }
@@ -3691,6 +3787,8 @@ mod tests {
                 crate::ffi::APP_GLYPHS,
                 crate::ffi::APP_HOLD + b'3' as i32,
                 crate::ffi::APP_HOLD,
+                crate::ffi::APP_LOOK,
+                crate::ffi::APP_LOOK + 1,
             ];
             for &event in &events {
                 s.key(-1, -1, event);
@@ -3759,6 +3857,55 @@ mod tests {
         };
         assert!(killer(2));
         assert!(!killer(1));
+    }
+
+    #[test]
+    fn the_app_can_have_its_own_look() {
+        // The app's own; the original has nothing like it.
+        let game = |name: &CStr| {
+            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == name).unwrap()
+        };
+        // What is drawn when the look is asked for (`APP_LOOK`) or given
+        // up (the code after it).
+        let drawn = |name: &CStr, code: i32| {
+            let mut s = Session::new(game(name), None, "look");
+            s.fit(400, 400, false, 1.0);
+            if code != crate::ffi::APP_LOOK {
+                s.key(-1, -1, crate::ffi::APP_LOOK);
+            }
+            let before = s.transcript().len();
+            s.key(-1, -1, code);
+            s.transcript()[before..].to_string()
+        };
+        let count = |text: &str, op: &str| text.lines().filter(|l| l.starts_with(op)).count();
+
+        // Fifteen's tiles and its border are bevels made of polygons in
+        // the original, and have none in the app's look, where the tiles
+        // have round corners instead.
+        let (app, original) =
+            (drawn(c"Fifteen", crate::ffi::APP_LOOK), drawn(c"Fifteen", crate::ffi::APP_LOOK + 1));
+        assert_eq!(count(&app, "poly "), 0);
+        assert!(count(&app, "circle ") >= 15 * 8);
+        assert!(count(&original, "poly ") >= 15 * 2 + 2);
+        assert_eq!(count(&original, "circle "), 0);
+
+        // Asking for what is already so draws nothing.
+        let mut s = Session::new(game(c"Fifteen"), None, "look");
+        s.fit(400, 400, false, 1.0);
+        let before = s.transcript().len();
+        s.key(-1, -1, crate::ffi::APP_LOOK + 1);
+        assert_eq!(count(&s.transcript()[before..], "rect "), 0);
+
+        // Plain lines grow with the squares in the look, and are a pixel
+        // wide without it; a puzzle named in `PLAIN_LINES` keeps them so.
+        let solo = drawn(c"Solo", crate::ffi::APP_LOOK);
+        assert_eq!(count(&solo, "line "), 0);
+        for name in super::PLAIN_LINES {
+            let name = std::ffi::CString::new(*name).unwrap();
+            let (app, original) =
+                (drawn(&name, crate::ffi::APP_LOOK), drawn(&name, crate::ffi::APP_LOOK + 1));
+            assert_eq!(count(&app, "line "), count(&original, "line "), "{name:?}");
+        }
     }
 
     #[test]

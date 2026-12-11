@@ -848,45 +848,60 @@ impl Game for Pegs {
                 .filter(|&(x, y)| state.grid[(y * w + x) as usize] != GRID_OBST)
                 .collect();
 
-            for &(x, y) in &squares {
-                // First pass: draw the full relief square.
-                let mut coords = [
-                    ds.coord(x + 1) + hw - 1,
-                    ds.coord(y) - hw,
-                    ds.coord(x) - hw,
-                    ds.coord(y + 1) + hw - 1,
-                    ds.coord(x) - hw,
-                    ds.coord(y) - hw,
-                ];
-                dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
-                coords[4] = ds.coord(x + 1) + hw - 1;
-                coords[5] = ds.coord(y + 1) + hw - 1;
-                dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
-            }
-            for &(x, y) in &squares {
-                // Second pass: draw everything but the two diagonal
-                // corners.
-                dr.rect(ds.coord(x) - hw, ds.coord(y) - hw, ts + hw, ts + hw, COL_HIGHLIGHT);
-                dr.rect(ds.coord(x), ds.coord(y), ts + hw, ts + hw, COL_LOWLIGHT);
-            }
-            for &(x, y) in &squares {
-                // Third pass: draw a trapezium on each edge.
-                for dx in 0..2 {
-                    let dy = 1 - dx;
-                    for s in 0..2 {
-                        let sn = 2 * s - 1;
-                        let c = if s != 0 { COL_LOWLIGHT } else { COL_HIGHLIGHT };
+            if dr.modern() {
+                // The app's look: a plain border round the board, rounded
+                // where the board turns a corner outwards.
+                for &(x, y) in &squares {
+                    dr.round_rect(
+                        ds.coord(x) - hw,
+                        ds.coord(y) - hw,
+                        ts + 2 * hw,
+                        ts + 2 * hw,
+                        2 * hw,
+                        COL_LOWLIGHT,
+                    );
+                }
+            } else {
+                for &(x, y) in &squares {
+                    // First pass: draw the full relief square.
+                    let mut coords = [
+                        ds.coord(x + 1) + hw - 1,
+                        ds.coord(y) - hw,
+                        ds.coord(x) - hw,
+                        ds.coord(y + 1) + hw - 1,
+                        ds.coord(x) - hw,
+                        ds.coord(y) - hw,
+                    ];
+                    dr.polygon(&coords, COL_HIGHLIGHT, COL_HIGHLIGHT);
+                    coords[4] = ds.coord(x + 1) + hw - 1;
+                    coords[5] = ds.coord(y + 1) + hw - 1;
+                    dr.polygon(&coords, COL_LOWLIGHT, COL_LOWLIGHT);
+                }
+                for &(x, y) in &squares {
+                    // Second pass: draw everything but the two diagonal
+                    // corners.
+                    dr.rect(ds.coord(x) - hw, ds.coord(y) - hw, ts + hw, ts + hw, COL_HIGHLIGHT);
+                    dr.rect(ds.coord(x), ds.coord(y), ts + hw, ts + hw, COL_LOWLIGHT);
+                }
+                for &(x, y) in &squares {
+                    // Third pass: draw a trapezium on each edge.
+                    for dx in 0..2 {
+                        let dy = 1 - dx;
+                        for s in 0..2 {
+                            let sn = 2 * s - 1;
+                            let c = if s != 0 { COL_LOWLIGHT } else { COL_HIGHLIGHT };
 
-                        let mut coords = [0i32; 8];
-                        coords[0] = ds.coord(x) + (s * dx) * (ts - 1);
-                        coords[1] = ds.coord(y) + (s * dy) * (ts - 1);
-                        coords[2] = ds.coord(x) + (s * dx + dy) * (ts - 1);
-                        coords[3] = ds.coord(y) + (s * dy + dx) * (ts - 1);
-                        coords[4] = coords[2] - hw * (dy - sn * dx);
-                        coords[5] = coords[3] - hw * (dx - sn * dy);
-                        coords[6] = coords[0] + hw * (dy + sn * dx);
-                        coords[7] = coords[1] + hw * (dx + sn * dy);
-                        dr.polygon(&coords, c, c);
+                            let mut coords = [0i32; 8];
+                            coords[0] = ds.coord(x) + (s * dx) * (ts - 1);
+                            coords[1] = ds.coord(y) + (s * dy) * (ts - 1);
+                            coords[2] = ds.coord(x) + (s * dx + dy) * (ts - 1);
+                            coords[3] = ds.coord(y) + (s * dy + dx) * (ts - 1);
+                            coords[4] = coords[2] - hw * (dy - sn * dx);
+                            coords[5] = coords[3] - hw * (dx - sn * dy);
+                            coords[6] = coords[0] + hw * (dy + sn * dx);
+                            coords[7] = coords[1] + hw * (dx + sn * dy);
+                            dr.polygon(&coords, c, c);
+                        }
                     }
                 }
             }

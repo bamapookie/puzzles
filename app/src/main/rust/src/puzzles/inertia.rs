@@ -871,13 +871,18 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, v: i32) {
     dr.rect(tx + 1, ty + 1, ts - 1, ts - 1, bg);
 
     if v == WALL as i32 {
-        let hw = ds.highlight_width();
-        let mut coords = [tx + ts - 1, ty + ts - 1, tx + ts - 1, ty + 1, tx + 1, ty + ts - 1];
-        dr.polygon(&coords, COL_LOWLIGHT as i32, COL_LOWLIGHT as i32);
-        coords[0] = tx + 1;
-        coords[1] = ty + 1;
-        dr.polygon(&coords, COL_HIGHLIGHT as i32, COL_HIGHLIGHT as i32);
-        dr.rect(tx + 1 + hw, ty + 1 + hw, ts - 2 * hw, ts - 2 * hw, COL_WALL as i32);
+        if dr.modern() {
+            // The app's look: a flat block.
+            dr.tile(tx + 1, ty + 1, ts - 1, ts - 1, COL_HIGHLIGHT as i32, COL_LOWLIGHT as i32, bg);
+        } else {
+            let hw = ds.highlight_width();
+            let mut coords = [tx + ts - 1, ty + ts - 1, tx + ts - 1, ty + 1, tx + 1, ty + ts - 1];
+            dr.polygon(&coords, COL_LOWLIGHT as i32, COL_LOWLIGHT as i32);
+            coords[0] = tx + 1;
+            coords[1] = ty + 1;
+            dr.polygon(&coords, COL_HIGHLIGHT as i32, COL_HIGHLIGHT as i32);
+            dr.rect(tx + 1 + hw, ty + 1 + hw, ts - 2 * hw, ts - 2 * hw, COL_WALL as i32);
+        }
     } else if v == MINE as i32 {
         let (cx, cy) = (tx + ts / 2, ty + ts / 2);
         let r = ts / 2 - 3;

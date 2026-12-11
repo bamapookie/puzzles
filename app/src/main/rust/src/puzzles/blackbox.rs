@@ -1259,18 +1259,21 @@ impl Game for BlackBox {
 
             // Clockwise around the outline starting at the point behind
             // (1,1).
-            dr.line(x0 + ts, y0 + ts, x0 + ts, y0, COL_HIGHLIGHT);
-            dr.line(x0 + ts, y0, x1 - ts, y0, COL_HIGHLIGHT);
-            dr.line(x1 - ts, y0, x1 - ts, y0 + ts, COL_LOWLIGHT);
-            dr.line(x1 - ts, y0 + ts, x1, y0 + ts, COL_HIGHLIGHT);
-            dr.line(x1, y0 + ts, x1, y1 - ts, COL_LOWLIGHT);
-            dr.line(x1, y1 - ts, x1 - ts, y1 - ts, COL_LOWLIGHT);
-            dr.line(x1 - ts, y1 - ts, x1 - ts, y1, COL_LOWLIGHT);
-            dr.line(x1 - ts, y1, x0 + ts, y1, COL_LOWLIGHT);
-            dr.line(x0 + ts, y1, x0 + ts, y1 - ts, COL_HIGHLIGHT);
-            dr.line(x0 + ts, y1 - ts, x0, y1 - ts, COL_LOWLIGHT);
-            dr.line(x0, y1 - ts, x0, y0 + ts, COL_HIGHLIGHT);
-            dr.line(x0, y0 + ts, x0 + ts, y0 + ts, COL_HIGHLIGHT);
+            // In the app's look the outline is all one colour.
+            let (hi, lo) =
+                if dr.modern() { (COL_LOWLIGHT, COL_LOWLIGHT) } else { (COL_HIGHLIGHT, COL_LOWLIGHT) };
+            dr.line(x0 + ts, y0 + ts, x0 + ts, y0, hi);
+            dr.line(x0 + ts, y0, x1 - ts, y0, hi);
+            dr.line(x1 - ts, y0, x1 - ts, y0 + ts, lo);
+            dr.line(x1 - ts, y0 + ts, x1, y0 + ts, hi);
+            dr.line(x1, y0 + ts, x1, y1 - ts, lo);
+            dr.line(x1, y1 - ts, x1 - ts, y1 - ts, lo);
+            dr.line(x1 - ts, y1 - ts, x1 - ts, y1, lo);
+            dr.line(x1 - ts, y1, x0 + ts, y1, lo);
+            dr.line(x0 + ts, y1, x0 + ts, y1 - ts, hi);
+            dr.line(x0 + ts, y1 - ts, x0, y1 - ts, lo);
+            dr.line(x0, y1 - ts, x0, y0 + ts, hi);
+            dr.line(x0, y0 + ts, x0 + ts, y0 + ts, hi);
 
             dr.update(0, 0, ts * (state.w + 3), ts * (state.h + 3));
             force = true;

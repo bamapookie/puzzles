@@ -168,6 +168,25 @@ The themes the app comes with are in `app/src/main/assets/palettes.json`, a ligh
 of each. "Material You" takes the structural colours from the app's own colour scheme, and
 "Custom" is a palette the user edits in Settings, with a puzzle drawn in it as a sample.
 
+### The app's look
+
+The original draws raised tiles and sunken borders as bevels, and every plain line a pixel wide.
+The app asks the engine for its own look instead (`ffi::APP_LOOK`, sent by the front end to every
+game it makes, so the chooser's pictures and the minimap have it too). The mid-end takes the event
+and tells the drawing, and then:
+
+- a plain line is as wide as the tile size divided by 16, never under a pixel, with round ends. This
+  is done in one place (`drawing::draw_line`). A few puzzles draw a square's lines so that a heavier
+  one would be cut off when the square next to it is drawn again; they are named in the mid-end's
+  `PLAIN_LINES` and keep the pixel.
+- a puzzle that draws bevels asks `Drawing::modern()` and draws `Drawing::tile` (a flat tile with
+  round corners, standing on a thin edge) or `Drawing::frame` (a rounded outline) in their place.
+
+Without the event nothing differs from the original, which is what the comparison tests play.
+`PUZZLES_PREVIEW_LOOK=1` gives the preview tool below the look, and `PUZZLES_PREVIEW_INCR=1` has it
+also write each puzzle's picture as built up move by move (`<name>.incr.txt`), to be compared with
+the picture drawn in one go: a difference is a move leaving something behind on the screen.
+
 `tools/preview.py` draws every puzzle in any of these themes on a desktop, from the same two
 files, so a change to them can be looked at without a device:
 

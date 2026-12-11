@@ -743,12 +743,19 @@ impl Game {
         if let Some(id) = id.filter(|id| !id.is_empty()) {
             fresh.game_id(id)?;
         }
-        Ok(Game(fresh.start()))
+        Ok(Game(fresh.start()).in_the_apps_look())
+    }
+
+    /// Everything the app shows is drawn in its own look: the game on
+    /// the screen, the pictures in the chooser and the minimap alike.
+    fn in_the_apps_look(mut self) -> Game {
+        self.0.key(-1, -1, crate::ffi::APP_LOOK);
+        self
     }
 
     /// A saved game taken up again.
     pub fn load(save: &[u8], prefs: Option<&[u8]>) -> Result<Game, Refusal> {
-        Ok(Game(Game::fresh(identify(save)?, prefs).load(save)?))
+        Ok(Game(Game::fresh(identify(save)?, prefs).load(save)?).in_the_apps_look())
     }
 
     /// A new game for the generator, which will never draw it.

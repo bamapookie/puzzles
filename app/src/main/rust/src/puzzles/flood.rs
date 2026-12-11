@@ -832,11 +832,17 @@ impl Game for Flood {
             coords[9] = ds.coord(h) + hw - 1;
             coords[6] = coords[8] + ts;
             coords[7] = coords[9] - ts;
-            dr.polygon(&coords, COL_HIGHLIGHT as i32, COL_HIGHLIGHT as i32);
+            if dr.modern() {
+                // The app's look: a rounded outline in place of the recess.
+                let at = ds.coord(0) - hw;
+                dr.frame(at, at, w * ts + 2 * hw, h * ts + 2 * hw, hw, COL_LOWLIGHT as i32);
+            } else {
+                dr.polygon(&coords, COL_HIGHLIGHT as i32, COL_HIGHLIGHT as i32);
 
-            coords[1] = ds.coord(0) - hw;
-            coords[0] = ds.coord(0) - hw;
-            dr.polygon(&coords, COL_LOWLIGHT as i32, COL_LOWLIGHT as i32);
+                coords[1] = ds.coord(0) - hw;
+                coords[0] = ds.coord(0) - hw;
+                dr.polygon(&coords, COL_LOWLIGHT as i32, COL_LOWLIGHT as i32);
+            }
 
             dr.rect(
                 ds.coord(0) - sep,
