@@ -3857,7 +3857,40 @@ mod tests {
                 s.key(side / 2, side / 2, crate::ffi::LEFT_BUTTON);
                 s.key(side / 2, side / 2, crate::ffi::LEFT_RELEASE);
             }
-            s.solve();
+            if name == "guess" {
+                // Solve only shows the answer, so it is found by trying
+                // every row in games of the same seed, and then won by
+                // play after two guesses that miss.
+                let row = |code: i32| [216, 36, 6, 1].map(|place| b'1' as i32 + code / place % 6);
+                let guess = |s: &mut Session, code: i32| {
+                    for digit in row(code) {
+                        s.key(-1, -1, digit);
+                    }
+                    s.key(-1, -1, crate::ffi::CURSOR_SELECT);
+                };
+                let answer = (0..1296)
+                    .find(|&code| {
+                        let mut trial = Session::new(game, None, "party");
+                        trial.fit(side, side, true, 1.0);
+                        guess(&mut trial, code);
+                        trial.status() > 0
+                    })
+                    .expect("one row is the answer");
+                guess(&mut s, (answer + 1) % 1296);
+                guess(&mut s, (answer + 216) % 1296);
+                guess(&mut s, answer);
+            } else {
+                s.solve();
+            }
+            if name == "inertia" {
+                // Solve only shows the way: follow it to the last gem.
+                for _ in 0..2000 {
+                    if s.status() > 0 {
+                        break;
+                    }
+                    s.key(-1, -1, crate::ffi::CURSOR_SELECT);
+                }
+            }
             s.key(-1, -1, crate::ffi::APP_PARTY);
             // Each key the harness is sent lets time run on for a while:
             // send some that do nothing, until the scene must be over.

@@ -1493,6 +1493,53 @@ fn draw_numbers(dr: &mut Drawing, ds: &DrawState, state: &State, i: usize, colou
 
 crate::export_game!(pattern, Pattern);
 
+// ----------------------------------------------------------------------
+// The celebration.
+
+use crate::celebrate as party;
+
+/// How long the picture takes to be coloured in, corner to corner.
+const SCENE_PAINT: f32 = 2.6;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_PAINT + 0.9
+}
+
+/// The picture is painted the victory colour from the top left corner
+/// to the bottom right, with a twinkle here and there as it goes.
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (ds.w, ds.h);
+    if ts < 3 {
+        return;
+    }
+    let far = (w + h).max(1) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            if state.grid[(y * w + x) as usize] != GRID_FULL {
+                continue;
+            }
+            let since = t - SCENE_PAINT * (x + y) as f32 / far;
+            if since <= 0.0 {
+                continue;
+            }
+            // The square swells to its full size as the paint lands.
+            let grow = party::ease_out(party::phase(since, 0.0, 0.18));
+            let side = (((ts - 1) as f32) * (0.4 + 0.6 * grow)) as i32;
+            let (left, top) = (to_coord(ts, w, x) + 1, to_coord(ts, h, y) + 1);
+            let off = (ts - 1 - side) / 2;
+            dr.rect(left + off, top + off, side, side, party::VICTORY);
+            if (x * 7 + y * 3) % 6 == 0 {
+                let (cx, cy) = (left as f32 + ts as f32 / 2.0, top as f32 + ts as f32 / 2.0);
+                party::glint(dr, cx, cy, ts as f32 * 0.9, since / 0.6, party::WHITE);
+            }
+        }
+    }
+    dr.update(0, 0, size(ts, w), size(ts, h));
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Pattern", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

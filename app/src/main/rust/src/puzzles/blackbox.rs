@@ -1384,6 +1384,55 @@ impl Game for BlackBox {
 
 crate::export_game!(blackbox, BlackBox);
 
+// ----------------------------------------------------------------------
+// The celebration.
+
+use crate::celebrate as party;
+
+/// How long the beam takes to cross the box.
+const SCENE_SCAN: f32 = 2.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SCAN + 1.0
+}
+
+/// One last beam sweeps the opened box from left to right, and each ball
+/// it passes is marked right with a twinkle and a shower of sparks.
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.w, state.h);
+    if ts < 4 || w < 1 {
+        return;
+    }
+    let (left, right) = (ds.todraw(1) as f32, ds.todraw(w + 1) as f32);
+    let (top, bottom) = (ds.todraw(1) as f32, ds.todraw(h + 1) as f32);
+    let p = party::phase(t, 0.0, SCENE_SCAN);
+    let beam = left + (right - left) * p;
+    for y in 1..=h {
+        for x in 1..=w {
+            if state.at(x, y) & BALL_CORRECT == 0 {
+                continue;
+            }
+            let middle = ds.todraw(x) as f32 + ts as f32 / 2.0;
+            if beam < middle {
+                continue;
+            }
+            let since = t - SCENE_SCAN * (middle - left) / (right - left);
+            party::mark(dr, ds.todraw(x), ds.todraw(y), ts, since, true);
+            let cy = ds.todraw(y) as f32 + ts as f32 / 2.0;
+            party::burst(dr, middle, cy, ts as f32 * 1.1, since / 0.7, 8, (y * w + x) as u32, party::GOLD);
+        }
+    }
+    if p < 1.0 {
+        let thick = (ts as f32 / 8.0).max(2.0);
+        dr.thick_line(thick * 2.0, beam, top, beam, bottom, party::GOLD);
+        dr.thick_line(thick * 0.7, beam, top, beam, bottom, party::WHITE);
+    }
+    dr.update(0, 0, (w + 3) * ts, (h + 3) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Black Box", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

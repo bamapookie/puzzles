@@ -31,7 +31,11 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   rises on Undead's monsters, Same Game rains confetti, Tents lights a fire by every tent under a
   rising moon, Light Up's bulbs flare, rockets go up from Towers' tallest roofs, a paper boat sails
   Flood, Keen's cages are ticked and starred, Solo is checked and gets a firework per digit, and
-  Rectangles are tied up as parcels. More to follow.
+  Rectangles are tied up as parcels. A last beam sweeps Black Box and marks each ball, Guess's
+  winning row is matched to the answer peg by peg, Inertia's untouched mines are ticked off as
+  harmless, Magnets snap shut with a spark, Pattern's picture is painted the victory colour,
+  Unequal's numbers are marked in rising order, and Untangle's lines turn it one after another.
+  Every puzzle now has one.
 - Mines: winning shows each mine made safe. Treading on a mine shows it going off, then a green
   tick on every flag that had a mine under it and a red cross on every one that did not.
 - Light Up: a new light is shown spreading along its row and column.
