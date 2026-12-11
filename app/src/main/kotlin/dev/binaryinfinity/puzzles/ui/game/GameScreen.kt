@@ -69,6 +69,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -208,6 +211,8 @@ fun GameScreen(
                 v.minimapMode = settings.minimapMode
                 v.armedKey = if (canArm) armedKey else 0
                 v.sendsTaps = puzzle?.id in TAP_PUZZLES
+                v.boardName = puzzle?.displayName ?: "Puzzle"
+                v.statusText = session.status
                 v.minimapAccent = accent
                 v.longPressMillis = if (settings.longPressMillis > 0) {
                     settings.longPressMillis.toLong()
@@ -382,7 +387,10 @@ fun GameScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        // A screen reader says it whenever it changes.
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }

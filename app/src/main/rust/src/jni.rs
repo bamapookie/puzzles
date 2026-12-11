@@ -212,6 +212,10 @@ extern "C" fn text(env: Env, _cls: Class, h: Handle) -> Object {
     h.with(|game| game.text()).map_or(Object::NULL, |text| env.string(text))
 }
 
+extern "C" fn describe(env: Env, _cls: Class, h: Handle, x: Jint, y: Jint, w: Jint, hh: Jint) -> Object {
+    h.with(|game| game.describe(x, y, w, hh)).map_or(Object::NULL, |text| env.string(text))
+}
+
 /// Checks encoded parameters for a named puzzle without starting it.
 /// Returns them in full as the puzzle writes them, or throws.
 extern "C" fn validate(env: Env, _cls: Class, name: Str, params: Str) -> Object {
@@ -266,6 +270,7 @@ pub unsafe extern "C" fn JNI_OnLoad(vm: *mut c_void, _reserved: *mut c_void) -> 
         c"cursor" c"(J)[I" cursor
         c"setCursorVisible" c"(JZ)V" set_cursor_visible
         c"text" c"(J)Ljava/lang/String;" text
+        c"describe" c"(JIIII)Ljava/lang/String;" describe
         c"validate" c"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" validate
     };
     // SAFETY: `vm` is the JVM's. Each signature above is its function's,

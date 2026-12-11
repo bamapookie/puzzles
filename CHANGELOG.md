@@ -19,6 +19,9 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
 - Select a value and then tap the squares it goes in (Solo, Keen, Towers, Unequal, Undead, Filling,
   Guess).
 - Accessibility settings: dots for numbers and icons for labels.
+- TalkBack: the board is read square by square, as a table, with moves as named actions ("Enter 4",
+  "Note 4", "Clear"), and what a move changed is spoken. So far for Solo, Keen, Towers and Unequal;
+  the other puzzles read their name and status and can read the board out as text.
 - Longer endings, a spreading fill in Flood and falling squares in Same Game.
 - A refreshed look: softer colours in the light and dark themes, flat rounded tiles in place of
   bevels (Fifteen, Sixteen, Twiddle, Mines, Inertia, Pegs), rounded borders, and lines that grow

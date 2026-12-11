@@ -954,6 +954,14 @@ impl Game {
         self.0.set_cursor_visible(visible)
     }
 
+    /// The board as a screen reader is told of it (see `describe::encode`
+    /// for the form), leaving out what is wholly outside the rectangle
+    /// given. `None` if the puzzle does not describe its board.
+    pub fn describe(&mut self, x: c_int, y: c_int, w: c_int, h: c_int) -> Option<Vec<u8>> {
+        let board = self.0.describe()?;
+        Some(crate::describe::encode(&board, (w > 0 && h > 0).then_some([x, y, w, h])))
+    }
+
     /// The game written out as text, if this puzzle can do that now.
     pub fn text(&mut self) -> Option<Vec<u8>> {
         self.0.text()
@@ -1181,6 +1189,155 @@ mod tests {
 
     /// Words drawn for a whole board, and through a phone-sized window
     /// on the middle of it.
+    /// A board as `describe` writes it: the grid's rows and columns,
+    /// and each thing as (id, rectangle, row, column, heading, words,
+    /// moves), a move being its name and events.
+    type Described = (i32, i32, Vec<Thing>);
+    struct Thing {
+        id: i32,
+        rect: [i32; 4],
+        row: i32,
+        col: i32,
+        heading: bool,
+        words: String,
+        moves: Vec<(String, Vec<[i32; 3]>)>,
+    }
+
+    fn described(game: &mut Game) -> Option<Described> {
+        let text = String::from_utf8(game.describe(0, 0, 0, 0)?).unwrap();
+        let mut records = text.split('\u{1e}');
+        let head: Vec<i32> = records.next().unwrap().split('\u{1f}').map(|f| f.parse().unwrap()).collect();
+        let things = records
+            .map(|record| {
+                let f: Vec<&str> = record.split('\u{1f}').collect();
+                let n = |i: usize| f[i].parse::<i32>().unwrap();
+                let moves = f[9..]
+                    .iter()
+                    .map(|m| {
+                        let (name, events) = m.split_once('\u{1d}').unwrap();
+                        let events = events
+                            .split(';')
+                            .map(|e| {
+                                let v: Vec<i32> = e.split(',').map(|v| v.parse().unwrap()).collect();
+                                [v[0], v[1], v[2]]
+                            })
+                            .collect();
+                        (name.to_string(), events)
+                    })
+                    .collect();
+                Thing {
+                    id: n(0),
+                    rect: [n(1), n(2), n(3), n(4)],
+                    row: n(5),
+                    col: n(6),
+                    heading: n(7) != 0,
+                    words: f[8].to_string(),
+                    moves,
+                }
+            })
+            .collect();
+        Some((head[0], head[1], things))
+    }
+
+    /// Every puzzle that describes its board for a screen reader does so
+    /// soundly, in whatever state play leaves it: each thing has its own
+    /// id, lies on the board and has words; a square is where its row
+    /// and column say; and a move does what its name says ("Enter 4"
+    /// leaves the square reading 4, "Clear" leaves it empty, "Note 4"
+    /// adds or removes that note).
+    #[test]
+    fn boards_are_described_soundly_and_their_moves_do_what_they_say() {
+        let mut any = false;
+        for name in names() {
+            let who = String::from_utf8_lossy(name).into_owned();
+            let (mut game, _, w, h) = started(name, None);
+            game.redraw(true);
+            if described(&mut game).is_none() {
+                continue;
+            }
+            any = true;
+            let mut rng = Rng(777);
+            for round in 0..400 {
+                let (rows, cols, things) = described(&mut game).unwrap();
+                assert!(!things.is_empty(), "{who}: nothing described");
+                let mut ids: Vec<i32> = things.iter().map(|t| t.id).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                assert_eq!(ids.len(), things.len(), "{who}: an id is used twice");
+                for t in &things {
+                    let [x, y, tw, th] = t.rect;
+                    assert!(t.id >= 0 && !t.words.is_empty(), "{who}: thing {} says nothing", t.id);
+                    assert!(
+                        tw > 0 && th > 0 && x >= 0 && y >= 0 && x + tw <= w && y + th <= h,
+                        "{who}: thing {} at {:?} is off the {w} by {h} board",
+                        t.id,
+                        t.rect
+                    );
+                    assert!(!(t.heading && t.row >= 0), "{who}: heading {} is in a square", t.id);
+                    if t.row >= 0 {
+                        assert!(
+                            t.row < rows && t.col >= 0 && t.col < cols,
+                            "{who}: thing {} off the grid",
+                            t.id
+                        );
+                    }
+                }
+                // Now and then something else is done first, so that
+                // moves are made from every state of the selection.
+                if rng.upto(3) == 0 {
+                    let t = &things[rng.upto(things.len() as i32) as usize];
+                    let button = [ffi::LEFT_BUTTON, ffi::RIGHT_BUTTON][rng.upto(2) as usize];
+                    let (x, y) = (t.rect[0] + t.rect[2] / 2, t.rect[1] + t.rect[3] / 2);
+                    game.key(x, y, button);
+                    game.key(x, y, button + ffi::LEFT_RELEASE - ffi::LEFT_BUTTON);
+                    game.redraw(false);
+                    continue;
+                }
+                let movable: Vec<&Thing> = things.iter().filter(|t| !t.moves.is_empty()).collect();
+                if movable.is_empty() {
+                    break;
+                }
+                let t = movable[rng.upto(movable.len() as i32) as usize];
+                let (label, events) = &t.moves[rng.upto(t.moves.len() as i32) as usize];
+                for &[x, y, button] in events {
+                    game.key(x, y, button);
+                }
+                game.redraw(false);
+                let (_, _, after) = described(&mut game).unwrap();
+                let now = after
+                    .iter()
+                    .find(|a| a.id == t.id)
+                    .unwrap_or_else(|| panic!("{who}: thing {} went", t.id));
+                let first = |words: &str| words.split(", ").next().unwrap().to_string();
+                let notes = |words: &str| -> Vec<String> {
+                    let Some(at) = words.find("notes ") else { return Vec::new() };
+                    let mut out = Vec::new();
+                    for (i, part) in words[at + 6..].split(", ").enumerate() {
+                        // The notes end at the first part that is not one.
+                        if i > 0 && part.contains(' ') {
+                            break;
+                        }
+                        out.push(part.split(' ').next().unwrap().to_string());
+                    }
+                    out
+                };
+                let why =
+                    format!("{who}, round {round}: \"{label}\" on \"{}\" left \"{}\"", t.words, now.words);
+                if let Some(value) = label.strip_prefix("Enter ") {
+                    assert_eq!(first(&now.words), value, "{why}");
+                } else if label == "Clear" {
+                    assert_eq!(first(&now.words), "empty", "{why}");
+                    assert!(notes(&now.words).is_empty(), "{why}");
+                } else if let Some(value) = label.strip_prefix("Note ") {
+                    let had = notes(&t.words).iter().any(|n| n == value);
+                    let has = notes(&now.words).iter().any(|n| n == value);
+                    assert!(had != has, "{why}");
+                }
+            }
+        }
+        assert!(any, "no puzzle describes its board");
+    }
+
     #[test]
     fn a_viewport_saves_most_of_the_drawing_of_a_large_board() {
         let mut game = Game::new(b"net", Some(b"40x40w#viewport"), None).unwrap();

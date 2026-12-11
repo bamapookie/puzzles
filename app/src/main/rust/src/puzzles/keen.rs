@@ -1763,6 +1763,55 @@ fn outline_block_structure(dr: &mut Drawing, ds: &DrawState, clues: &Clues, ink:
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{numbers, phrase};
+    let w = state.par.w;
+    let a = (w * w) as usize;
+    board.grid(w, w);
+    let mut errors = vec![0i64; a];
+    check_errors(state, Some(&mut errors));
+    for sq in 0..a {
+        let (x, y) = (sq as i32 % w, sq as i32 / w);
+        let d = state.grid[sq] as i32;
+        let contents = if d == 0 { String::from("empty") } else { format!("{d}") };
+        let noted = d == 0 && state.pencil[sq] != 0;
+        let notes = if noted {
+            format!("notes {}", numbers((1..=w).filter(|n| state.pencil[sq] & (1 << n) != 0)))
+        } else {
+            String::new()
+        };
+        let root = state.clues.root[sq];
+        let clue = state.clues.clues[root];
+        let op = match clue & CMASK {
+            C_ADD => "plus",
+            C_MUL => "times",
+            C_SUB => "minus",
+            _ => "divided",
+        };
+        let size = state.clues.size[root];
+        let cage = if size == 1 {
+            format!("cage {}", clue & !CMASK)
+        } else {
+            format!("cage {} {op}, {size} squares", clue & !CMASK)
+        };
+        let selected = match (ui.hshow && ui.hx == x && ui.hy == y, ui.hpencil) {
+            (false, _) => "",
+            (true, false) => "selected",
+            (true, true) => "selected for notes",
+        };
+        let conflict = if errors[sq] & DF_ERR_LATIN != 0 { "conflict" } else { "" };
+        let wrong = if errors[root] & DF_ERR_CLUE != 0 { "cage wrong" } else { "" };
+        let text = phrase(&[&contents, &notes, &cage, selected, conflict, wrong]);
+        let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tilesize, text);
+        crate::describe::number_moves(item, w, d != 0, noted, |n| b'0' as i32 + n);
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer = crate::describer!(c"Keen", State, DrawState, Ui, describe);
+
 crate::export_game!(keen, Keen);
 
 #[cfg(test)]
