@@ -4132,20 +4132,11 @@ mod tests {
         s.solve();
         assert!(!party(&s.transcript()[before..]));
 
-        // Asked for outright, it plays over any game of a puzzle that
-        // has a scene, and not otherwise.
+        // Asked for outright, it plays over any game.
         let mut s = nearly(true);
         let before = s.transcript().len();
         s.key(-1, -1, crate::ffi::APP_PARTY);
         assert!(party(&s.transcript()[before..]));
-        let plain =
-            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == c"Flip").unwrap();
-        assert!(crate::celebrate::scene_for(c"Flip").is_none(), "pick a puzzle that has no scene yet");
-        let mut s = Session::new(plain, None, "celebrate");
-        s.fit(300, 300, true, 1.0);
-        let before = s.transcript().len();
-        s.key(-1, -1, crate::ffi::APP_PARTY);
-        assert!(!party(&s.transcript()[before..]));
 
         // Mines has an ending for a game that is lost, too: it plays
         // when a mine goes off, though the game is not finished.

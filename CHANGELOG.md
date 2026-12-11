@@ -25,8 +25,9 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   from the source and each terminal sparkles, a steam train runs Tracks, a racing car laps Loopy, a
   gleam goes round Pearl's necklace, and a traveller hops Signpost's route. Netslide's wires, Bridges'
   bridges, Slant's lines, Palisade's fences, Galaxies' borders and Dominosa's dominoes turn it in
-  a wave; Range, Singles, Unruly and Filling have every right square marked in it; and Map gets a
-  flag in each region. Elsewhere: the sun
+  a wave; Range, Singles, Unruly, Filling, Flip and Mosaic have every right square marked in it,
+  and Fifteen, Sixteen and Twiddle have their tiles marked in order; Map gets a flag in each
+  region, Pegs' empty holes pop, and Cube gets fireworks and confetti. Elsewhere: the sun
   rises on Undead's monsters, Same Game rains confetti, Tents lights a fire by every tent under a
   rising moon, Light Up's bulbs flare, rockets go up from Towers' tallest roofs, a paper boat sails
   Flood, Keen's cages are ticked and starred, Solo is checked and gets a firework per digit, and

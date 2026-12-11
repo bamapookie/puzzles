@@ -1341,6 +1341,36 @@ impl Game for Cube {
 
 crate::export_game!(cube, Cube);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): every face is blue.
+// Fireworks go up over the grid and confetti comes down.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &(), t: f32) {
+    let (w, h) = BBox::of_grid(&state.params).size(ds.gridscale, state.params.solid());
+    let (wf, hf) = (w as f32, h as f32);
+    let reach = wf.min(hf) * 0.28;
+    for k in 0..4u32 {
+        let start = 0.1 + 0.5 * k as f32;
+        let cx = wf * (0.2 + 0.6 * party::chance(k, 1));
+        let cy = hf * (0.2 + 0.4 * party::chance(k, 2));
+        let colour = if k % 2 == 0 { party::BLUE } else { party::SKY };
+        party::burst(dr, cx, cy, reach, party::phase(t, start, start + 1.0), 18, k + 20, colour);
+        party::burst(dr, cx, cy, reach * 0.6, party::phase(t, start, start + 1.0), 10, k + 40, party::WHITE);
+    }
+    party::confetti(dr, 0.0, 0.0, wf, hf, t, 1.4, 1.6, 80, 13);
+    dr.update(0, 0, w, h);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Cube", State, DrawState, (), scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

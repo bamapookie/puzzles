@@ -983,6 +983,44 @@ impl Game for Pegs {
 
 crate::export_game!(pegs, Pegs);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the board is cleared.
+// The empty holes pop one after another across the board, and the last
+// peg is marked in the victory colour with a burst of sparks.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let tsf = ts as f32;
+    let far = (state.w + state.h).max(1) as f32;
+    for y in 0..state.h {
+        for x in 0..state.w {
+            let v = state.grid[(y * state.w + x) as usize];
+            let (cx, cy) = (ds.coord(x) as f32 + tsf / 2.0, ds.coord(y) as f32 + tsf / 2.0);
+            let since = t - SCENE_SWEEP * (x + y) as f32 / far;
+            if v == GRID_HOLE {
+                let colour = party::BRIGHT[((x * 3 + y * 5) % 8) as usize];
+                party::burst(dr, cx, cy, tsf * 0.7, since / 0.5, 6, (x * 31 + y) as u32, colour);
+            } else if v == GRID_PEG {
+                // The winner, marked from the start and feted at the end.
+                party::mark(dr, ds.coord(x), ds.coord(y), ts, t, false);
+                party::glint(dr, cx, cy, tsf * 1.4, (t - SCENE_SWEEP) / 0.8, party::GOLD);
+                party::burst(dr, cx, cy, tsf * 2.0, (t - SCENE_SWEEP) / 0.8, 16, 9, party::GOLD);
+            }
+        }
+    }
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.border(), state.h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Pegs", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

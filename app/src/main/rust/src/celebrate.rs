@@ -94,6 +94,13 @@ macro_rules! scene {
 
 /// Every puzzle that has a scene.
 static SCENES: &[&Scene] = &[
+    &crate::puzzles::mosaic::SCENE,
+    &crate::puzzles::pegs::SCENE,
+    &crate::puzzles::flip::SCENE,
+    &crate::puzzles::cube::SCENE,
+    &crate::puzzles::twiddle::SCENE,
+    &crate::puzzles::sixteen::SCENE,
+    &crate::puzzles::fifteen::SCENE,
     &crate::puzzles::galaxies::SCENE,
     &crate::puzzles::map::SCENE,
     &crate::puzzles::filling::SCENE,
