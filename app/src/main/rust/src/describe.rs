@@ -145,23 +145,49 @@ pub fn twice_in_line(n: usize, at: impl Fn(usize, usize) -> i32) -> Vec<bool> {
 /// n" for each, "Clear" when there is something to clear, and "Note n"
 /// for each when the square is empty. `key` is the key for a number.
 pub fn number_moves(item: &mut Item, max: i32, filled: bool, noted: bool, key: impl Fn(i32) -> i32) {
+    // A number is called by its key, which is how the board shows it.
+    let values: Vec<(String, i32)> =
+        (1..=max).map(|n| (String::from((key(n) as u8 as char).to_ascii_uppercase()), key(n))).collect();
+    entry_moves(item, &values, filled, noted);
+}
+
+/// The same for values of any kind, each with its name and its key.
+pub fn entry_moves(item: &mut Item, values: &[(String, i32)], filled: bool, noted: bool) {
     let middle = item.middle();
     let typed = |button: i32, key: i32| {
         [click(OFF, ffi::LEFT_BUTTON).as_slice(), &click(middle, button), &[(-1, -1, key)]].concat()
     };
-    // A number is called by its key, which is how the board shows it.
-    let name = |n: i32| String::from((key(n) as u8 as char).to_ascii_uppercase());
-    for n in 1..=max {
-        item.action(alloc::format!("Enter {}", name(n)), typed(ffi::LEFT_BUTTON, key(n)));
+    for (name, key) in values {
+        item.action(alloc::format!("Enter {name}"), typed(ffi::LEFT_BUTTON, *key));
     }
     if filled || noted {
         item.action("Clear", typed(ffi::LEFT_BUTTON, 8));
     }
     if !filled {
-        for n in 1..=max {
-            item.action(alloc::format!("Note {}", name(n)), typed(ffi::RIGHT_BUTTON, key(n)));
+        for (name, key) in values {
+            item.action(alloc::format!("Note {name}"), typed(ffi::RIGHT_BUTTON, *key));
         }
     }
+}
+
+/// The moves of a square that is in one of three states, where the left
+/// button goes from plain to `first` to `second` and back to plain, and
+/// the right button goes the other way round (or the buttons the other
+/// way about, with `swapped`): "Mark as" each of the other two, or
+/// "Unmark". `state` is 0 for plain, 1 for `first` and 2 for `second`.
+pub fn three_way(item: &mut Item, state: usize, first: &str, second: &str, swapped: bool) {
+    let (mut left, mut right) = (ffi::LEFT_BUTTON, ffi::RIGHT_BUTTON);
+    if swapped {
+        core::mem::swap(&mut left, &mut right);
+    }
+    let middle = item.middle();
+    let press = |button: i32| click(middle, button).to_vec();
+    let (first, second) = (alloc::format!("Mark as {first}"), alloc::format!("Mark as {second}"));
+    match state {
+        1 => item.action(second, press(left)).action("Unmark", press(right)),
+        2 => item.action(first, press(right)).action("Unmark", press(left)),
+        _ => item.action(first, press(left)).action(second, press(right)),
+    };
 }
 
 /// Words joined with ", ", leaving out the empty ones.
@@ -229,11 +255,36 @@ macro_rules! describer {
 
 /// Every puzzle that describes its board.
 static DESCRIBERS: &[&Describer] = &[
+    &crate::puzzles::blackbox::DESCRIBER,
+    &crate::puzzles::dominosa::DESCRIBER,
+    &crate::puzzles::fifteen::DESCRIBER,
+    &crate::puzzles::filling::DESCRIBER,
+    &crate::puzzles::flip::DESCRIBER,
+    &crate::puzzles::flood::DESCRIBER,
     &crate::puzzles::keen::DESCRIBER,
+    &crate::puzzles::lightup::DESCRIBER,
+    &crate::puzzles::magnets::DESCRIBER,
+    &crate::puzzles::mines::DESCRIBER,
+    &crate::puzzles::mosaic::DESCRIBER,
+    &crate::puzzles::pattern::DESCRIBER,
+    &crate::puzzles::pegs::DESCRIBER,
+    &crate::puzzles::range::DESCRIBER,
+    &crate::puzzles::samegame::DESCRIBER,
+    &crate::puzzles::singles::DESCRIBER,
+    &crate::puzzles::sixteen::DESCRIBER,
     &crate::puzzles::solo::DESCRIBER,
+    &crate::puzzles::tents::DESCRIBER,
     &crate::puzzles::towers::DESCRIBER,
+    &crate::puzzles::twiddle::DESCRIBER,
+    &crate::puzzles::undead::DESCRIBER,
     &crate::puzzles::unequal::DESCRIBER,
+    &crate::puzzles::unruly::DESCRIBER,
 ];
+
+/// How many puzzles describe their boards.
+pub fn count() -> usize {
+    DESCRIBERS.len()
+}
 
 /// The describer of the puzzle called `name`, if it has one.
 pub fn describer_for(name: &CStr) -> Option<&'static Describer> {

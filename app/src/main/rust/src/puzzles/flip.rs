@@ -979,6 +979,28 @@ impl Game for Flip {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    let (w, h) = (state.w, state.h);
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let v = state.grid[(y * w + x) as usize];
+            // A touch on a square turns it and some of those round it.
+            let text = phrase(&[
+                if v & 1 != 0 { "dark" } else { "light" },
+                if v & 2 != 0 { "hint: turn this one" } else { "" },
+            ]);
+            board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tilesize, text);
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer = crate::describer!(c"Flip", State, DrawState, Ui, describe);
+
 crate::export_game!(flip, Flip);
 
 #[cfg(test)]

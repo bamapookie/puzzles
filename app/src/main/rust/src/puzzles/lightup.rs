@@ -2508,6 +2508,52 @@ impl Game for Lightup {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.w, state.h);
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let i = state.at(x, y);
+            let (f, lights) = (state.flags[i], state.lights[i]);
+            let at = (ds.coord(x), ds.coord(y));
+            if f & F_BLACK != 0 {
+                let text = if f & F_NUMBERED != 0 {
+                    let wrong = if state.number_wrong(x, y) { "too many lights" } else { "" };
+                    phrase(&[&format!("wall {lights}"), wrong])
+                } else {
+                    String::from("wall")
+                };
+                board.square(y, x, at, ds.tilesize, text);
+                continue;
+            }
+            let (light, mark) = (f & F_LIGHT != 0, f & F_IMPOSSIBLE != 0);
+            let text = phrase(&[
+                if light { "light" } else { "" },
+                if mark { "no light" } else { "" },
+                if lights > 0 { "lit" } else { "dark" },
+                if light && lights > 1 { "conflict" } else { "" },
+            ]);
+            let item = board.square(y, x, at, ds.tilesize, text);
+            // The left button goes from empty to a light to a mark and
+            // back to empty; the right button goes the other way round.
+            let left = click(item.middle(), ffi::LEFT_BUTTON).to_vec();
+            let right = click(item.middle(), ffi::RIGHT_BUTTON).to_vec();
+            match (light, mark) {
+                (true, _) => item.action("Mark as no light", left).action("Unmark", right),
+                (_, true) => item.action("Mark as light", right).action("Unmark", left),
+                _ => item.action("Mark as light", left).action("Mark as no light", right),
+            };
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Light Up", State, DrawState, Ui, describe);
+
 crate::export_game!(lightup, Lightup);
 
 #[cfg(test)]

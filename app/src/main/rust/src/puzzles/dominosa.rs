@@ -2426,6 +2426,60 @@ impl Game for Dominosa {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    let border = ts * 3 / 4;
+    board.grid(h, w);
+    const SIDES: [(i32, i32, &str, u16); 4] =
+        [(1, 0, "right", EDGE_R), (-1, 0, "left", EDGE_L), (0, 1, "below", EDGE_B), (0, -1, "above", EDGE_T)];
+    for y in 0..h {
+        for x in 0..w {
+            let t = y * w + x;
+            let partner = state.grid[t as usize];
+            let mut pair = String::new();
+            let mut bars = Vec::new();
+            for (dx, dy, side, edge) in SIDES {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || nx >= w || ny < 0 || ny >= h {
+                    continue;
+                }
+                if partner == ny * w + nx && partner != t {
+                    pair = format!("domino with the {} {side}", state.numbers[partner as usize]);
+                }
+                if state.edges[t as usize] & edge != 0 {
+                    bars.push(side);
+                }
+            }
+            let bars = if bars.is_empty() { String::new() } else { format!("barred {}", bars.join(" and ")) };
+            let text = phrase(&[&format!("{}", state.numbers[t as usize]), &pair, &bars]);
+            let (left, top) = (border + x * ts, border + y * ts);
+            let item = board.square(y, x, (left, top), ts, text);
+            // A touch near an edge lays a domino across it, or takes it up.
+            for (dx, dy, side, _) in SIDES {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || nx >= w || ny < 0 || ny >= h {
+                    continue;
+                }
+                let near = (left + ts / 2 + dx * ts * 3 / 8, top + ts / 2 + dy * ts * 3 / 8);
+                let name = if partner == ny * w + nx {
+                    format!("Take up the domino {side}")
+                } else {
+                    format!("Lay a domino {side}")
+                };
+                item.action(name, click(near, ffi::LEFT_BUTTON).to_vec());
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Dominosa", State, DrawState, Ui, describe);
+
 crate::export_game!(dominosa, Dominosa);
 
 #[cfg(test)]

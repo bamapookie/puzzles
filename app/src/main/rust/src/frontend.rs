@@ -1244,10 +1244,11 @@ mod tests {
     /// id, lies on the board and has words; a square is where its row
     /// and column say; and a move does what its name says ("Enter 4"
     /// leaves the square reading 4, "Clear" leaves it empty, "Note 4"
-    /// adds or removes that note).
+    /// adds or removes that note, "Mark as black" leaves it saying
+    /// black, "Unmark" leaves it saying something else).
     #[test]
     fn boards_are_described_soundly_and_their_moves_do_what_they_say() {
-        let mut any = false;
+        let mut any = 0;
         for name in names() {
             let who = String::from_utf8_lossy(name).into_owned();
             let (mut game, _, w, h) = started(name, None);
@@ -1255,7 +1256,7 @@ mod tests {
             if described(&mut game).is_none() {
                 continue;
             }
-            any = true;
+            any += 1;
             let mut rng = Rng(777);
             for round in 0..400 {
                 let (rows, cols, things) = described(&mut game).unwrap();
@@ -1328,6 +1329,12 @@ mod tests {
                 } else if label == "Clear" {
                     assert_eq!(first(&now.words), "empty", "{why}");
                     assert!(notes(&now.words).is_empty(), "{why}");
+                } else if let Some(value) = label.strip_prefix("Mark as ") {
+                    assert!(now.words.split(", ").any(|part| part == value), "{why}");
+                } else if label.starts_with("Jump ") {
+                    assert_eq!(now.words, "hole", "{why}");
+                } else if label == "Unmark" {
+                    assert!(now.words != t.words, "{why}");
                 } else if let Some(value) = label.strip_prefix("Note ") {
                     let had = notes(&t.words).iter().any(|n| n == value);
                     let has = notes(&now.words).iter().any(|n| n == value);
@@ -1335,7 +1342,9 @@ mod tests {
                 }
             }
         }
-        assert!(any, "no puzzle describes its board");
+        // Each is found by its puzzle's name: a name that is not quite
+        // right would leave a puzzle out without a word.
+        assert_eq!(any, crate::describe::count(), "a describer is not its puzzle's");
     }
 
     #[test]

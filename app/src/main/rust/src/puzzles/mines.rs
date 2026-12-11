@@ -2716,6 +2716,48 @@ impl Game for Mines {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::click;
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    let over = state.dead || state.won;
+    for y in 0..h {
+        for x in 0..w {
+            let v = state.at(x, y);
+            let text = match v {
+                FLAGGED => String::from("flag"),
+                COVERED | QUERIED => String::from("covered"),
+                MINE_SHOWN => String::from("mine"),
+                MINE_HIT => String::from("mine, exploded"),
+                MINE_WRONG => String::from("flag, no mine here"),
+                0 => String::from("open, no mines near"),
+                1 => String::from("open, 1 mine near"),
+                n => format!("open, {n} mines near"),
+            };
+            let item = board.square(y, x, (BORDER + x * ts, BORDER + y * ts), ts, text);
+            // A touch opens a covered square; the flag is the other button.
+            let flag = click(item.middle(), ffi::RIGHT_BUTTON).to_vec();
+            match v {
+                _ if over => {}
+                FLAGGED => {
+                    item.action("Unmark", flag);
+                }
+                COVERED => {
+                    item.action("Mark as flag", flag);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Mines", State, DrawState, Ui, describe);
+
 crate::export_game!(mines, Mines);
 
 #[cfg(test)]

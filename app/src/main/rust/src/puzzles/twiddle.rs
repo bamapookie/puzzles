@@ -1064,6 +1064,45 @@ impl Game for Twiddle {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h, n) = (state.w, state.h, state.n);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let v = state.grid[(y * w + x) as usize];
+            let turned = match (state.orientable, v & 3) {
+                (false, _) | (_, 0) => "",
+                (_, 1) => "turned a quarter left",
+                (_, 2) => "upside down",
+                _ => "turned a quarter right",
+            };
+            let text = phrase(&[&format!("tile {}", v / 4), turned]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);
+            // The block of n by n tiles with this one at its top left
+            // turns about its middle: the left button anticlockwise.
+            if x <= w - n && y <= h - n {
+                let middle = (ds.coord(x) + n * ts / 2, ds.coord(y) + n * ts / 2);
+                item.action(
+                    format!("Turn the {n} by {n} block from here anticlockwise"),
+                    click(middle, ffi::LEFT_BUTTON).to_vec(),
+                );
+                item.action(
+                    format!("Turn the {n} by {n} block from here clockwise"),
+                    click(middle, ffi::RIGHT_BUTTON).to_vec(),
+                );
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Twiddle", State, DrawState, Ui, describe);
+
 crate::export_game!(twiddle, Twiddle);
 
 #[cfg(test)]

@@ -1382,6 +1382,86 @@ impl Game for BlackBox {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for gy in 0..h + 2 {
+        for gx in 0..w + 2 {
+            let id = gy * (w + 2) + gx;
+            let rect = (ds.todraw(gx), ds.todraw(gy), ts, ts);
+            let v = state.at(gx, gy);
+            if gx >= 1 && gx <= w && gy >= 1 && gy <= h {
+                // The box itself: a touch says a ball is here, or takes
+                // that back; a long press locks the square.
+                let (guess, ball) = (v & BALL_GUESS != 0, v & BALL_CORRECT != 0);
+                let contents = match (state.reveal, guess, ball) {
+                    (false, true, _) => "ball guessed",
+                    (false, false, _) => "empty",
+                    (true, true, true) => "ball, guessed right",
+                    (true, true, false) => "no ball, guessed wrong",
+                    (true, false, true) => "ball, missed",
+                    (true, false, false) => "empty",
+                };
+                let text = phrase(&[contents, if v & BALL_LOCK != 0 { "locked" } else { "" }]);
+                board.thing(id, rect, text).place(gy - 1, gx - 1);
+            } else if state.grid2range(gx, gy).is_some() {
+                // The firing range round it: a touch fires a beam in.
+                let place = if gy == 0 {
+                    format!("top of column {gx}")
+                } else if gy == h + 1 {
+                    format!("bottom of column {gx}")
+                } else if gx == 0 {
+                    format!("left of row {gy}")
+                } else {
+                    format!("right of row {gy}")
+                };
+                let result = if v == LASER_EMPTY {
+                    String::from("not fired")
+                } else if v & LASER_HIT != 0 {
+                    String::from("fired, hit a ball")
+                } else if v & LASER_REFLECT != 0 {
+                    String::from("fired, came back out here")
+                } else {
+                    // Its two ends carry the same number.
+                    format!(
+                        "fired, beam {}: comes out at the other square of that number",
+                        v & !LASER_FLAGMASK
+                    )
+                };
+                let text = phrase(&[
+                    &place,
+                    &result,
+                    if v != LASER_EMPTY && v & LASER_WRONG != 0 { "does not fit the guesses" } else { "" },
+                ]);
+                board.thing(id, rect, text);
+            } else if gx == 0 && gy == 0 {
+                let text = if state.reveal {
+                    format!(
+                        "checked: {} right, {} wrong, {} missed",
+                        state.nright, state.nwrong, state.nmissed
+                    )
+                } else {
+                    let range = if state.minballs == state.maxballs {
+                        format!("{}", state.minballs)
+                    } else {
+                        format!("{} to {}", state.minballs, state.maxballs)
+                    };
+                    format!("check the guesses: {} placed of {range} balls", state.nguesses)
+                };
+                board.thing(id, rect, text);
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Black Box", State, DrawState, Ui, describe);
+
 crate::export_game!(blackbox, BlackBox);
 
 #[cfg(test)]
