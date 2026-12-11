@@ -1366,6 +1366,125 @@ impl Game for Netslide {
 
 crate::export_game!(netslide, Netslide);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the power comes on.
+// The wires turn the victory colour from the source outwards, along
+// every path at once, and each terminal sparkles as it is reached.
+
+use crate::celebrate as party;
+
+/// How far each tile is from the source along the wires, or -1.
+fn scene_distances(state: &State) -> Vec<i32> {
+    let (w, h) = (state.width, state.height);
+    let mut dist = vec![-1; state.tiles.len()];
+    dist[state.at(state.cx, state.cy)] = 0;
+    let mut todo = alloc::collections::VecDeque::from([(state.cx, state.cy)]);
+    while let Some((x1, y1)) = todo.pop_front() {
+        for d1 in DIRECTIONS {
+            let (x2, y2) = offset(w, h, x1, y1, d1);
+            if state.tile(x1, y1) & d1 != 0
+                && state.tile(x2, y2) & reverse(d1) != 0
+                && state.barrier(x1, y1) & d1 == 0
+                && dist[state.at(x2, y2)] < 0
+            {
+                dist[state.at(x2, y2)] = dist[state.at(x1, y1)] + 1;
+                todo.push_back((x2, y2));
+            }
+        }
+    }
+    dist
+}
+
+/// When the last terminal has been reached.
+const SCENE_LIT: f32 = 2.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_LIT + 0.9
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let tsf = ts as f32;
+    let (w, h) = (state.width, state.height);
+    if ts < 6 {
+        return;
+    }
+    // The middle of a tile, as its wires are drawn.
+    let middle = (TILE_BORDER as f32 + (ts - TILE_BORDER) as f32 / 2.0 - 0.5) as i32;
+    let centre = |x: i32, y: i32| (ds.border() + ts * x + middle, ds.border() + ts * y + middle);
+
+    // The front goes out from the source a tile at a time. In each tile
+    // the wire it comes in by fills from the edge to the middle, then
+    // the others from the middle to their edges.
+    let dist = scene_distances(state);
+    let far = dist.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let front = (far + 1.0) * party::phase(t, 0.1, SCENE_LIT) - 0.5;
+    let per_tile = (SCENE_LIT - 0.1) / (far + 1.0);
+    let half = (ts / 20).max(1);
+    let reach = (ts + 1) / 2;
+    for y in 0..h {
+        for x in 0..w {
+            let d = dist[state.at(x, y)];
+            if d < 0 || front <= d as f32 - 0.5 {
+                continue;
+            }
+            let (cx, cy) = centre(x, y);
+            let mut inward = 0u8;
+            for dir in DIRECTIONS {
+                if state.tile(x, y) & dir == 0 {
+                    continue;
+                }
+                let (nx, ny) = offset(w, h, x, y, dir);
+                let joined = state.tile(nx, ny) & reverse(dir) != 0 && state.barrier(x, y) & dir == 0;
+                let comes_in = inward == 0 && d > 0 && joined && dist[state.at(nx, ny)] == d - 1;
+                if comes_in {
+                    inward = dir;
+                }
+                let (from, to) = if comes_in {
+                    let p = party::phase(front, d as f32 - 0.5, d as f32);
+                    (reach - (reach as f32 * p) as i32, reach)
+                } else {
+                    (0, (reach as f32 * party::phase(front, d as f32, d as f32 + 0.5)) as i32)
+                };
+                if to <= from {
+                    continue;
+                }
+                let (ax, ay) = (cx + dx(dir) * from, cy + dy(dir) * from);
+                let (bx, by) = (cx + dx(dir) * to, cy + dy(dir) * to);
+                let (left, top) = (ax.min(bx) - half * dy(dir).abs(), ay.min(by) - half * dx(dir).abs());
+                let wide = (ax - bx).abs() + 2 * half * dy(dir).abs() + 1;
+                let tall = (ay - by).abs() + 2 * half * dx(dir).abs() + 1;
+                dr.rect(left, top, wide, tall, party::VICTORY);
+            }
+            if front < d as f32 {
+                continue;
+            }
+            // The middle of the tile: the joint, or the box of a
+            // terminal, which sparkles as it lights. The source keeps
+            // its own box.
+            let terminal = count(state.tile(x, y)) == 1;
+            let source = x == state.cx && y == state.cy;
+            if terminal || source {
+                let r = (tsf * 0.24) as i32;
+                let fill = if source { party::BLACK } else { party::VICTORY };
+                dr.rect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, party::BLACK);
+                dr.rect(cx - r + 1, cy - r + 1, 2 * r - 1, 2 * r - 1, fill);
+            } else {
+                dr.rect(cx - half, cy - half, 2 * half + 1, 2 * half + 1, party::VICTORY);
+            }
+            if terminal && !source {
+                let since = (front - d as f32) * per_tile + (t - SCENE_LIT).max(0.0);
+                let seed = (x * 31 + y) as u32;
+                party::glint(dr, cx as f32, cy as f32, tsf * 0.8, since / 0.6, party::WHITE);
+                party::burst(dr, cx as f32, cy as f32, tsf * 0.7, since / 0.7, 8, seed, party::GOLD);
+            }
+        }
+    }
+    dr.update(0, 0, (w + 2) * ts + TILE_BORDER, (h + 2) * ts + TILE_BORDER);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Netslide", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

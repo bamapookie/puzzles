@@ -1575,6 +1575,74 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, ui: &Ui, w: i32, x: i32, y: i32, 
 
 crate::export_game!(towers, Towers);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): a night out on the
+// skyline. A rocket goes up from the roof of each of the tallest towers
+// and bursts above it, and then the rest of the town joins in.
+
+use crate::celebrate as party;
+
+fn scene_length(_state: &State) -> f32 {
+    3.6
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    let w = state.w;
+    if ts < 6.0 {
+        return;
+    }
+    // The middle of a tower's roof, which stands up and to the right of
+    // its square when the towers are drawn with height.
+    let roof = |x: i32, y: i32, height: i32| {
+        let (rx, ry) =
+            if ui.three_d != 0 { (ds.x_3d_disp(height, w), ds.y_3d_disp(height, w)) } else { (0, 0) };
+        ((ds.coord(x) + ds.tilesize / 2 + rx) as f32, (ds.coord(y) + ds.tilesize / 2 - ry) as f32)
+    };
+    let mut nth = 0;
+    for y in 0..w {
+        for x in 0..w {
+            let height = state.grid[(y * w + x) as usize] as i32;
+            let seed = (y * w + x) as u32;
+            let (cx, cy) = roof(x, y, height);
+            if height == w {
+                // The tallest: one rocket each, in turn.
+                let start = 0.1 + 1.6 * nth as f32 / w as f32;
+                nth += 1;
+                let top = (cy - ts * (0.9 + 0.5 * party::chance(seed, 1))).max(ts * 0.8);
+                let rise = party::phase(t, start, start + 0.45);
+                if rise > 0.0 && rise < 1.0 {
+                    let ry = cy + (top - cy) * party::ease_out(rise);
+                    dr.thick_line((ts / 14.0).max(1.0), cx, ry, cx, ry + ts * 0.3, party::GOLD);
+                    dr.circle(cx as i32, ry as i32, (ts / 12.0).max(1.0) as i32, party::WHITE, party::WHITE);
+                }
+                let colour = party::BRIGHT[(seed as usize * 5 + 1) % 8];
+                let p = party::phase(t, start + 0.45, start + 1.45);
+                party::burst(dr, cx, top, ts * 1.8, p, 20, seed, colour);
+                party::burst(dr, cx, top, ts * 0.8, p, 9, seed + 500, party::WHITE);
+            } else if height > 0 {
+                // The rest: a sparkler on the roof in the finale.
+                let start = 2.0 + 0.8 * party::chance(seed, 2);
+                let colour = party::BRIGHT[(party::chance(seed, 3) * 8.0) as usize % 8];
+                party::burst(
+                    dr,
+                    cx,
+                    cy,
+                    ts * (0.8 + 0.1 * height as f32),
+                    party::phase(t, start, start + 0.8),
+                    9,
+                    seed,
+                    colour,
+                );
+            }
+        }
+    }
+    let side = w * ds.tilesize + 2 * ds.border();
+    dr.update(0, 0, side, side);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Towers", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

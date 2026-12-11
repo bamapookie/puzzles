@@ -1320,6 +1320,38 @@ fn draw_cell(dr: &mut Drawing, ts: i32, r: i32, c: i32, cell: DrawCell) {
 
 crate::export_game!(range, Range);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): every white square
+// is marked in the victory colour, in a wave from the top left corner,
+// and the numbered ones sparkle.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.w, state.h);
+    let far = (w + h).max(1) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let v = state.grid[(y * w + x) as usize];
+            if v == BLACK {
+                continue;
+            }
+            let since = t - SCENE_SWEEP * (x + y) as f32 / far;
+            party::mark(dr, ts / 2 + x * ts, ts / 2 + y * ts, ts, since, v > 0);
+        }
+    }
+    dr.update(0, 0, (w + 1) * ts, (h + 1) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Range", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

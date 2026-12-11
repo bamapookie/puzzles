@@ -20,6 +20,25 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   Guess).
 - Accessibility settings: dots for numbers and icons for labels.
 - Longer endings, a spreading fill in Flood and falling squares in Same Game.
+- Celebrations when a game is finished by play, themed after the puzzle. Where the answer is a
+  line, it turns the victory colour as something travels it: the power spreads down Net's wires
+  from the source and each terminal sparkles, a steam train runs Tracks, a racing car laps Loopy, a
+  gleam goes round Pearl's necklace, and a traveller hops Signpost's route. Netslide's wires, Bridges'
+  bridges, Slant's lines, Palisade's fences, Galaxies' borders and Dominosa's dominoes turn it in
+  a wave; Range, Singles, Unruly, Filling, Flip and Mosaic have every right square marked in it,
+  and Fifteen, Sixteen and Twiddle have their tiles marked in order; Map gets a flag in each
+  region, Pegs' empty holes pop, and Cube gets fireworks and confetti. Elsewhere: the sun
+  rises on Undead's monsters, Same Game rains confetti, Tents lights a fire by every tent under a
+  rising moon, Light Up's bulbs flare, rockets go up from Towers' tallest roofs, a paper boat sails
+  Flood, Keen's cages are ticked and starred, Solo is checked and gets a firework per digit, and
+  Rectangles are tied up as parcels. A last beam sweeps Black Box and marks each ball, Guess's
+  winning row is matched to the answer peg by peg, Inertia's untouched mines are ticked off as
+  harmless, Magnets snap shut with a spark, Pattern's picture is painted the victory colour,
+  Unequal's numbers are marked in rising order, and Untangle's lines turn it one after another.
+  Every puzzle now has one.
+- Mines: winning shows each mine made safe. Treading on a mine shows it going off, then a green
+  tick on every flag that had a mine under it and a red cross on every one that did not.
+- Light Up: a new light is shown spreading along its row and column.
 - A refreshed look: softer colours in the light and dark themes, flat rounded tiles in place of
   bevels (Fifteen, Sixteen, Twiddle, Mines, Inertia, Pegs), rounded borders, and lines that grow
   heavier as the squares grow.

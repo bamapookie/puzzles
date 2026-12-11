@@ -911,6 +911,32 @@ impl Game for Sixteen {
 
 crate::export_game!(sixteen, Sixteen);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the tiles are counted
+// off. Each is marked in the victory colour in order, from 1 to the
+// last, with a sparkle.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let n = state.n.max(1) as f32;
+    for (i, &tile) in state.tiles.iter().enumerate() {
+        let (x, y) = (i as i32 % state.w, i as i32 / state.w);
+        let since = t - SCENE_SWEEP * (tile - 1) as f32 / n;
+        party::mark(dr, ds.coord(x), ds.coord(y), ts, since, true);
+    }
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.border(), state.h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Sixteen", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

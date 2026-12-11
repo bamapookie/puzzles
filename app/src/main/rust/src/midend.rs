@@ -199,6 +199,15 @@ pub struct Midend {
     long_endings: bool,
     /// Whether the app has asked for its own look (`ffi::APP_LOOK`).
     look: bool,
+    /// The celebration being shown over the finished board, if any (see
+    /// `celebrate`), how long it runs and how far through it is. Once
+    /// through, its last frame stays until a key or a touch.
+    party: Option<&'static crate::celebrate::Scene>,
+    party_time: f32,
+    party_pos: f32,
+    /// Whether the board still has a celebration drawn on it that is
+    /// over, and so must be drawn again from nothing.
+    party_left: bool,
     dir: c_int,
 
     timing: bool,
@@ -399,6 +408,10 @@ pub unsafe fn midend_create(host: HostCell, ourgame: *const game, draws: bool) -
         flash_slow: 1.0,
         long_endings: false,
         look: false,
+        party: None,
+        party_time: 0.0,
+        party_pos: 0.0,
+        party_left: false,
         dir: 0,
         timing: false,
         elapsed: 0.0,
@@ -665,7 +678,8 @@ pub unsafe extern "C" fn midend_get_params(me: *mut Midend) -> *mut game_params 
 
 unsafe fn midend_set_timer(me: *mut Midend) {
     (*me).timing = g(me).is_timed && (g(me).timing_state.unwrap())(current(me), (*me).ui);
-    if (*me).timing || (*me).flash_time != 0.0 || (*me).anim_time != 0.0 {
+    let party = (*me).party.is_some() && (*me).party_pos < (*me).party_time;
+    if (*me).timing || (*me).flash_time != 0.0 || (*me).anim_time != 0.0 || party {
         (*(*me).host).activate_timer();
     } else {
         (*(*me).host).deactivate_timer();
@@ -930,6 +944,26 @@ unsafe fn midend_redo(me: *mut Midend) -> bool {
     }
 }
 
+/// Starts the celebration of the present game, if its puzzle has one.
+unsafe fn midend_start_party(me: *mut Midend) -> bool {
+    let Some(scene) = crate::celebrate::scene_for(CStr::from_ptr(g(me).name)) else { return false };
+    if (*me).drawing.is_null() || (*me).drawstate.is_null() || (*me).tilesize == 0 {
+        return false;
+    }
+    (*me).party = Some(scene);
+    (*me).party_time = ((scene.length)(current(me))).max(0.1);
+    (*me).party_pos = 0.0;
+    true
+}
+
+/// Takes a celebration away, if one is showing: the board is drawn
+/// afresh the next time it is drawn at all.
+unsafe fn midend_end_party(me: *mut Midend) {
+    if (*me).party.take().is_some() {
+        (*me).party_left = true;
+    }
+}
+
 /// Ends the animation of a move, and starts the flash that follows it
 /// if the puzzle wants one. There is none when the later of the two
 /// states is special: a Solve going forward, a Restart being undone.
@@ -955,6 +989,14 @@ unsafe fn midend_finish_move(me: *mut Midend) {
             };
             (*me).flash_time = flashtime * (*me).flash_slow;
         }
+        // The app's own: a game just finished by play is celebrated.
+        let status = g(me).status.unwrap();
+        let now = state_at(me, statepos - 1);
+        let scene = crate::celebrate::scene_for(CStr::from_ptr(g(me).name));
+        let also = scene.and_then(|s| s.also).is_some_and(|also| !also(from) && also(now));
+        if (*me).long_endings && dir > 0 && ((status(from) <= 0 && status(now) > 0) || also) {
+            midend_start_party(me);
+        }
     }
 
     if !(*me).oldstate.is_null() {
@@ -972,6 +1014,7 @@ unsafe fn midend_finish_move(me: *mut Midend) {
 #[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_stop_anim(me: *mut Midend) {
+    midend_end_party(me);
     if !(*me).oldstate.is_null() || (*me).anim_time != 0.0 {
         midend_finish_move(me);
         midend_redraw(me);
@@ -1203,6 +1246,20 @@ pub unsafe extern "C" fn midend_process_key(me: *mut Midend, x: c_int, y: c_int,
         return PKR_SOME_EFFECT;
     }
 
+    // Likewise a celebration asked for.
+    if button == ffi::APP_PARTY {
+        // (Whether the game is finished is for the app to see to: a
+        // scene draws what it can of any board, and Solve, after which
+        // a scene may well be wanted, leaves some puzzles unfinished
+        // in their own eyes.)
+        if (*me).statepos == 0 || !midend_start_party(me) {
+            return PKR_NO_EFFECT;
+        }
+        midend_redraw(me);
+        midend_set_timer(me);
+        return PKR_SOME_EFFECT;
+    }
+
     // Likewise how things are to look.
     if button == ffi::APP_LOOK || button == ffi::APP_LOOK + 1 {
         (*me).look = button == ffi::APP_LOOK;
@@ -1226,6 +1283,16 @@ pub unsafe extern "C" fn midend_process_key(me: *mut Midend, x: c_int, y: c_int,
             midend_force_redraw(me);
         }
         return PKR_SOME_EFFECT;
+    }
+
+    // Any key or touch takes a celebration away; the app's own events,
+    // which no finger sends, leave it.
+    if (*me).party.is_some() && !(ffi::TAP + 1..ffi::TAP + 16).contains(&button) {
+        midend_end_party(me);
+        if !(*me).drawstate.is_null() {
+            midend_redraw(me);
+        }
+        midend_set_timer(me);
     }
 
     if is_mouse_drag(button) || is_mouse_release(button) {
@@ -1362,6 +1429,15 @@ pub unsafe extern "C" fn midend_redraw(me: *mut Midend) {
     assert!(!(*me).drawing.is_null());
 
     if (*me).statepos > 0 && !(*me).drawstate.is_null() {
+        // A celebration is drawn over the board, so while one shows,
+        // and once after, the board is drawn from nothing.
+        if ((*me).party.is_some() || (*me).party_left) && (*me).tilesize > 0 {
+            (g(me).free_drawstate.unwrap())((*me).drawing, (*me).drawstate);
+            (*me).drawstate = (g(me).new_drawstate.unwrap())((*me).drawing, state_at(me, 0));
+            (*me).first_draw = true;
+            midend_size_new_drawstate(me);
+            (*me).party_left = false;
+        }
         let first_draw = (*me).first_draw;
         (*me).first_draw = false;
 
@@ -1399,6 +1475,10 @@ pub unsafe extern "C" fn midend_redraw(me: *mut Midend) {
             );
         }
 
+        if let Some(scene) = (*me).party {
+            (scene.draw)((*me).drawing, (*me).drawstate, current(me), (*me).ui, (*me).party_pos);
+        }
+
         if first_draw {
             // In case the puzzle did not say what it drew on.
             drawing::draw_update((*me).drawing, 0, 0, (*me).winwidth, (*me).winheight);
@@ -1422,7 +1502,11 @@ pub unsafe extern "C" fn midend_freeze_timer(me: *mut Midend, tprop: f32) {
 #[cfg_attr(test, no_mangle)]
 #[allow(clippy::missing_safety_doc)]
 pub unsafe extern "C" fn midend_timer(me: *mut Midend, tplus: f32) {
-    let need_redraw = (*me).anim_time > 0.0 || (*me).flash_time > 0.0;
+    let partying = (*me).party.is_some() && (*me).party_pos < (*me).party_time;
+    let need_redraw = (*me).anim_time > 0.0 || (*me).flash_time > 0.0 || partying;
+    if partying {
+        (*me).party_pos = ((*me).party_pos + tplus).min((*me).party_time);
+    }
 
     (*me).anim_pos += tplus;
     if (*me).anim_pos >= (*me).anim_time || (*me).anim_time == 0.0 || (*me).oldstate.is_null() {
@@ -3742,6 +3826,107 @@ mod tests {
         }
     }
 
+    /// A tool, not a test: plays each puzzle's celebration (see
+    /// `celebrate`) over a solved game and writes down every frame, for
+    /// `tools/celebration.py` to make a moving picture from. It does
+    /// nothing unless `PUZZLES_PARTY_DIR` names a folder to write to.
+    /// `PUZZLES_PREVIEW_ONLY`, `_PARAMS` and `_SIZE` are as for
+    /// `write_previews`.
+    #[test]
+    #[ignore = "a tool: writes the files tools/celebration.py draws from"]
+    fn write_celebrations() {
+        let Some(dir) = std::env::var_os("PUZZLES_PARTY_DIR") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let only = std::env::var("PUZZLES_PREVIEW_ONLY").ok();
+        let side =
+            std::env::var("PUZZLES_PREVIEW_SIZE").ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(500);
+        for (name, game) in C_NAMES.iter().zip(rust_games()) {
+            let name = name.trim_start_matches("cref_");
+            if only.as_deref().is_some_and(|only| only != name) {
+                continue;
+            }
+            if crate::celebrate::scene_for(unsafe { CStr::from_ptr(game.0.name) }).is_none() {
+                continue;
+            }
+            let params = only.as_ref().and_then(|_| std::env::var("PUZZLES_PREVIEW_PARAMS").ok());
+            let mut s = Session::new(game, params.as_deref(), "party");
+            s.key(-1, -1, crate::ffi::APP_LOOK);
+            s.fit(side, side, true, 1.0);
+            if name == "mines" {
+                // Mines has no mines until a square is opened.
+                s.key(side / 2, side / 2, crate::ffi::LEFT_BUTTON);
+                s.key(side / 2, side / 2, crate::ffi::LEFT_RELEASE);
+            }
+            if name == "guess" {
+                // Solve only shows the answer, so it is found by trying
+                // every row in games of the same seed, and then won by
+                // play after two guesses that miss.
+                let row = |code: i32| [216, 36, 6, 1].map(|place| b'1' as i32 + code / place % 6);
+                let guess = |s: &mut Session, code: i32| {
+                    for digit in row(code) {
+                        s.key(-1, -1, digit);
+                    }
+                    s.key(-1, -1, crate::ffi::CURSOR_SELECT);
+                };
+                let answer = (0..1296)
+                    .find(|&code| {
+                        let mut trial = Session::new(game, None, "party");
+                        trial.fit(side, side, true, 1.0);
+                        guess(&mut trial, code);
+                        trial.status() > 0
+                    })
+                    .expect("one row is the answer");
+                guess(&mut s, (answer + 1) % 1296);
+                guess(&mut s, (answer + 216) % 1296);
+                guess(&mut s, answer);
+            } else {
+                s.solve();
+            }
+            if name == "inertia" {
+                // Solve only shows the way: follow it to the last gem.
+                for _ in 0..2000 {
+                    if s.status() > 0 {
+                        break;
+                    }
+                    s.key(-1, -1, crate::ffi::CURSOR_SELECT);
+                }
+            }
+            s.key(-1, -1, crate::ffi::APP_PARTY);
+            // Each key the harness is sent lets time run on for a while:
+            // send some that do nothing, until the scene must be over.
+            for _ in 0..4 {
+                s.key(-1, -1, crate::ffi::APP_LOOK);
+            }
+            std::fs::write(dir.join(format!("{name}.txt")), s.transcript()).unwrap();
+
+            if name == "mines" {
+                // The other ending: some flags put down at a guess, then
+                // squares opened until a mine goes off.
+                let mut s = Session::new(game, Some("9x9n30"), "party");
+                s.key(-1, -1, crate::ffi::APP_LOOK);
+                s.fit(side, side, true, 1.0);
+                let ts = (side - 16) / 9;
+                let at = |i: i32| 8 + i * ts + ts / 2;
+                let mut click = |x: i32, y: i32, button: i32| {
+                    s.key(at(x), at(y), button);
+                    s.key(at(x), at(y), button + 6);
+                };
+                click(4, 4, crate::ffi::LEFT_BUTTON);
+                for k in 0..14 {
+                    click((k * 5 + 1) % 9, (k * 2 + k / 3) % 9, crate::ffi::RIGHT_BUTTON);
+                }
+                for k in 0..81 {
+                    click(k % 9, k / 9, crate::ffi::LEFT_BUTTON);
+                }
+                s.key(-1, -1, crate::ffi::APP_PARTY);
+                for _ in 0..4 {
+                    s.key(-1, -1, crate::ffi::APP_LOOK);
+                }
+                std::fs::write(dir.join("mines-loss.txt"), s.transcript()).unwrap();
+            }
+        }
+    }
+
     macro_rules! per_game {
         ($($test:ident $index:expr),* $(,)?) => {$(
             #[test]
@@ -3789,6 +3974,7 @@ mod tests {
                 crate::ffi::APP_HOLD,
                 crate::ffi::APP_LOOK,
                 crate::ffi::APP_LOOK + 1,
+                crate::ffi::APP_PARTY,
             ];
             for &event in &events {
                 s.key(-1, -1, event);
@@ -3909,6 +4095,106 @@ mod tests {
     }
 
     #[test]
+    fn the_app_gets_a_celebration_when_a_game_is_finished_by_play() {
+        // The app's own; the original has nothing like it.
+        let net = rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == c"Net").unwrap();
+        // Whether anything in `text` is drawn in a colour kept for
+        // celebrations: the last number of a line that draws a shape.
+        let party = |text: &str| {
+            text.lines().any(|l| {
+                ["circle ", "poly ", "rect ", "thickline "].iter().any(|op| l.starts_with(op))
+                    && l.split(' ').filter_map(|v| v.parse::<i32>().ok()).any(|v| {
+                        (crate::celebrate::PARTY..crate::celebrate::PARTY + crate::celebrate::PARTY_COLOURS)
+                            .contains(&v)
+                    })
+            })
+        };
+        // A game one move from its end: Solve's move, saved as a move of
+        // the player's own and not yet made.
+        let nearly = |extras: bool| {
+            let mut s = Session::new(net, Some("3x3"), "celebrate");
+            s.fit(300, 300, true, 1.0);
+            s.solve();
+            let save = String::from_utf8(s.save()).unwrap();
+            assert!(save.contains("\nSOLVE   :") && save.contains("\nSTATEPOS:1:2\n"), "{save}");
+            let save =
+                save.replace("\nSOLVE   :", "\nMOVE    :").replace("\nSTATEPOS:1:2\n", "\nSTATEPOS:1:1\n");
+            let mut s = Session::new(net, Some("3x3"), "celebrate");
+            s.fit(300, 300, true, 1.0);
+            s.load(save.as_bytes()).unwrap();
+            if extras {
+                s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+            }
+            assert_eq!(s.status(), 0);
+            s
+        };
+        const REDO: i32 = 0x12;
+
+        // Without the app's say-so nothing is celebrated.
+        let mut s = nearly(false);
+        let before = s.transcript().len();
+        s.key(-1, -1, REDO);
+        assert_eq!(s.status(), 1);
+        assert!(!party(&s.transcript()[before..]));
+
+        // With it, the last move brings the scene on, which runs its
+        // time and then stays.
+        let mut s = nearly(true);
+        let before = s.transcript().len();
+        s.key(-1, -1, REDO);
+        assert_eq!(s.status(), 1);
+        assert!(party(&s.transcript()[before..]));
+        for _ in 0..3 {
+            s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+        }
+        // An event of the app's own leaves it; a key takes it away, and
+        // the board is drawn clean.
+        let before = s.transcript().len();
+        s.key(-1, -1, crate::ffi::CURSOR_UP);
+        let after = &s.transcript()[before..];
+        assert!(after.contains("start_draw") && !party(after), "{after}");
+
+        // Undoing the move and making it again celebrates again; Solve
+        // itself does not.
+        s.key(-1, -1, b'u' as i32);
+        let before = s.transcript().len();
+        s.key(-1, -1, REDO);
+        assert!(party(&s.transcript()[before..]));
+        let mut s = nearly(true);
+        let before = s.transcript().len();
+        s.solve();
+        assert!(!party(&s.transcript()[before..]));
+
+        // Asked for outright, it plays over any game.
+        let mut s = nearly(true);
+        let before = s.transcript().len();
+        s.key(-1, -1, crate::ffi::APP_PARTY);
+        assert!(party(&s.transcript()[before..]));
+
+        // Mines has an ending for a game that is lost, too: it plays
+        // when a mine goes off, though the game is not finished.
+        let mines =
+            rust_games().into_iter().find(|g| unsafe { CStr::from_ptr(g.0.name) } == c"Mines").unwrap();
+        let mut s = Session::new(mines, Some("9x9n30"), "celebrate");
+        s.key(-1, -1, crate::ffi::APP_EXTRAS_ON);
+        s.fit(300, 300, true, 1.0);
+        let ts = (300 - 16) / 9;
+        let mut went_off = false;
+        for k in [40].into_iter().chain(0..81) {
+            let (x, y) = (8 + (k % 9) * ts + ts / 2, 8 + (k / 9) * ts + ts / 2);
+            let before = s.transcript().len();
+            s.key(x, y, crate::ffi::LEFT_BUTTON);
+            s.key(x, y, crate::ffi::LEFT_RELEASE);
+            if party(&s.transcript()[before..]) {
+                went_off = true;
+                break;
+            }
+        }
+        assert!(went_off);
+        assert_eq!(s.status(), 0);
+    }
+
+    #[test]
     fn the_app_can_have_the_held_value_ringed() {
         // The app's own; the original has nothing like it.
         for (name, value) in [
@@ -3966,9 +4252,11 @@ mod tests {
         };
         let (short, long) = (frames(false), frames(true));
         // The harness moves time on 0.04 seconds at a go. The slowed one
-        // also has the last fill spreading before it, in at most 0.4 s.
+        // also has the last fill spreading before it, in at most 0.4 s,
+        // and the celebration after it, for as long as the harness lets
+        // time run on.
         assert!((7..=9).contains(&short), "{short}");
-        assert!((26..=38).contains(&long), "{long}");
+        assert!(long >= 26, "{long}");
     }
 
     #[test]

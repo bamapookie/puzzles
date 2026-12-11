@@ -1776,6 +1776,9 @@ pub struct Ui {
     /// Whether a square that is both marked as not a light and lit, each
     /// of which says it is not one, still shows the mark.
     draw_blobs_when_lit: bool,
+    /// Whether a new light is shown spreading along its row and column:
+    /// only when the app has asked (`APP_EXTRAS_ON`).
+    extras: bool,
 }
 
 const DF_BLACK: u32 = 1;
@@ -1812,6 +1815,64 @@ impl DrawState {
 }
 
 const FLASH_TIME: f32 = 0.30;
+
+/// The time a new light takes to light each square further from it, and
+/// the longest it is given to light its whole row and column (the app's
+/// own; see `Ui::extras`).
+const SPREAD_STEP: f32 = 0.045;
+const SPREAD_LONGEST: f32 = 0.4;
+
+/// The squares that have a light in `new` and had none in `old`.
+fn new_lights(old: &State, new: &State) -> Vec<(i32, i32)> {
+    let mut lights = Vec::new();
+    for y in 0..new.h {
+        for x in 0..new.w {
+            let i = new.at(x, y);
+            if new.flags[i] & F_LIGHT != 0 && old.flags[i] & F_LIGHT == 0 {
+                lights.push((x, y));
+            }
+        }
+    }
+    lights
+}
+
+/// How many white squares lie beyond (x, y) in a direction, up to the
+/// first black one or the edge.
+fn corridor(state: &State, x: i32, y: i32, (dx, dy): (i32, i32)) -> i32 {
+    let mut run = 0;
+    let (mut px, mut py) = (x + dx, y + dy);
+    while px >= 0 && py >= 0 && px < state.w && py < state.h && state.flags[state.at(px, py)] & F_BLACK == 0 {
+        run += 1;
+        px += dx;
+        py += dy;
+    }
+    run
+}
+
+/// Which squares show as lit `t` seconds into the move from `old` to
+/// `new`: those lit before, and those the new lights have reached.
+fn spread(old: &State, new: &State, t: f32) -> Vec<bool> {
+    let mut lit: Vec<bool> = old.lights.iter().map(|&n| n > 0).collect();
+    let lights = new_lights(old, new);
+    // Going by the longest corridor, so that the whole of it is lit just
+    // as the time runs out however long it is.
+    let longest = lights
+        .iter()
+        .flat_map(|&(x, y)| [(1, 0), (0, 1), (-1, 0), (0, -1)].map(|step| corridor(new, x, y, step)))
+        .max()
+        .unwrap_or(0);
+    let step = SPREAD_STEP.min(SPREAD_LONGEST / longest.max(1) as f32);
+    let reach = (t / step) as i32;
+    for (x, y) in lights {
+        lit[new.at(x, y)] = true;
+        for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            for k in 1..=corridor(new, x, y, (dx, dy)).min(reach) {
+                lit[new.at(x + dx * k, y + dy * k)] = true;
+            }
+        }
+    }
+    lit
+}
 
 fn tile_flags(state: &State, ui: &Ui, x: i32, y: i32, flashing: bool) -> u32 {
     let i = state.at(x, y);
@@ -2242,7 +2303,7 @@ impl Game for Lightup {
                 ffi::getenv_bool(c"LIGHTUP_LIT_BLOBS".as_ptr(), -1),
             )
         };
-        Ui { cur_x: 0, cur_y: 0, cur_visible: visible, draw_blobs_when_lit: blobs != 0 }
+        Ui { cur_x: 0, cur_y: 0, cur_visible: visible, draw_blobs_when_lit: blobs != 0, extras: false }
     }
 
     fn set_cursor_visibility(ui: &mut Ui, visible: bool) {
@@ -2296,6 +2357,17 @@ impl Game for Lightup {
             None,
             FlipLight,
             FlipImpossible,
+        }
+        // The app asks for new lights to be shown spreading, which
+        // nothing else sends: everywhere else they light at once, as in
+        // the C.
+        if button == ffi::APP_EXTRAS_ON || button == ffi::APP_EXTRAS_OFF {
+            let extras = button == ffi::APP_EXTRAS_ON;
+            if ui.extras == extras {
+                return Move::NoEffect;
+            }
+            ui.extras = extras;
+            return Move::UiUpdate;
         }
         let mut action = Action::None;
         let (mut cx, mut cy) = (-1, -1);
@@ -2448,11 +2520,11 @@ impl Game for Lightup {
     fn redraw(
         dr: &mut Drawing,
         ds: &mut DrawState,
-        _old: Option<&State>,
+        old: Option<&State>,
         state: &State,
-        _dir: i32,
+        dir: i32,
         ui: &Ui,
-        _anim_time: f32,
+        anim_time: f32,
         flash_time: f32,
     ) {
         let flashing = flash_time != 0.0 && (flash_time * 3.0 / FLASH_TIME) as i32 != 1;
@@ -2470,10 +2542,18 @@ impl Game for Lightup {
             ds.started = true;
         }
 
+        // The app's own: while a move that placed lights is being shown,
+        // a square they light is lit only once the light has got to it.
+        let spreading =
+            old.filter(|_| ui.extras && dir > 0 && anim_time > 0.0).map(|old| spread(old, state, anim_time));
+
         for x in 0..ds.w {
             for y in 0..ds.h {
-                let ds_flags = tile_flags(state, ui, x, y, flashing);
+                let mut ds_flags = tile_flags(state, ui, x, y, flashing);
                 let i = (y * ds.w + x) as usize;
+                if spreading.as_ref().is_some_and(|lit| !lit[i]) {
+                    ds_flags &= !DF_LIT;
+                }
                 if ds_flags != ds.flags[i] {
                     ds.flags[i] = ds_flags;
                     tile_redraw(dr, ds, ui, state, x, y);
@@ -2482,8 +2562,18 @@ impl Game for Lightup {
         }
     }
 
-    fn anim_length(_old: &State, _new: &State, _dir: i32, _ui: &mut Ui) -> f32 {
-        0.0
+    fn anim_length(old: &State, new: &State, dir: i32, ui: &mut Ui) -> f32 {
+        if !ui.extras || dir <= 0 {
+            return 0.0;
+        }
+        // As long as the light takes to get down its longest corridor.
+        let mut longest = 0;
+        for (x, y) in new_lights(old, new) {
+            for step in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+                longest = longest.max(corridor(new, x, y, step));
+            }
+        }
+        (longest as f32 * SPREAD_STEP).min(SPREAD_LONGEST)
     }
 
     fn flash_length(old: &State, new: &State, _dir: i32, _ui: &mut Ui) -> f32 {
@@ -2509,6 +2599,69 @@ impl Game for Lightup {
 }
 
 crate::export_game!(lightup, Lightup);
+
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): every bulb flares,
+// and its light runs off down the corridors as far as the walls.
+
+use crate::celebrate as party;
+
+fn scene_length(_state: &State) -> f32 {
+    3.4
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    if ts < 6.0 {
+        return;
+    }
+    let centre = |x: i32, y: i32| (ds.coord(x) as f32 + ts / 2.0, ds.coord(y) as f32 + ts / 2.0);
+    let flag = |x: i32, y: i32| state.flags[(y * state.w + x) as usize];
+    for y in 0..state.h {
+        for x in 0..state.w {
+            if flag(x, y) & F_LIGHT == 0 {
+                continue;
+            }
+            let seed = (y * state.w + x) as u32;
+            let (cx, cy) = centre(x, y);
+            // The bulbs come on in a ripple from the top left corner.
+            let on = 0.05 * (x + y) as f32;
+            let since = t - on;
+            if since < 0.0 {
+                continue;
+            }
+            // Light runs down each corridor: three beads, one after another.
+            for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+                let mut run = 0;
+                let (mut px, mut py) = (x + dx, y + dy);
+                while px >= 0 && py >= 0 && px < state.w && py < state.h && flag(px, py) & F_BLACK == 0 {
+                    run += 1;
+                    px += dx;
+                    py += dy;
+                }
+                if run == 0 {
+                    continue;
+                }
+                let far = run as f32 * ts;
+                for bead in 0..3 {
+                    let s = (since - 0.25 * bead as f32) * ts * 7.0;
+                    if s > 0.0 && s < far {
+                        let r = (ts * 0.13 * (1.0 - 0.6 * s / far)).max(1.0);
+                        let (bx, by) = (cx + dx as f32 * s, cy + dy as f32 * s);
+                        dr.circle(bx as i32, by as i32, r as i32, party::WHITE, party::ORANGE);
+                    }
+                }
+            }
+            // The flare: rays that open and close, twice.
+            let flare = party::phase(since % 1.3, 0.0, 0.7);
+            party::glint(dr, cx, cy, ts * 0.85, flare, party::WHITE);
+            party::burst(dr, cx, cy, ts * 0.9, party::phase(since, 0.0, 0.6), 8, seed, party::GOLD);
+        }
+    }
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.border(), state.h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Light Up", State, DrawState, Ui, scene_length, scene_draw);
 
 #[cfg(test)]
 mod tests {
@@ -2772,6 +2925,54 @@ mod tests {
                 assert_eq!(theirs.status(), ours.status(), "{p}:{desc}");
             }
         }
+    }
+
+    #[test]
+    fn a_new_light_is_shown_spreading_only_for_the_app() {
+        // The app's own; the original has nothing like it.
+        // . . # . .
+        // . . . . .
+        // # . . . .
+        let state = game("5x3", "bBgBd");
+        let after = played(&state, "L3,0");
+        let mut ui = Lightup::new_ui(Some(&state));
+        assert_eq!(Lightup::anim_length(&state, &after, 1, &mut ui), 0.0);
+        assert!(matches!(
+            Lightup::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_ON),
+            Move::UiUpdate
+        ));
+        assert!(matches!(
+            Lightup::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_ON),
+            Move::NoEffect
+        ));
+        // The longest corridor from the light is two squares, downwards.
+        let time = Lightup::anim_length(&state, &after, 1, &mut ui);
+        assert_eq!(time, 2.0 * SPREAD_STEP);
+        let lit = |t: f32| {
+            let lit = spread(&state, &after, t);
+            (0..15).filter(|&i| lit[i]).collect::<Vec<_>>()
+        };
+        assert_eq!(lit(0.0), [3]);
+        assert_eq!(lit(1.5 * SPREAD_STEP), [3, 4, 8]);
+        assert_eq!(lit(time), [3, 4, 8, 13]);
+        // A second light leaves what the first lit as it is meanwhile.
+        let both = played(&after, "L0,1");
+        let lit = spread(&after, &both, 0.0);
+        assert_eq!((0..15).filter(|&i| lit[i]).collect::<Vec<_>>(), [3, 4, 5, 8, 13]);
+        // Taking a light away, and an undo, are shown at once.
+        assert_eq!(Lightup::anim_length(&after, &state, 1, &mut ui), 0.0);
+        assert_eq!(Lightup::anim_length(&after, &state, -1, &mut ui), 0.0);
+        // A very long corridor is lit in a fixed time all the same.
+        let long = game("30x1", "zd");
+        let lit_long = played(&long, "L0,0");
+        assert_eq!(Lightup::anim_length(&long, &lit_long, 1, &mut ui), SPREAD_LONGEST);
+        assert!(spread(&long, &lit_long, SPREAD_LONGEST).iter().all(|&l| l));
+
+        assert!(matches!(
+            Lightup::interpret_move(&state, &mut ui, None, -1, -1, ffi::APP_EXTRAS_OFF),
+            Move::UiUpdate
+        ));
+        assert_eq!(Lightup::anim_length(&state, &after, 1, &mut ui), 0.0);
     }
 
     fn game(p: &str, desc: &str) -> State {
@@ -3202,7 +3403,7 @@ mod tests {
     }
 
     fn ui() -> Ui {
-        Ui { cur_x: 0, cur_y: 0, cur_visible: false, draw_blobs_when_lit: true }
+        Ui { cur_x: 0, cur_y: 0, cur_visible: false, draw_blobs_when_lit: true, extras: false }
     }
 
     fn drawstate(state: &State, tilesize: i32) -> DrawState {
