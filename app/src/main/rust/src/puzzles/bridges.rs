@@ -2845,6 +2845,75 @@ impl Game for Bridges {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::click;
+    let ts = ds.tilesize;
+    board.grid(state.h, state.w);
+    for is in state.islands.iter() {
+        let v = state.grid(is.x, is.y);
+        let locked = v & G_MARK != 0;
+        let have = island_countbridges(state, is);
+        let mut text = format!("island {}, {} of {} bridges", is.count, have, is.count);
+        if locked {
+            text.push_str(", locked");
+        }
+        if island_impossible(state, is, locked) || v & G_WARN != 0 {
+            text.push_str(", wrong");
+        }
+        let way = |p: &Point| match (p.dx, p.dy) {
+            (0, -1) => "up",
+            (0, 1) => "down",
+            (-1, 0) => "left",
+            _ => "right",
+        };
+        for (j, p) in is.points[..is.npoints].iter().enumerate() {
+            if p.off == 0 {
+                continue;
+            }
+            let (ox, oy) = is.orth(j);
+            let other = &state.islands[state.island_at(ox, oy).expect("an island")];
+            let n = state.gridcount(p.x, p.y, line_flag(p.dx));
+            text.push_str(&format!("; {} to island {}", way(p), other.count));
+            match n {
+                0 => {}
+                1 => text.push_str(", 1 bridge"),
+                _ => text.push_str(&format!(", {n} bridges")),
+            }
+        }
+        let item = board.square(is.y, is.x, (ds.coord(is.x), ds.coord(is.y)), ts, text);
+        let middle = item.middle();
+        for p in is.points[..is.npoints].iter().filter(|p| p.off != 0) {
+            let here = state.grid(p.x, p.y);
+            let (ntype, mtype) = if p.dx == 0 { (G_NOLINEV, G_MARKV) } else { (G_NOLINEH, G_MARKH) };
+            if locked || here & (mtype | ntype) != 0 || state.possibles(p.dx, p.x, p.y) == 0 {
+                continue;
+            }
+            let n = state.gridcount(p.x, p.y, line_flag(p.dx));
+            let name = if n == state.maximum(p.dx, p.x, p.y) {
+                format!("Remove the bridges {}", way(p))
+            } else {
+                format!("Add a bridge {}", way(p))
+            };
+            let to = (middle.0 + p.dx * ts, middle.1 + p.dy * ts);
+            item.action(
+                name,
+                alloc::vec![
+                    (middle.0, middle.1, ffi::LEFT_BUTTON),
+                    (to.0, to.1, ffi::LEFT_DRAG),
+                    (to.0, to.1, ffi::LEFT_RELEASE),
+                ],
+            );
+        }
+        item.action(if locked { "Unlock" } else { "Lock" }, click(middle, ffi::LEFT_BUTTON).to_vec());
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Bridges", State, DrawState, Ui, describe);
+
 crate::export_game!(bridges, Bridges);
 
 #[cfg(test)]

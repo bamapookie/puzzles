@@ -1310,6 +1310,22 @@ mod tests {
                     .find(|a| a.id == t.id)
                     .unwrap_or_else(|| panic!("{who}: thing {} went", t.id));
                 let first = |words: &str| words.split(", ").next().unwrap().to_string();
+                // Moves that must leave their thing saying something else.
+                const CHANGES: &[&str] = &[
+                    "Add a bridge ",
+                    "Remove the bridges ",
+                    "Lock",
+                    "Unlock",
+                    "Take up the track",
+                    "Lay track ",
+                    "Draw a line ",
+                    "Erase the line ",
+                    "Draw the ",
+                    "Rule out the ",
+                    "Open the ",
+                    "Link to ",
+                    "Cut the link ",
+                ];
                 let notes = |words: &str| -> Vec<String> {
                     let Some(at) = words.find("notes ") else { return Vec::new() };
                     let mut out = Vec::new();
@@ -1347,7 +1363,7 @@ mod tests {
                     assert!(same_turned || now.words != t.words, "{why}");
                 } else if label.starts_with("Jump ") {
                     assert_eq!(now.words, "hole", "{why}");
-                } else if label == "Unmark" {
+                } else if label == "Unmark" || CHANGES.iter().any(|c| label.starts_with(c)) {
                     assert!(now.words != t.words, "{why}");
                 } else if let Some(value) = label.strip_prefix("Note ") {
                     let had = notes(&t.words).iter().any(|n| n == value);

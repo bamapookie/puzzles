@@ -3907,6 +3907,82 @@ impl Game for Tracks {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.w, state.h);
+    let tile = ds.tile();
+    const WAYS: [(u32, &str); 4] = [(U, "up"), (R, "right"), (D, "down"), (L, "left")];
+    let ways = |dirs: u32| -> String {
+        let named: Vec<&str> = WAYS.iter().filter(|w| dirs & w.0 != 0).map(|w| w.1).collect();
+        named.join(" and ")
+    };
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let sf = state.sflags[state.at(x, y)];
+            let laid = state.e_dirs(x, y, E_TRACK);
+            let barred = state.e_dirs(x, y, E_NOTRACK);
+            let text = phrase(&[
+                if sf & S_TRACK != 0 || laid != 0 {
+                    "track"
+                } else if sf & S_NOTRACK != 0 {
+                    "no track"
+                } else {
+                    "empty"
+                },
+                &if laid != 0 { format!("goes {}", ways(laid)) } else { String::new() },
+                &if barred != 0 { format!("barred {}", ways(barred)) } else { String::new() },
+                if sf & S_CLUE != 0 { "fixed" } else { "" },
+                if x == 0 && y == state.numbers.row_s { "the way in" } else { "" },
+                if y == h - 1 && x == state.numbers.col_s { "the way out" } else { "" },
+                if sf & S_ERROR != 0 { "wrong" } else { "" },
+            ]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), tile, text);
+            let middle = item.middle();
+            // The square as a whole, while no track on its edges says
+            // what it is.
+            if laid == 0 {
+                if ui_can_flip_square(state, x, y, false) {
+                    let name = if sf & S_TRACK != 0 { "Take up the track" } else { "Mark as track" };
+                    item.action(name, click(middle, ffi::LEFT_BUTTON).to_vec());
+                }
+                if sf & S_TRACK == 0 && ui_can_flip_square(state, x, y, true) {
+                    let name = if sf & S_NOTRACK != 0 { "Unmark" } else { "Mark as no track" };
+                    item.action(name, click(middle, ffi::RIGHT_BUTTON).to_vec());
+                }
+            }
+            for (d, name) in WAYS {
+                if !ui_can_flip_edge(state, x, y, d, false) {
+                    continue;
+                }
+                let at = (middle.0 + dx(d) * tile / 3, middle.1 + dy(d) * tile / 3);
+                let name = if laid & d != 0 {
+                    format!("Take up the track {name}")
+                } else {
+                    format!("Lay track {name}")
+                };
+                item.action(name, click(at, ffi::LEFT_BUTTON).to_vec());
+            }
+        }
+    }
+    for i in 0..w + h {
+        let (what, n, at) = if i < w {
+            ("column", i + 1, (ds.coord(i), ds.coord(-1)))
+        } else {
+            ("row", i - w + 1, (ds.coord(w), ds.coord(i - w)))
+        };
+        let clue = state.numbers.numbers[i as usize];
+        let wrong = if state.num_errors[i as usize] != 0 { ", wrong" } else { "" };
+        board.heading(w * h + i, (at.0, at.1, tile, tile), format!("{what} {n}: {clue} of track{wrong}"));
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Train Tracks", State, DrawState, Ui, describe);
+
 crate::export_game!(tracks, Tracks);
 
 #[cfg(test)]

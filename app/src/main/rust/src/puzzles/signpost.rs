@@ -2655,6 +2655,73 @@ fn scan_cut(mv: &[u8]) -> Option<(u8, i32, i32)> {
     Some((c, sx, sy))
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{phrase, OFF};
+    const WAYS: [&str; 8] =
+        ["up", "up and right", "right", "down and right", "down", "down and left", "left", "up and left"];
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    let place = |i: i32| format!("row {} column {}", i / w + 1, i % w + 1);
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let num = state.nums[i];
+            let fixed = state.flags[i] & FLAG_IMMUTABLE != 0;
+            let last = num == state.n && fixed;
+            let text = phrase(&[
+                &if num == 0 { String::from("no number") } else { tile_text(state.n, num) },
+                if fixed { "fixed" } else { "" },
+                &if last { String::from("the end") } else { format!("points {}", WAYS[state.dirs[i] as usize]) },
+                &if state.next[i] >= 0 { format!("goes on to {}", place(state.next[i])) } else { String::new() },
+                &if state.prev[i] >= 0 { format!("comes from {}", place(state.prev[i])) } else { String::new() },
+                if state.flags[i] & FLAG_ERROR != 0 { "wrong" } else { "" },
+            ]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);
+            let middle = item.middle();
+            let drag = |button: i32, to: (i32, i32)| {
+                alloc::vec![
+                    (middle.0, middle.1, button),
+                    (to.0, to.1, button + ffi::LEFT_DRAG - ffi::LEFT_BUTTON),
+                    (to.0, to.1, button + ffi::LEFT_RELEASE - ffi::LEFT_BUTTON),
+                ]
+            };
+            // A link between two numbers that follow one another comes
+            // straight back, so cutting is offered only where it holds.
+            let cut_holds = |c: char| {
+                <Signpost as Game>::execute_move(state, format!("{c}{x},{y}").as_bytes())
+                    .is_some_and(|cut| cut.next[i] != state.next[i] || cut.prev[i] != state.prev[i])
+            };
+            if state.next[i] >= 0 {
+                if cut_holds('C') {
+                    item.action("Cut the link onward", drag(ffi::LEFT_BUTTON, OFF));
+                }
+            } else if !last {
+                // Every square the arrow points at that it may go on to.
+                let d = state.dirs[i] as usize;
+                let (mut tx, mut ty) = (x + DXS[d], y + DYS[d]);
+                while state.ingrid(tx, ty) {
+                    if state.prev[(ty * w + tx) as usize] < 0 && state.isvalidmove(false, x, y, tx, ty) {
+                        let to = (ds.coord(tx) + ts / 2, ds.coord(ty) + ts / 2);
+                        item.action(format!("Link to {}", place(ty * w + tx)), drag(ffi::LEFT_BUTTON, to));
+                    }
+                    tx += DXS[d];
+                    ty += DYS[d];
+                }
+            }
+            if state.prev[i] >= 0 && cut_holds('X') {
+                item.action("Cut the link back", drag(ffi::RIGHT_BUTTON, OFF));
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Signpost", State, DrawState, Ui, describe);
+
 crate::export_game!(signpost, Signpost);
 
 #[cfg(test)]
