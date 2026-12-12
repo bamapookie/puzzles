@@ -2721,6 +2721,91 @@ impl Game for Loopy {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::click;
+    let g = &state.grid;
+    for face in 0..g.num_faces() {
+        let (cx, cy) = g.incentre(face);
+        // Each side by where it lies from the middle of the face, or by
+        // number round the face where two would have the same name.
+        let mut names: Vec<String> = g
+            .face_edges(face)
+            .iter()
+            .map(|&e| {
+                let e = g.edges[e as usize];
+                let (a, b) = (g.dot_xy(e.dot1 as usize), g.dot_xy(e.dot2 as usize));
+                let (dx, dy) = ((a.0 + b.0) / 2 - cx, (a.1 + b.1) / 2 - cy);
+                let across = if dx < 0 { "left" } else { "right" };
+                let up = if dy < 0 { "top" } else { "bottom" };
+                if dy.abs() * 5 < dx.abs() * 2 {
+                    String::from(across)
+                } else if dx.abs() * 5 < dy.abs() * 2 {
+                    String::from(up)
+                } else {
+                    format!("{up} {across}")
+                }
+            })
+            .collect();
+        if (0..names.len()).any(|i| names[..i].contains(&names[i])) {
+            names = (1..=names.len()).map(|n| format!("side {n}")).collect();
+        }
+
+        let clue = state.clues[face];
+        let (mut yes, mut open) = (0, 0);
+        let mut text = if clue < 0 { String::from("no number") } else { format!("{clue}") };
+        for (&e, name) in g.face_edges(face).iter().zip(&names) {
+            let what = match state.lines[e as usize] {
+                LINE_YES => {
+                    yes += 1;
+                    if state.line_errors[e as usize] {
+                        "line, wrong"
+                    } else {
+                        "line"
+                    }
+                }
+                LINE_NO => "ruled out",
+                _ => {
+                    open += 1;
+                    "open"
+                }
+            };
+            text.push_str(&format!(", {name} {what}"));
+        }
+        if clue >= 0 && (yes > clue as i32 || yes + open < clue as i32) {
+            text.push_str(", number wrong");
+        }
+
+        // The face's place on the screen: the box round its corners.
+        let corners = g.face_dots(face).iter().map(|&d| {
+            let (x, y) = g.dot_xy(d as usize);
+            ds.grid_to_screen(g, x, y)
+        });
+        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for (x, y) in corners {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        let item = board.thing(face as i32, (x0, y0, x1 - x0, y1 - y0), text);
+        for (&e, name) in g.face_edges(face).iter().zip(&names) {
+            let edge = g.edges[e as usize];
+            let (a, b) = (g.dot_xy(edge.dot1 as usize), g.dot_xy(edge.dot2 as usize));
+            let at = ds.grid_to_screen(g, (a.0 + b.0) / 2, (a.1 + b.1) / 2);
+            // (One button goes round all three.)
+            let name = match state.lines[e as usize] {
+                LINE_UNKNOWN => format!("Draw the {name} line"),
+                LINE_YES => format!("Rule out the {name} line"),
+                _ => format!("Open the {name} line again"),
+            };
+            item.action(name, click(at, ffi::LEFT_BUTTON).to_vec());
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Loopy", State, DrawState, Ui, describe);
+
 mod export {
     crate::export_game!(loopy, super::Loopy);
 }

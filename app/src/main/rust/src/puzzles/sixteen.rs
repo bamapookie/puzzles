@@ -909,6 +909,35 @@ impl Game for Sixteen {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for i in 0..state.n {
+        let (x, y) = (i % w, i / w);
+        // A touch on a tile does nothing: the arrows round the edge slide
+        // a whole row or column, which goes round at the ends.
+        board.square(y, x, (ds.coord(x), ds.coord(y)), ts, format!("tile {}", state.tiles[i as usize]));
+    }
+    let mut arrow = |id: i32, x: i32, y: i32, text: String| {
+        board.thing(w * h + id, (ds.coord(x), ds.coord(y), ts, ts), text);
+    };
+    for y in 0..h {
+        arrow(y, -1, y, format!("slide row {} left", y + 1));
+        arrow(h + y, w, y, format!("slide row {} right", y + 1));
+    }
+    for x in 0..w {
+        arrow(2 * h + x, x, -1, format!("slide column {} up", x + 1));
+        arrow(2 * h + w + x, x, h, format!("slide column {} down", x + 1));
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Sixteen", State, DrawState, Ui, describe);
+
 crate::export_game!(sixteen, Sixteen);
 
 #[cfg(test)]

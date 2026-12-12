@@ -1364,6 +1364,66 @@ impl Game for Netslide {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+/// A tile's wires in words: "wires up, right and down", "end, wire left".
+fn wires_in_words(tile: u8) -> String {
+    let ways: Vec<&str> = [(U, "up"), (R, "right"), (D, "down"), (L, "left")]
+        .iter()
+        .filter(|w| tile & w.0 != 0)
+        .map(|w| w.1)
+        .collect();
+    match ways.len() {
+        0 => String::from("blank"),
+        1 => format!("end, wire {}", ways[0]),
+        2 if tile & (U | D) == (U | D) || tile & (L | R) == (L | R) => {
+            format!("straight, wires {} and {}", ways[0], ways[1])
+        }
+        2 => format!("corner, wires {} and {}", ways[0], ways[1]),
+        3 => format!("T piece, wires {}, {} and {}", ways[0], ways[1], ways[2]),
+        _ => String::from("cross, wires every way"),
+    }
+}
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    let (w, h) = (state.width, state.height);
+    let ts = ds.tilesize;
+    let place = |x: i32, y: i32| (ds.border() + TILE_BORDER + x * ts, ds.border() + TILE_BORDER + y * ts);
+    board.grid(h, w);
+    let active = compute_active(state, -1, -1);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            // A touch on a tile does nothing: the arrows round the edge
+            // slide a whole row or column, which goes round at the ends.
+            let text = phrase(&[
+                &wires_in_words(state.tiles[i]),
+                if x == state.cx && y == state.cy { "source of power, fixed" } else { "" },
+                if active[i] != 0 { "powered" } else { "not powered" },
+            ]);
+            board.square(y, x, place(x, y), ts, text);
+        }
+    }
+    let mut arrow = |id: i32, x: i32, y: i32, text: String| {
+        let (px, py) = place(x, y);
+        board.thing(w * h + id, (px, py, ts, ts), text);
+    };
+    // The row and the column through the source stay where they are.
+    for y in (0..h).filter(|&y| y != state.cy) {
+        arrow(y, -1, y, format!("slide row {} right", y + 1));
+        arrow(h + y, w, y, format!("slide row {} left", y + 1));
+    }
+    for x in (0..w).filter(|&x| x != state.cx) {
+        arrow(2 * h + x, x, -1, format!("slide column {} down", x + 1));
+        arrow(2 * h + w + x, x, h, format!("slide column {} up", x + 1));
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Netslide", State, DrawState, Ui, describe);
+
 crate::export_game!(netslide, Netslide);
 
 #[cfg(test)]

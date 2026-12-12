@@ -2220,6 +2220,109 @@ fn draw_pencils(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, pencil: i32) {
     dr.update(dx - ts / 4 + 2, dy - ts / 4 + 2, ts / 2 - 3, ts / 2 - 3);
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe_board(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, entry_moves, phrase};
+    let common = &state.common;
+    let (w, h) = (common.params.w, common.params.h);
+    let ts = ds.tilesize;
+    let border = ts / 4;
+    let place = |gx: i32, gy: i32| (border + 1 + gx * ts, border + 2 + (gy + 1) * ts);
+    board.grid(h, w);
+    const KINDS: [(i32, &str, u8); 3] =
+        [(GHOST, "ghost", b'G'), (VAMPIRE, "vampire", b'V'), (ZOMBIE, "zombie", b'Z')];
+    let values: Vec<(String, i32)> = KINDS.iter().map(|k| (String::from(k.1), k.2 as i32)).collect();
+    for gy in 1..=h {
+        for gx in 1..=w {
+            let at = (gx + gy * (w + 2)) as usize;
+            let xi = common.xinfo[at];
+            if xi < 0 {
+                let lean = if common.grid[at] == CELL_MIRROR_L {
+                    "top left to bottom right"
+                } else {
+                    "bottom left to top right"
+                };
+                board.square(gy - 1, gx - 1, place(gx, gy), ts, format!("mirror, {lean}"));
+                continue;
+            }
+            let xi = xi as usize;
+            let (guess, fixed) = (state.guess[xi], common.fixed[xi]);
+            let monster = KINDS.iter().find(|k| k.0 == guess).map(|k| k.1);
+            let contents = match (monster, fixed) {
+                (None, _) => String::from("empty"),
+                (Some(m), true) => format!("given {m}"),
+                (Some(m), false) => String::from(m),
+            };
+            let noted: Vec<&str> = if monster.is_none() {
+                KINDS.iter().filter(|k| state.pencils[xi] as i32 & k.0 != 0).map(|k| k.1).collect()
+            } else {
+                Vec::new()
+            };
+            let notes = if noted.is_empty() { String::new() } else { format!("notes {}", noted.join(", ")) };
+            let selected = match (ui.hshow && ui.hx == gx && ui.hy == gy, ui.hpencil) {
+                (false, _) => "",
+                (true, false) => "selected",
+                (true, true) => "selected for notes",
+            };
+            let wrong = if state.cell_errors.get(at).copied().unwrap_or(false) { "conflict" } else { "" };
+            let text = phrase(&[&contents, &notes, selected, wrong]);
+            let item = board.square(gy - 1, gx - 1, place(gx, gy), ts, text);
+            if !fixed {
+                entry_moves(item, &values, monster.is_some(), !noted.is_empty());
+            }
+        }
+    }
+    // The numbers round the edge: how many monsters are seen from there.
+    for gy in 0..=h + 1 {
+        for gx in 0..=w + 1 {
+            if !is_clue(common, gx, gy) {
+                continue;
+            }
+            let idx = clue_index(common, gx, gy);
+            let n = common.grid[(gx + gy * (w + 2)) as usize];
+            let (side, line) = if gy == 0 {
+                ("top", format!("column {gx}"))
+            } else if gy == h + 1 {
+                ("bottom", format!("column {gx}"))
+            } else if gx == 0 {
+                ("left", format!("row {gy}"))
+            } else {
+                ("right", format!("row {gy}"))
+            };
+            let done = state.hints_done.get(idx as usize).copied().unwrap_or(false);
+            let text = phrase(&[
+                &format!("{side} clue {n}, {line}"),
+                if done { "ticked off" } else { "" },
+                if state.hint_errors.get(idx as usize).copied().unwrap_or(false) { "wrong" } else { "" },
+            ]);
+            let (x, y) = place(gx, gy);
+            let item = board.heading(w * h + idx, (x, y, ts, ts), text);
+            let middle = item.middle();
+            item.action(if done { "Untick" } else { "Tick off" }, click(middle, ffi::LEFT_BUTTON).to_vec());
+        }
+    }
+    // How many of each there are in all, above the grid.
+    if ds.counts_zombie_x2 > ds.counts_ghost_x1 && ds.counts_y2 > ds.counts_y1 {
+        let nums = common.nums();
+        let text = phrase(&[
+            &format!("in all: ghosts {}, vampires {}, zombies {}", nums[0], nums[1], nums[2]),
+            if state.count_errors.contains(&true) { "too many of one kind" } else { "" },
+        ]);
+        let rect = (
+            ds.counts_ghost_x1,
+            ds.counts_y1,
+            ds.counts_zombie_x2 - ds.counts_ghost_x1,
+            ds.counts_y2 - ds.counts_y1,
+        );
+        board.heading(w * h + 2 * (w + h), rect, text);
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Undead", State, DrawState, Ui, describe_board);
+
 crate::export_game!(undead, Undead);
 
 #[cfg(test)]

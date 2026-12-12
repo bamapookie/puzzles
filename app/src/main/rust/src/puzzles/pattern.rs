@@ -1491,6 +1491,64 @@ fn draw_numbers(dr: &mut Drawing, ds: &DrawState, state: &State, i: usize, colou
     dr.update(rx, ry, rw, rh);
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, three_way};
+    let c = &*state.common;
+    let (w, h) = (c.w as i32, c.h as i32);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let v = state.grid[i];
+            let colour = match v {
+                GRID_FULL => "black",
+                GRID_EMPTY => "white",
+                _ => "unknown",
+            };
+            let given = c.immutable[i];
+            let text = if given { format!("given {colour}") } else { String::from(colour) };
+            let item = board.square(y, x, (to_coord(ts, w, x), to_coord(ts, h, y)), ts, text);
+            if given {
+                continue;
+            }
+            // The left button goes from unknown to black to white and
+            // round again, the right button the other way, and the
+            // middle one straight to unknown.
+            match v {
+                GRID_FULL => three_way(item, 1, "black", "white", false),
+                GRID_EMPTY => three_way(item, 2, "black", "white", false),
+                _ => three_way(item, 0, "black", "white", false),
+            }
+            if v != GRID_UNKNOWN {
+                let middle = item.middle();
+                item.actions.retain(|a| a.name != "Unmark");
+                item.action("Unmark", click(middle, ffi::MIDDLE_BUTTON).to_vec());
+            }
+        }
+    }
+    // The runs of black in each column, then in each row.
+    for i in 0..(w + h) as usize {
+        let runs: Vec<String> = c.clues.line(i).iter().map(|n| format!("{n}")).collect();
+        let runs = if runs.is_empty() { String::from("none") } else { runs.join(" ") };
+        let (rect, text) = if i < c.w {
+            let rect = (to_coord(ts, w, i as i32), 0, ts, border(ts) + tlborder(h) * ts);
+            (rect, format!("column {}, runs of {runs}", i + 1))
+        } else {
+            let row = (i - c.w) as i32;
+            let rect = (0, to_coord(ts, h, row), border(ts) + tlborder(w) * ts, ts);
+            (rect, format!("row {}, runs of {runs}", row + 1))
+        };
+        board.heading(w * h + i as i32, rect, text);
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Pattern", State, DrawState, Ui, describe);
+
 crate::export_game!(pattern, Pattern);
 
 #[cfg(test)]

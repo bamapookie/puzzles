@@ -110,6 +110,38 @@ state changed, status text changed, puzzle completed) are collected as bit flags
 The Primary/Secondary switch in the control bar swaps which button a plain tap sends, for puzzles
 where the secondary action is the common one. The choice is remembered per puzzle.
 
+## Screen readers
+
+The board is one custom view, so on its own it is a blank to TalkBack. What a screen reader is told
+comes from the engine: a puzzle may have a `describe` function (`describe.rs`, and the foot of the
+puzzle's own file), which lists the things on its board for the position in play. Each has a
+rectangle in the puzzle's pixels, the words to read (contents first, then notes, clue, state and
+error), its row and column if the board is a grid, and the moves it offers beyond a touch, each a
+name and the input events that carry it out ("Enter 4" is a click off the board, a click on the
+square and the key). It goes to the app as text, like the presets and keys, clipped to what is on
+the screen so that a huge board costs no more than a small one.
+
+`BoardAccessibility` (an `ExploreByTouchHelper`) makes a virtual node of each thing and knows nothing
+about any one puzzle. A double tap is a touch on the thing and a double tap and hold is a long
+press, sent exactly as a finger's would be; the named moves are custom actions. A grid is marked up
+as a table, so TalkBack gives rows and columns itself. `PuzzleView` takes the board afresh a moment
+after anything is drawn or moved, only while an accessibility service is running, and announces
+what changed: the words of up to three things, or a count. The status line is a live region. All
+forty puzzles have a `describe`; a puzzle without one would be a single node that reads its name
+and status and offers "Read board", the engine's text form.
+
+What a thing is depends on the puzzle. Most are the squares of a grid, with clues round the edge
+as headings. Loopy has a thing for each face, with a move for each of its sides, named by where
+the side lies; Bridges one for each island and Map one for each region; Untangle one for each
+point, which can be moved a step or in among the points it is joined to; Guess the pegs of each
+row and the result beside it. Where a move has an outcome that sight would give (where the ball
+stops in Inertia), the name of the move says it. A move is offered only where the puzzle would
+take it.
+
+One test in `frontend.rs` plays every puzzle that describes its board through its own named moves
+and checks that each does what its name says. `AccessibilityTest` reads the real accessibility tree
+on the emulator. How it sounds has to be judged by a person with TalkBack on.
+
 ## State and persistence
 
 - `GameSession` holds the open puzzle for the life of the activity. The activity handles

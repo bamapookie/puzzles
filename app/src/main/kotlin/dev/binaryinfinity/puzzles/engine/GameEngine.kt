@@ -219,6 +219,15 @@ class GameEngine private constructor(private var handle: Long) : AutoCloseable {
     fun seed(): String? = NativeBridge.seed(h)
     fun text(): String? = NativeBridge.text(h)
     fun cursor(): IntArray? = NativeBridge.cursor(h)
+
+    /**
+     * The board as a screen reader is told of it, or null if this puzzle
+     * does not describe its board. Things wholly outside the rectangle
+     * given (in the puzzle's pixels) are left out; a width or height of 0
+     * asks for everything.
+     */
+    fun describe(x: Int = 0, y: Int = 0, width: Int = 0, height: Int = 0): BoardDescription? =
+        NativeBridge.describe(h, x, y, width, height)?.let(BoardDescription::parse)
     fun setCursorVisible(visible: Boolean) = NativeBridge.setCursorVisible(h, visible)
     fun keyLabel(button: Int): String? = NativeBridge.keyLabel(h, button)
 

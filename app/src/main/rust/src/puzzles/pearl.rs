@@ -2662,6 +2662,58 @@ impl Game for Pearl {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.shared.w, state.shared.h);
+    let lay = Layout { halfsz: ds.halfsz, style: ui.gui_style };
+    let tile = lay.tile();
+    const WAYS: [(u32, &str); 4] = [(U, "up"), (R, "right"), (D, "down"), (L, "left")];
+    let ways = |dirs: u32| -> String {
+        let named: Vec<&str> = WAYS.iter().filter(|w| dirs & w.0 != 0).map(|w| w.1).collect();
+        named.join(" and ")
+    };
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let lines = state.lines[i] as u32 & (L | R | U | D);
+            let marks = state.marks[i] as u32 & (L | R | U | D);
+            let text = phrase(&[
+                match state.shared.clues[i] {
+                    CORNER => "black pearl",
+                    STRAIGHT => "white pearl",
+                    _ => "square",
+                },
+                &if lines != 0 { format!("line {}", ways(lines)) } else { String::from("no line") },
+                &if marks != 0 { format!("barred {}", ways(marks)) } else { String::new() },
+                if state.errors[i] != 0 { "wrong" } else { "" },
+            ]);
+            let item = board.square(y, x, (lay.coord(x), lay.coord(y)), tile, text);
+            let middle = item.middle();
+            for (d, name) in WAYS {
+                if !state.ingrid(x + dx(d), y + dy(d))
+                    || matches!(mark_in_direction(state, x, y, d, true), Move::UiUpdate)
+                {
+                    continue;
+                }
+                let at = (middle.0 + dx(d) * tile / 3, middle.1 + dy(d) * tile / 3);
+                let name = if lines & d != 0 {
+                    format!("Erase the line {name}")
+                } else {
+                    format!("Draw a line {name}")
+                };
+                item.action(name, click(at, ffi::LEFT_BUTTON).to_vec());
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Pearl", State, DrawState, Ui, describe);
+
 crate::export_game!(pearl, Pearl);
 
 #[cfg(test)]

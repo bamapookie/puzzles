@@ -1912,6 +1912,52 @@ fn draw_grid(dr: &mut Drawing, ds: &mut DrawState, state: &State, ui: &Ui, flash
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.par.w, state.par.h);
+    let ts = ds.tilesize;
+    let most = if w == 2 && h == 2 { 3 } else { w.max(h).min(9) };
+    board.grid(h, w);
+    for i in 0..(w * h) as usize {
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        let n = state.board[i];
+        let given = state.clues[i] != 0;
+        let contents = match (n, given) {
+            (0, _) => String::from("empty"),
+            (_, true) => format!("given {n}"),
+            (_, false) => format!("{n}"),
+        };
+        let selected = ui.sel.as_ref().is_some_and(|sel| sel[i]);
+        // How its region stands is what was last drawn.
+        let drawn = ds.flags.get(i).copied().unwrap_or(0);
+        let text = phrase(&[
+            &contents,
+            if selected { "selected" } else { "" },
+            if drawn & CORRECT_BG != 0 { "region complete" } else { "" },
+            if drawn & ERROR_BG != 0 { "region too large" } else { "" },
+        ]);
+        let item = board.square(y, x, (ds.border() + x * ts, ds.border() + y * ts), ts, text);
+        if given {
+            continue;
+        }
+        // A click selects the square alone, and the key fills it.
+        let middle = item.middle();
+        let typed = |key: i32| [click(middle, ffi::LEFT_BUTTON).as_slice(), &[(-1, -1, key)]].concat();
+        for k in 1..=most {
+            item.action(format!("Enter {k}"), typed(b'0' as i32 + k));
+        }
+        if n != 0 {
+            item.action("Clear", typed(8));
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Filling", State, DrawState, Ui, describe);
+
 crate::export_game!(filling, Filling);
 
 #[cfg(test)]
