@@ -1389,44 +1389,139 @@ crate::export_game!(blackbox, BlackBox);
 
 use crate::celebrate as party;
 
-/// How long the beam takes to cross the box.
-const SCENE_SCAN: f32 = 2.4;
+/// How long one laser takes to be drawn, and the longest the whole
+/// show of them runs.
+const SCENE_BEAM: f32 = 0.6;
+const SCENE_SHOW: f32 = 4.5;
 
-fn scene_length(_state: &State) -> f32 {
-    SCENE_SCAN + 1.0
+/// What a laser fired from the edge does, as the celebration draws it.
+struct Beam {
+    /// The squares it passes through, the one it is fired from first.
+    squares: Vec<(i32, i32)>,
+    /// Whether it ends on a ball (and not back out at the edge).
+    hit: bool,
 }
 
-/// One last beam sweeps the opened box from left to right, and each ball
-/// it passes is marked right with a twinkle and a shower of sparks.
+impl State {
+    /// The way of the laser fired from `entry`: the same walk as
+    /// `fire_laser_internal`, keeping the squares.
+    fn beam(&self, entry: i32) -> Beam {
+        let (mut x, mut y, mut direction) = self.range2grid(entry).expect("a laser");
+        let mut squares = vec![(x, y)];
+        let ahead = |x: i32, y: i32, direction: i32| {
+            let (mut ax, mut ay) = (x, y);
+            offset(&mut ax, &mut ay, direction);
+            (ax, ay)
+        };
+        if self.isball(x, y, direction, Look::Forward) {
+            squares.push(ahead(x, y, direction));
+            return Beam { squares, hit: true };
+        }
+        if self.isball(x, y, direction, Look::Left) || self.isball(x, y, direction, Look::Right) {
+            // Turned back before it is in: a nudge in and out again.
+            return Beam { squares, hit: false };
+        }
+        offset(&mut x, &mut y, direction);
+        loop {
+            squares.push((x, y));
+            if self.grid2range(x, y).is_some() {
+                return Beam { squares, hit: false };
+            }
+            if self.isball(x, y, direction, Look::Forward) {
+                squares.push(ahead(x, y, direction));
+                return Beam { squares, hit: true };
+            }
+            if self.isball(x, y, direction, Look::Left) {
+                direction = (direction + 1) % 4;
+                continue;
+            }
+            if self.isball(x, y, direction, Look::Right) {
+                direction = (direction + 3) % 4;
+                continue;
+            }
+            offset(&mut x, &mut y, direction);
+        }
+    }
+
+    /// Every laser worth showing, each way through the box once: a laser
+    /// that comes out elsewhere is the same line as the one fired back
+    /// from there.
+    fn beams(&self) -> Vec<Beam> {
+        (0..self.nlasers)
+            .filter(|&entry| match self.laser_exit(entry) {
+                LASER_HIT | LASER_REFLECT => true,
+                exit => exit as i32 > entry,
+            })
+            .map(|entry| self.beam(entry))
+            .collect()
+    }
+}
+
+/// The gap between one laser starting and the next.
+fn scene_gap(beams: usize) -> f32 {
+    if beams < 2 {
+        0.0
+    } else {
+        (SCENE_BEAM * 0.6).min((SCENE_SHOW - SCENE_BEAM) / (beams - 1) as f32)
+    }
+}
+
+fn scene_length(state: &State) -> f32 {
+    let beams = state.beams().len();
+    scene_gap(beams) * beams.saturating_sub(1) as f32 + SCENE_BEAM + 1.2
+}
+
+/// The balls are marked right, and then every laser that makes the
+/// puzzle is fired in turn round the box and stays drawn: straight
+/// through, bent round the balls, turned back, or ending on a ball.
 fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
     let ts = ds.tilesize;
     let (w, h) = (state.w, state.h);
     if ts < 4 || w < 1 {
         return;
     }
-    let (left, right) = (ds.todraw(1) as f32, ds.todraw(w + 1) as f32);
-    let (top, bottom) = (ds.todraw(1) as f32, ds.todraw(h + 1) as f32);
-    let p = party::phase(t, 0.0, SCENE_SCAN);
-    let beam = left + (right - left) * p;
+    let middle =
+        |(x, y): (i32, i32)| (ds.todraw(x) as f32 + ts as f32 / 2.0, ds.todraw(y) as f32 + ts as f32 / 2.0);
     for y in 1..=h {
         for x in 1..=w {
-            if state.at(x, y) & BALL_CORRECT == 0 {
-                continue;
+            if state.at(x, y) & BALL_CORRECT != 0 {
+                party::mark(dr, ds.todraw(x), ds.todraw(y), ts, t, true);
             }
-            let middle = ds.todraw(x) as f32 + ts as f32 / 2.0;
-            if beam < middle {
-                continue;
-            }
-            let since = t - SCENE_SCAN * (middle - left) / (right - left);
-            party::mark(dr, ds.todraw(x), ds.todraw(y), ts, since, true);
-            let cy = ds.todraw(y) as f32 + ts as f32 / 2.0;
-            party::burst(dr, middle, cy, ts as f32 * 1.1, since / 0.7, 8, (y * w + x) as u32, party::GOLD);
         }
     }
-    if p < 1.0 {
-        let thick = (ts as f32 / 8.0).max(2.0);
-        dr.thick_line(thick * 2.0, beam, top, beam, bottom, party::GOLD);
-        dr.thick_line(thick * 0.7, beam, top, beam, bottom, party::WHITE);
+    let beams = state.beams();
+    let gap = scene_gap(beams.len());
+    let thick = (ts as f32 / 9.0).max(2.0);
+    for (i, beam) in beams.iter().enumerate() {
+        let since = t - gap * i as f32;
+        if since <= 0.0 {
+            continue;
+        }
+        let colour = party::BRIGHT[i % party::BRIGHT.len()];
+        let p = party::phase(since, 0.0, SCENE_BEAM);
+        let from = middle(beam.squares[0]);
+        if beam.squares.len() < 2 {
+            // Turned back at the edge.
+            party::glint(dr, from.0, from.1, ts as f32 * 0.7, since / SCENE_BEAM, colour);
+            dr.circle(from.0 as i32, from.1 as i32, (thick * 1.2) as i32, colour, colour);
+            continue;
+        }
+        let mut points: Vec<(f32, f32)> = beam.squares.iter().map(|&s| middle(s)).collect();
+        if beam.hit {
+            // It stops at the edge of the ball's square.
+            let n = points.len();
+            let (a, b) = (points[n - 2], points[n - 1]);
+            points[n - 1] = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        }
+        let path = party::Path::new(points);
+        let reach = path.total() * p;
+        path.trace(dr, 0.0, reach, 0.0, thick, colour);
+        let (hx, hy, _) = path.place(reach);
+        if p < 1.0 {
+            dr.circle(hx as i32, hy as i32, (thick * 1.3) as i32, party::WHITE, party::WHITE);
+        } else if beam.hit {
+            party::burst(dr, hx, hy, ts as f32 * 0.8, (since - SCENE_BEAM) / 0.6, 6, i as u32, colour);
+        }
     }
     dr.update(0, 0, (w + 3) * ts, (h + 3) * ts);
 }

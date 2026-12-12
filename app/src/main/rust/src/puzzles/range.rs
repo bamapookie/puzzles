@@ -1321,31 +1321,87 @@ fn draw_cell(dr: &mut Drawing, ts: i32, r: i32, c: i32, cell: DrawCell) {
 crate::export_game!(range, Range);
 
 // ----------------------------------------------------------------------
-// The celebration (the app's own; see `celebrate`): every white square
-// is marked in the victory colour, in a wave from the top left corner,
-// and the numbered ones sparkle.
+// The celebration (the app's own; see `celebrate`): each number in turn
+// shows that it is met. Its square is ringed and the squares it can see,
+// up, down, left and right as far as the first black one, light up one
+// by one outwards from it: as many, with itself, as the number says.
 
 use crate::celebrate as party;
 
-const SCENE_SWEEP: f32 = 2.2;
+/// How long one number holds the board, and the longest all of them take.
+const SCENE_EACH: f32 = 0.9;
+const SCENE_SHOW: f32 = 6.0;
 
-fn scene_length(_state: &State) -> f32 {
-    SCENE_SWEEP + 0.8
+/// The numbered squares, in reading order.
+fn scene_clues(state: &State) -> Vec<(i32, i32)> {
+    let w = state.w;
+    (0..state.w * state.h).filter(|&i| state.grid[i as usize] > 0).map(|i| (i % w, i / w)).collect()
+}
+
+/// The gap between one number's turn and the next.
+fn scene_gap(clues: usize) -> f32 {
+    if clues < 2 {
+        0.0
+    } else {
+        (SCENE_EACH * 0.8).min((SCENE_SHOW - SCENE_EACH) / (clues - 1) as f32)
+    }
+}
+
+fn scene_length(state: &State) -> f32 {
+    let clues = scene_clues(state).len();
+    scene_gap(clues) * clues.saturating_sub(1) as f32 + SCENE_EACH + 1.0
 }
 
 fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
     let ts = ds.tilesize;
     let (w, h) = (state.w, state.h);
-    let far = (w + h).max(1) as f32;
-    for y in 0..h {
-        for x in 0..w {
-            let v = state.grid[(y * w + x) as usize];
-            if v == BLACK {
-                continue;
-            }
-            let since = t - SCENE_SWEEP * (x + y) as f32 / far;
-            party::mark(dr, ts / 2 + x * ts, ts / 2 + y * ts, ts, since, v > 0);
+    if ts < 6 {
+        return;
+    }
+    let clues = scene_clues(state);
+    let gap = scene_gap(clues.len());
+    let corner = |x: i32, y: i32| (ts / 2 + x * ts, ts / 2 + y * ts);
+    for (i, &(x, y)) in clues.iter().enumerate() {
+        let since = t - gap * i as f32;
+        if since <= 0.0 {
+            continue;
         }
+        let (left, top) = corner(x, y);
+        // Its own turn: the squares it sees, lit outwards from it, until
+        // the next number's turn is well under way.
+        let showing = since < SCENE_EACH || i + 1 == clues.len();
+        if showing {
+            let inset = (ts / 7).max(1);
+            let step = (SCENE_EACH * 0.6 / state.grid[(y * w + x) as usize].max(1) as f32).min(0.12);
+            for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+                let (mut sx, mut sy, mut n) = (x + dx, y + dy, 1);
+                while sx >= 0 && sx < w && sy >= 0 && sy < h && state.grid[(sy * w + sx) as usize] != BLACK {
+                    if since >= step * n as f32 {
+                        let (l, tp) = corner(sx, sy);
+                        // A bar along the line of sight, so the four
+                        // arms read as lines from the number.
+                        let (bw, bh) =
+                            if dx != 0 { (ts, ts - 2 * inset * 2) } else { (ts - 2 * inset * 2, ts) };
+                        dr.round_rect(l + (ts - bw) / 2, tp + (ts - bh) / 2, bw, bh, ts / 8, party::TINT);
+                    }
+                    sx += dx;
+                    sy += dy;
+                    n += 1;
+                }
+            }
+            dr.round_rect(left + inset, top + inset, ts - 2 * inset, ts - 2 * inset, ts / 8, party::TINT);
+            dr.text(
+                left + ts / 2,
+                top + ts / 2,
+                ffi::FONT_VARIABLE,
+                ts / 2,
+                ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
+                party::INK,
+                &format!("{}", state.grid[(y * w + x) as usize]),
+            );
+        }
+        // And it stays ringed as met.
+        party::mark(dr, left, top, ts, since, true);
     }
     dr.update(0, 0, (w + 1) * ts, (h + 1) * ts);
 }

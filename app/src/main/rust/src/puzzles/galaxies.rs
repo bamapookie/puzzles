@@ -2688,16 +2688,28 @@ const PRESETS: [Params; 6] = [
 crate::export_game!(galaxies, Galaxies);
 
 // ----------------------------------------------------------------------
-// The celebration (the app's own; see `celebrate`): the galaxies are
-// charted. In a wave from the top left corner the borders between them
-// turn the victory colour, and each centre sparkles as it is reached.
+// The celebration (the app's own; see `celebrate`): each galaxy in turn
+// fills with the victory tint from its centre outwards, so that the two
+// halves are seen to grow as mirror images of one another, and the
+// centre sparkles when it is full.
 
 use crate::celebrate as party;
 
-const SCENE_CHARTING: f32 = 2.4;
+/// How long one galaxy takes to fill, and the longest all of them take.
+const SCENE_FILL: f32 = 0.7;
+const SCENE_SHOW: f32 = 4.5;
 
-fn scene_length(_state: &State) -> f32 {
-    SCENE_CHARTING + 0.8
+/// The gap between one galaxy starting to fill and the next.
+fn scene_gap(count: usize) -> f32 {
+    if count < 2 {
+        0.0
+    } else {
+        (SCENE_FILL * 0.6).min((SCENE_SHOW - SCENE_FILL) / (count - 1) as f32)
+    }
+}
+
+fn scene_length(state: &State) -> f32 {
+    scene_gap(state.dots.len()) * state.dots.len().saturating_sub(1) as f32 + SCENE_FILL + 1.2
 }
 
 fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
@@ -2705,46 +2717,71 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32)
     if ts < 6 {
         return;
     }
-    // A wave from the top left corner: each tile's borders turn as it
-    // passes, and each dot sparkles.
-    let far = (state.sx + state.sy).max(1) as f32;
-    let turn = |gx: i32, gy: i32| SCENE_CHARTING * (gx + gy) as f32 / far;
-    let line = (ts / 10).max(2);
+    let (w, h) = (state.w, state.h);
     // A side of a tile is a border if it has an edge drawn on it or is
     // the edge of the board.
     let fenced = |x: i32, y: i32| {
         x <= 0 || y <= 0 || x >= state.sx - 1 || y >= state.sy - 1 || state.sp(x, y).flags & F_EDGE_SET != 0
     };
-    for ty in 0..state.h {
-        for tx in 0..state.w {
-            let (gx, gy) = (2 * tx + 1, 2 * ty + 1);
-            if t < turn(gx, gy) {
-                continue;
-            }
-            let (x, y) = (ds.coord(tx), ds.coord(ty));
-            let half = line / 2;
-            if fenced(gx, gy - 1) {
-                dr.rect(x - half, y - half, ts + line, line, party::VICTORY);
-            }
-            if fenced(gx, gy + 1) {
-                dr.rect(x - half, y + ts - half, ts + line, line, party::VICTORY);
-            }
-            if fenced(gx - 1, gy) {
-                dr.rect(x - half, y - half, line, ts + line, party::VICTORY);
-            }
-            if fenced(gx + 1, gy) {
-                dr.rect(x + ts - half, y - half, line, ts + line, party::VICTORY);
+    let gap = scene_gap(state.dots.len());
+    let mut taken = vec![false; (w * h) as usize];
+    for (i, &dot) in state.dots.iter().enumerate() {
+        let (gx, gy) = state.xy(dot);
+        // The galaxy: the tiles reached from those the dot is on without
+        // crossing a border.
+        let across = |g: i32| if g % 2 == 1 { (g - 1) / 2..(g - 1) / 2 + 1 } else { g / 2 - 1..g / 2 + 1 };
+        let mut tiles: Vec<(i32, i32)> = Vec::new();
+        for ty in across(gy) {
+            for tx in across(gx) {
+                if tx >= 0 && tx < w && ty >= 0 && ty < h && !taken[(ty * w + tx) as usize] {
+                    taken[(ty * w + tx) as usize] = true;
+                    tiles.push((tx, ty));
+                }
             }
         }
+        let mut next = 0;
+        while next < tiles.len() {
+            let (tx, ty) = tiles[next];
+            next += 1;
+            for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+                let (nx, ny) = (tx + dx, ty + dy);
+                if !fenced(2 * tx + 1 + dx, 2 * ty + 1 + dy) && !taken[(ny * w + nx) as usize] {
+                    taken[(ny * w + nx) as usize] = true;
+                    tiles.push((nx, ny));
+                }
+            }
+        }
+
+        let since = t - gap * i as f32;
+        if since <= 0.0 {
+            continue;
+        }
+        // How far each tile is from the dot, on the doubled grid: a tile
+        // and its mirror image are as far, and so fill together.
+        let far = |&(tx, ty): &(i32, i32)| {
+            let (dx, dy) = ((2 * tx + 1 - gx) as f32, (2 * ty + 1 - gy) as f32);
+            unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 }
+        };
+        let furthest = tiles.iter().map(far).fold(1.0f32, f32::max);
+        let inset = (ts / 8).max(1);
+        for tile in &tiles {
+            let grown = party::ease_out(party::phase(
+                since,
+                SCENE_FILL * far(tile) / furthest,
+                SCENE_FILL * far(tile) / furthest + 0.15,
+            ));
+            let side = ((ts - 2 * inset) as f32 * grown) as i32;
+            if side >= 2 {
+                let (cx, cy) = (ds.coord(tile.0) + ts / 2, ds.coord(tile.1) + ts / 2);
+                dr.round_rect(cx - side / 2, cy - side / 2, side, side, ts / 8, party::TINT);
+            }
+        }
+        // The dot again, over the tint, and its sparkle once full.
+        let (cx, cy) = (ds.coord(0) + gx * ts / 2, ds.coord(0) + gy * ts / 2);
+        dr.circle(cx, cy, ds.dot_size(), party::VICTORY, party::INK);
+        party::glint(dr, cx as f32, cy as f32, ts as f32 * 0.9, (since - SCENE_FILL) / 0.6, party::GOLD);
     }
-    for &dot in &state.dots {
-        let (gx, gy) = state.xy(dot);
-        let (cx, cy) = ((ds.coord(0) + gx * ts / 2) as f32, (ds.coord(0) + gy * ts / 2) as f32);
-        let since = t - turn(gx, gy);
-        party::glint(dr, cx, cy, ts as f32 * 0.9, since / 0.7, party::GOLD);
-        party::burst(dr, cx, cy, ts as f32 * 0.8, since / 0.7, 8, dot as u32, party::GOLD);
-    }
-    dr.update(0, 0, (state.w + 2) * ts, (state.h + 2) * ts);
+    dr.update(0, 0, (w + 2) * ts, (h + 2) * ts);
 }
 
 pub static SCENE: party::Scene = crate::scene!(c"Galaxies", State, DrawState, Ui, scene_length, scene_draw);
