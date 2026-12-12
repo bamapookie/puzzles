@@ -257,16 +257,20 @@ macro_rules! describer {
 static DESCRIBERS: &[&Describer] = &[
     &crate::puzzles::blackbox::DESCRIBER,
     &crate::puzzles::bridges::DESCRIBER,
+    &crate::puzzles::cube::DESCRIBER,
     &crate::puzzles::dominosa::DESCRIBER,
     &crate::puzzles::fifteen::DESCRIBER,
     &crate::puzzles::filling::DESCRIBER,
     &crate::puzzles::flip::DESCRIBER,
     &crate::puzzles::flood::DESCRIBER,
     &crate::puzzles::galaxies::DESCRIBER,
+    &crate::puzzles::guess::DESCRIBER,
+    &crate::puzzles::inertia::DESCRIBER,
     &crate::puzzles::keen::DESCRIBER,
     &crate::puzzles::lightup::DESCRIBER,
     &crate::puzzles::loopy::DESCRIBER,
     &crate::puzzles::magnets::DESCRIBER,
+    &crate::puzzles::map::DESCRIBER,
     &crate::puzzles::mines::DESCRIBER,
     &crate::puzzles::mosaic::DESCRIBER,
     &crate::puzzles::net::DESCRIBER,
@@ -290,6 +294,7 @@ static DESCRIBERS: &[&Describer] = &[
     &crate::puzzles::undead::DESCRIBER,
     &crate::puzzles::unequal::DESCRIBER,
     &crate::puzzles::unruly::DESCRIBER,
+    &crate::puzzles::untangle::DESCRIBER,
 ];
 
 /// How many puzzles describe their boards.

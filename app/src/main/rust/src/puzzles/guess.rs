@@ -1498,6 +1498,90 @@ impl Game for Guess {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase, OFF};
+    let m = &ds.m;
+    let p = &state.params;
+    let (npegs, nguesses) = (p.npegs, p.nguesses);
+    let colour = |c: i32| if c > 0 { format!("colour {c}") } else { String::from("empty") };
+    let middle_of_colour = |c: i32| (m.colx + m.pegsz / 2, m.col_y(c - 1) + m.pegsz / 2);
+    board.grid(nguesses, npegs);
+
+    // The guesses made, each with what came of it.
+    for g in 0..state.next_go.min(nguesses) {
+        let row = &state.guesses[g as usize];
+        for peg in 0..npegs {
+            board.square(g, peg, (m.guess_x(peg), m.guess_y(g)), m.pegsz, colour(row.pegs[peg as usize]));
+        }
+        let right = row.feedback.iter().filter(|&&f| f == FEEDBACK_CORRECTPLACE).count();
+        let nearly = row.feedback.iter().filter(|&&f| f == FEEDBACK_CORRECTCOLOUR).count();
+        board.thing(
+            nguesses * npegs + g,
+            (m.hint_x(), m.guess_y(g), m.hint_w(), m.pegsz),
+            format!(
+                "guess {}: {right} in the right place, {nearly} more of the right colour in the wrong place",
+                g + 1
+            ),
+        );
+    }
+
+    if state.solved == 0 && state.next_go < nguesses {
+        // The guess being made.
+        let g = state.next_go;
+        for peg in 0..npegs {
+            let now = ui.curr_pegs.pegs[peg as usize];
+            let text =
+                phrase(&[&colour(now), if ui.holds[peg as usize] { "kept for the next guess" } else { "" }]);
+            let item = board.square(g, peg, (m.guess_x(peg), m.guess_y(g)), m.pegsz, text);
+            let here = item.middle();
+            let drag = |from: (i32, i32), to: (i32, i32)| {
+                alloc::vec![
+                    (from.0, from.1, ffi::LEFT_BUTTON),
+                    (to.0, to.1, ffi::LEFT_DRAG),
+                    (to.0, to.1, ffi::LEFT_RELEASE),
+                ]
+            };
+            for c in (1..=p.ncolours).filter(|&c| c != now) {
+                item.action(format!("Enter colour {c}"), drag(middle_of_colour(c), here));
+            }
+            if now != 0 {
+                item.action("Clear", drag(here, OFF));
+            }
+        }
+        let item = board.thing(
+            nguesses * npegs + g,
+            (m.hint_x(), m.guess_y(g), m.hint_w(), m.pegsz),
+            format!(
+                "guess {} of {nguesses}, {}",
+                g + 1,
+                if ui.markable { "ready to try" } else { "not filled in yet" }
+            ),
+        );
+        if ui.markable {
+            let at = item.middle();
+            item.action("Try this guess", click(at, ffi::LEFT_BUTTON).to_vec());
+        }
+    } else {
+        // The answer, shown once the game is over.
+        let answer: Vec<String> = state.solution.pegs.iter().map(|&c| format!("{c}")).collect();
+        board.thing(
+            nguesses * (npegs + 1),
+            (m.guess_x(0), m.soln_y(), m.guess_w() - m.gapsz, m.pegsz),
+            format!(
+                "{}: the answer is colours {}",
+                if state.solved > 0 { "solved" } else { "out of guesses" },
+                answer.join(", ")
+            ),
+        );
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Guess", State, DrawState, Ui, describe);
+
 crate::export_game!(guess, Guess);
 
 #[cfg(test)]

@@ -87,9 +87,18 @@ class AccessibilityTest {
     }
 
     @Test
-    fun aPuzzleThatDoesNotDescribeItsBoardIsOneNode() {
+    fun aBoardThatIsNotAGridIsReadThingByThing() {
         open("untangle")
-        val board = await("the board of Untangle") { it.startsWith("Untangle board") }
-        assertEquals(1, board.size)
+        val points = await("the points of Untangle") { it.startsWith("point ") }
+        assertTrue("a node for each point", points.size > 3)
+        assertTrue("no point claims a place in a table", points.all { it.collectionItemInfo == null })
+        fun AccessibilityNodeInfo.move() =
+            actionList.firstOrNull { it.label?.toString()?.startsWith("Move ") == true }
+        val movable = points.firstOrNull { it.move() != null }
+        assertNotNull("a point offers its moves by name", movable)
+        val before = movable!!.contentDescription.toString()
+        val name = before.substringBefore(",")
+        assertTrue(movable.performAction(movable.move()!!.id))
+        await("the point somewhere else") { it.startsWith("$name,") && it != before }
     }
 }

@@ -1339,6 +1339,57 @@ impl Game for Cube {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &(), ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    let solid = state.solid;
+    let square_grid = solid.order == 4;
+    if square_grid {
+        board.grid(state.params.d2, state.params.d1);
+    }
+    let faces = state.facecolours.len();
+    let blue_faces = state.facecolours.iter().filter(|&&b| b).count();
+    for (i, sq_) in state.grid.iter().enumerate() {
+        let here = i == state.current;
+        let text = phrase(&[
+            if state.blue[i] { "blue" } else { "plain" },
+            &if here {
+                format!(
+                    "the solid is here, {blue_faces} of its {faces} faces blue, the face underneath {}",
+                    if state.facecolours[lowest_face(solid)] { "blue" } else { "plain" }
+                )
+            } else {
+                String::new()
+            },
+        ]);
+        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for p in sq_.points[..sq_.npoints * 2].chunks(2) {
+            let (x, y) = ((p[0] * ds.gridscale) as i32 + ds.ox, (p[1] * ds.gridscale) as i32 + ds.oy);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        let item = board.thing(i as i32, (x0, y0, x1 - x0, y1 - y0), text);
+        if square_grid {
+            item.place(i as i32 / state.params.d1, i as i32 % state.params.d1);
+        }
+        if here {
+            for (direction, name, key) in [
+                (UP, "Roll up", ffi::CURSOR_UP),
+                (DOWN, "Roll down", ffi::CURSOR_DOWN),
+                (LEFT, "Roll left", ffi::CURSOR_LEFT),
+                (RIGHT, "Roll right", ffi::CURSOR_RIGHT),
+            ] {
+                if find_move_dest(state, direction).is_some() {
+                    item.key(name, key);
+                }
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer = crate::describer!(c"Cube", State, DrawState, (), describe);
+
 crate::export_game!(cube, Cube);
 
 #[cfg(test)]

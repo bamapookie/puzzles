@@ -2675,9 +2675,21 @@ fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe
             let text = phrase(&[
                 &if num == 0 { String::from("no number") } else { tile_text(state.n, num) },
                 if fixed { "fixed" } else { "" },
-                &if last { String::from("the end") } else { format!("points {}", WAYS[state.dirs[i] as usize]) },
-                &if state.next[i] >= 0 { format!("goes on to {}", place(state.next[i])) } else { String::new() },
-                &if state.prev[i] >= 0 { format!("comes from {}", place(state.prev[i])) } else { String::new() },
+                &if last {
+                    String::from("the end")
+                } else {
+                    format!("points {}", WAYS[state.dirs[i] as usize])
+                },
+                &if state.next[i] >= 0 {
+                    format!("goes on to {}", place(state.next[i]))
+                } else {
+                    String::new()
+                },
+                &if state.prev[i] >= 0 {
+                    format!("comes from {}", place(state.prev[i]))
+                } else {
+                    String::new()
+                },
                 if state.flags[i] & FLAG_ERROR != 0 { "wrong" } else { "" },
             ]);
             let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);

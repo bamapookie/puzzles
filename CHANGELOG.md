@@ -20,8 +20,10 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   Guess).
 - Accessibility settings: dots for numbers and icons for labels.
 - TalkBack: the board is read square by square, as a table, with moves as named actions ("Enter 4",
-  "Note 4", "Clear", "Mark as black"), and what a move changed is spoken. A puzzle that does not
-  yet describe its board reads its name and status and can read the board out as text.
+  "Note 4", "Clear", "Mark as black"), and what a move changed is spoken. Every puzzle describes
+  its board in the way that suits it: squares and their clues, the sides of a face in Loopy, the
+  islands of Bridges, the regions of Map, the points of Untangle, and in Inertia each way the ball
+  can go with where it would stop.
 - Longer endings, a spreading fill in Flood and falling squares in Same Game.
 - A refreshed look: softer colours in the light and dark themes, flat rounded tiles in place of
   bevels (Fifteen, Sixteen, Twiddle, Mines, Inertia, Pegs), rounded borders, and lines that grow

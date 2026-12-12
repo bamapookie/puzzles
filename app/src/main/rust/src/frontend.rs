@@ -1325,6 +1325,10 @@ mod tests {
                     "Open the ",
                     "Link to ",
                     "Cut the link ",
+                    "Move ",
+                    "Roll ",
+                    "Go ",
+                    "Try this guess",
                 ];
                 let notes = |words: &str| -> Vec<String> {
                     let Some(at) = words.find("notes ") else { return Vec::new() };
@@ -1361,6 +1365,8 @@ mod tests {
                 } else if label.starts_with("Turn ") && label.ends_with("clockwise") {
                     let same_turned = t.words.starts_with("cross") || t.words.starts_with("blank");
                     assert!(same_turned || now.words != t.words, "{why}");
+                } else if label.starts_with("Colour ") {
+                    assert!(first(&now.words).eq_ignore_ascii_case(label), "{why}");
                 } else if label.starts_with("Jump ") {
                     assert_eq!(now.words, "hole", "{why}");
                 } else if label == "Unmark" || CHANGES.iter().any(|c| label.starts_with(c)) {

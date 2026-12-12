@@ -2700,8 +2700,11 @@ fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe:
                     continue;
                 }
                 let at = (middle.0 + dx(d) * tile / 3, middle.1 + dy(d) * tile / 3);
-                let name =
-                    if lines & d != 0 { format!("Erase the line {name}") } else { format!("Draw a line {name}") };
+                let name = if lines & d != 0 {
+                    format!("Erase the line {name}")
+                } else {
+                    format!("Draw a line {name}")
+                };
                 item.action(name, click(at, ffi::LEFT_BUTTON).to_vec());
             }
         }
