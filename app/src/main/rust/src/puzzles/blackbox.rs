@@ -1468,59 +1468,115 @@ fn scene_gap(beams: usize) -> f32 {
 
 fn scene_length(state: &State) -> f32 {
     let beams = state.beams().len();
-    scene_gap(beams) * beams.saturating_sub(1) as f32 + SCENE_BEAM + 1.2
+    SCENE_SWELL + scene_gap(beams) * beams.saturating_sub(1) as f32 + SCENE_BEAM + 1.2
 }
 
-/// The balls are marked right, and then every laser that makes the
-/// puzzle is fired in turn round the box and stays drawn: straight
-/// through, bent round the balls, turned back, or ending on a ball.
+/// How long the balls take to swell before the first laser is fired.
+const SCENE_SWELL: f32 = 0.5;
+
+/// Each ball swells to the size of its influence: a circle through the
+/// middles of the squares diagonally next to it, which is exactly where a
+/// passing laser turns away, so that the lasers are seen to bounce off
+/// its edge. Then every laser that makes the puzzle is fired in turn
+/// round the box and stays drawn, with a sparkle where one ends on a
+/// ball and where one is sent back the way it came.
 fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
     let ts = ds.tilesize;
     let (w, h) = (state.w, state.h);
     if ts < 4 || w < 1 {
         return;
     }
-    let middle =
-        |(x, y): (i32, i32)| (ds.todraw(x) as f32 + ts as f32 / 2.0, ds.todraw(y) as f32 + ts as f32 / 2.0);
+    let side = ts as f32;
+    let middle = |(x, y): (i32, i32)| (ds.todraw(x) as f32 + side / 2.0, ds.todraw(y) as f32 + side / 2.0);
+    let thick = (side / 9.0).max(2.0);
+    let reach = side * core::f32::consts::SQRT_2 - thick / 2.0;
+
+    // The balls, swollen, and kept within the box so that the numbers
+    // round it stay readable.
+    let swell = party::ease_out(party::phase(t, 0.0, SCENE_SWELL));
+    let radius = ds.crad as f32 + (reach - ds.crad as f32) * swell;
+    dr.clip(ds.todraw(1), ds.todraw(1), w * ts, h * ts);
     for y in 1..=h {
         for x in 1..=w {
             if state.at(x, y) & BALL_CORRECT != 0 {
-                party::mark(dr, ds.todraw(x), ds.todraw(y), ts, t, true);
+                let (cx, cy) = middle((x, y));
+                dr.circle(cx as i32, cy as i32, radius as i32, COL_BALL_REVEALED, COL_BALL_REVEALED);
             }
         }
     }
+    dr.unclip();
+
     let beams = state.beams();
     let gap = scene_gap(beams.len());
-    let thick = (ts as f32 / 9.0).max(2.0);
     for (i, beam) in beams.iter().enumerate() {
-        let since = t - gap * i as f32;
+        let since = t - SCENE_SWELL - gap * i as f32;
         if since <= 0.0 {
             continue;
         }
         let colour = party::BRIGHT[i % party::BRIGHT.len()];
         let p = party::phase(since, 0.0, SCENE_BEAM);
-        let from = middle(beam.squares[0]);
-        if beam.squares.len() < 2 {
-            // Turned back at the edge.
-            party::glint(dr, from.0, from.1, ts as f32 * 0.7, since / SCENE_BEAM, colour);
-            dr.circle(from.0 as i32, from.1 as i32, (thick * 1.2) as i32, colour, colour);
+        let mut points: Vec<(f32, f32)> = beam.squares.iter().map(|&s| middle(s)).collect();
+        points.dedup();
+        let n = points.len();
+        if n < 2 {
+            // Sent back at the edge, before it is in: a stub to the edge
+            // of the box and a sparkle there.
+            let (x, y, direction) = state
+                .range2grid(state.grid2range(beam.squares[0].0, beam.squares[0].1).unwrap_or(0))
+                .unwrap_or((0, 0, 0));
+            let (dx, dy) = OFFSETS[direction.rem_euclid(4) as usize];
+            let from = middle((x, y));
+            let edge = (from.0 + dx as f32 * side / 2.0, from.1 + dy as f32 * side / 2.0);
+            let out = if p < 0.5 { p * 2.0 } else { 1.0 };
+            dr.thick_line(
+                thick,
+                from.0,
+                from.1,
+                from.0 + (edge.0 - from.0) * out,
+                from.1 + (edge.1 - from.1) * out,
+                colour,
+            );
+            party::glint(dr, edge.0, edge.1, side * 0.8, (since - SCENE_BEAM / 2.0) / 0.6, party::GOLD);
             continue;
         }
-        let mut points: Vec<(f32, f32)> = beam.squares.iter().map(|&s| middle(s)).collect();
         if beam.hit {
-            // It stops at the edge of the ball's square.
-            let n = points.len();
+            // It ends on the edge of the swollen ball (or of the box, if
+            // the ball is right inside where it is fired from).
             let (a, b) = (points[n - 2], points[n - 1]);
-            points[n - 1] = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            let straight = n >= 3 && {
+                let before = points[n - 3];
+                (before.0 - a.0) * (a.1 - b.1) == (before.1 - a.1) * (a.0 - b.0)
+            };
+            if n == 2 {
+                points[1] = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            } else if straight {
+                let (ux, uy) = ((a.0 - b.0) / side, (a.1 - b.1) / side);
+                points[n - 2] = (b.0 + ux * reach, b.1 + uy * reach);
+                points.pop();
+            } else {
+                points.pop();
+            }
         }
-        let path = party::Path::new(points);
-        let reach = path.total() * p;
-        path.trace(dr, 0.0, reach, 0.0, thick, colour);
-        let (hx, hy, _) = path.place(reach);
+        let path = party::Path::new(points.clone());
+        let total = path.total().max(1.0);
+        let drawn = total * p;
+        path.trace(dr, 0.0, drawn, 0.0, thick, colour);
+        let (hx, hy, _) = path.place(drawn);
         if p < 1.0 {
             dr.circle(hx as i32, hy as i32, (thick * 1.3) as i32, party::WHITE, party::WHITE);
-        } else if beam.hit {
-            party::burst(dr, hx, hy, ts as f32 * 0.8, (since - SCENE_BEAM) / 0.6, 6, i as u32, colour);
+        }
+        // A sparkle as the laser gets there: where it ends on a ball,
+        // and where it is turned right round.
+        let mut along = 0.0f32;
+        for k in 1..points.len() {
+            let (dx, dy) = (points[k].0 - points[k - 1].0, points[k].1 - points[k - 1].1);
+            along += dx.abs() + dy.abs();
+            let last = k + 1 == points.len();
+            let turned_back = !last && points[k - 1] == points[k + 1];
+            if (last && beam.hit) || turned_back {
+                let arrived = SCENE_BEAM * along / total;
+                party::glint(dr, points[k].0, points[k].1, side * 0.8, (since - arrived) / 0.6, party::GOLD);
+            }
         }
     }
     dr.update(0, 0, (w + 3) * ts, (h + 3) * ts);

@@ -2756,28 +2756,32 @@ fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32)
         if since <= 0.0 {
             continue;
         }
-        // How far each tile is from the dot, on the doubled grid: a tile
-        // and its mirror image are as far, and so fill together.
-        let far = |&(tx, ty): &(i32, i32)| {
-            let (dx, dy) = ((2 * tx + 1 - gx) as f32, (2 * ty + 1 - gy) as f32);
-            unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 }
-        };
-        let furthest = tiles.iter().map(far).fold(1.0f32, f32::max);
-        let inset = (ts / 8).max(1);
-        for tile in &tiles {
-            let grown = party::ease_out(party::phase(
-                since,
-                SCENE_FILL * far(tile) / furthest,
-                SCENE_FILL * far(tile) / furthest + 0.15,
-            ));
-            let side = ((ts - 2 * inset) as f32 * grown) as i32;
-            if side >= 2 {
-                let (cx, cy) = (ds.coord(tile.0) + ts / 2, ds.coord(tile.1) + ts / 2);
-                dr.round_rect(cx - side / 2, cy - side / 2, side, side, ts / 8, party::TINT);
+        // One circle grows from the dot until it covers the furthest
+        // corner of the galaxy, and each tile shows the part of it that
+        // falls inside its borders: the tint spreads smoothly, and by the
+        // same amount on both sides of the dot.
+        let (cx, cy) = (ds.coord(0) + gx * ts / 2, ds.coord(0) + gy * ts / 2);
+        let furthest = tiles
+            .iter()
+            .map(|&(tx, ty)| {
+                let (dx, dy) = ((2 * tx + 1 - gx).abs() + 1, (2 * ty + 1 - gy).abs() + 1);
+                unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 }
+            })
+            .fold(1.0f32, f32::max);
+        let radius = (furthest * ts as f32 / 2.0 * party::phase(since, 0.0, SCENE_FILL)) as i32;
+        let edge = ds.edge_thickness() + 1;
+        if radius >= 1 {
+            for &(tx, ty) in &tiles {
+                let (px, py) = (2 * tx + 1, 2 * ty + 1);
+                let inset = |fence: bool| if fence { edge } else { 0 };
+                let (l, r) = (inset(fenced(px - 1, py)), inset(fenced(px + 1, py)));
+                let (u, d) = (inset(fenced(px, py - 1)), inset(fenced(px, py + 1)));
+                dr.clip(ds.coord(tx) + l, ds.coord(ty) + u, ts - l - r, ts - u - d);
+                dr.circle(cx, cy, radius, party::TINT, party::TINT);
+                dr.unclip();
             }
         }
         // The dot again, over the tint, and its sparkle once full.
-        let (cx, cy) = (ds.coord(0) + gx * ts / 2, ds.coord(0) + gy * ts / 2);
         dr.circle(cx, cy, ds.dot_size(), party::VICTORY, party::INK);
         party::glint(dr, cx as f32, cy as f32, ts as f32 * 0.9, (since - SCENE_FILL) / 0.6, party::GOLD);
     }
