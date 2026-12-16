@@ -25,14 +25,14 @@ and push the tag `v1.2.3` (see `docs/PUBLISHING.md`).
   from the source and each terminal sparkles, a steam train runs Tracks, a racing car laps Loopy, a
   gleam goes round Pearl's necklace, and a traveller hops Signpost's route. Netslide's wires, Bridges'
   bridges, Slant's lines, Palisade's fences and Dominosa's dominoes turn it in a wave; Galaxies fill outwards from
-  their centres, each half the mirror of the other; each number in Range lights the squares it
-  sees; Singles, Unruly, Filling, Flip and Mosaic have every right square marked in it,
+  their centres, each half the mirror of the other; each number in Range counts up from 0 as the
+  squares it sees are coloured; Singles, Unruly, Filling, Flip and Mosaic have every right square marked in it,
   and Fifteen, Sixteen and Twiddle have their tiles marked in order; Map shows each colour alone with the rest
   dimmed, so that none is seen to touch itself; Pegs' empty holes pop, and Cube gets fireworks and confetti. Elsewhere: the sun
   rises on Undead's monsters, Same Game rains confetti, Tents lights a fire by every tent under a
   rising moon, Light Up's bulbs flare, rockets go up from Towers' tallest roofs, a paper boat sails
   Flood, Keen's cages are ticked and starred, Solo is checked and gets a firework per digit, and
-  Rectangles are tied up as parcels. Black Box's balls swell and every laser that makes the puzzle is fired, bouncing off their edges, Guess's
+  Rectangles are tied up as parcels. Black Box rings each ball's reach and fires every laser that makes the puzzle, bouncing off the rings, Guess's
   winning row is matched to the answer peg by peg, Inertia's untouched mines are ticked off as
   harmless, Magnets snap shut with a spark, Pattern's picture is painted the victory colour,
   Unequal's numbers are marked in rising order, and Untangle's lines turn it one after another.
