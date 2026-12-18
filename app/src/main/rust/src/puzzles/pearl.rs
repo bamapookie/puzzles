@@ -2664,6 +2664,108 @@ impl Game for Pearl {
 
 crate::export_game!(pearl, Pearl);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the loop is a
+// necklace. A gleam runs once round the string, which turns the victory
+// colour behind it, and each pearl shines as it goes by.
+
+use crate::celebrate as party;
+
+/// The centres of the squares the loop goes through, in order, from the
+/// first one with a line and back to it.
+fn scene_loop(lay: &Layout, state: &State) -> Vec<(f32, f32)> {
+    let (w, h) = (state.shared.w, state.shared.h);
+    let mut route = Vec::new();
+    let Some(start) = state.lines.iter().position(|&l| l != 0) else { return route };
+    let (mut x, mut y) = (start as i32 % w, start as i32 / w);
+    let mut from = 0u32;
+    for _ in 0..=w * h {
+        route.push((lay.centered_coord(x) as f32, lay.centered_coord(y) as f32));
+        let out = state.lines[(y * w + x) as usize] as u32 & !from;
+        // The lowest direction that leaves the square, other than back.
+        let d = out & out.wrapping_neg();
+        let (dx, dy) = match d {
+            R => (1, 0),
+            U => (0, -1),
+            L => (-1, 0),
+            D => (0, 1),
+            _ => break,
+        };
+        (x, y, from) = (x + dx, y + dy, flip(d));
+        if !state.ingrid(x, y) {
+            break;
+        }
+        if (y * w + x) as usize == start {
+            route.push((lay.centered_coord(x) as f32, lay.centered_coord(y) as f32));
+            break;
+        }
+    }
+    route
+}
+
+/// The time the gleam takes to go round.
+const SCENE_LAP: f32 = 3.0;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_LAP + 0.6
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, ui: &Ui, t: f32) {
+    let lay = Layout { halfsz: ds.halfsz, style: ui.gui_style };
+    let tile = lay.tile() as f32;
+    let path = party::Path::new(scene_loop(&lay, state));
+    if path.is_empty() || tile < 6.0 {
+        return;
+    }
+    let total = path.total();
+    let head = total * party::phase(t, 0.0, SCENE_LAP);
+
+    // The string behind the gleam, as wide as the board draws it.
+    let thick = (2 * (lay.halfsz / 4) + 1) as f32;
+    path.trace(dr, 0.0, head, 0.0, thick, party::VICTORY);
+
+    // The pearls on that part of the string go back on top of it, and
+    // each shines when the gleam reaches it.
+    let (w, h) = (state.shared.w, state.shared.h);
+    let steps = (total / tile + 0.5) as i32;
+    for k in 0..steps {
+        let at = k as f32 * tile;
+        let (px, py, _) = path.place(at);
+        let (gx, gy) = (lay.fromcoord(px as i32), lay.fromcoord(py as i32));
+        if gx < 0 || gy < 0 || gx >= w || gy >= h || at > head {
+            continue;
+        }
+        let clue = state.shared.clues[(gy * w + gx) as usize];
+        if clue == NOCLUE {
+            continue;
+        }
+        let fill = if clue == STRAIGHT { COL_WHITE } else { COL_BLACK };
+        dr.circle(px as i32, py as i32, lay.tile() / 4, fill, party::VICTORY);
+        let reached = SCENE_LAP * at / total;
+        party::glint(dr, px, py, tile * 0.75, party::phase(t, reached, reached + 0.7), party::GOLD);
+    }
+
+    // The gleam: a bright bead with a tail thinning out behind it.
+    if t < SCENE_LAP {
+        for k in (0..7).rev() {
+            let s = head - k as f32 * tile * 0.22;
+            if s < 0.0 {
+                continue;
+            }
+            let (x, y, _) = path.place(s);
+            let r = (tile * 0.2 * (1.0 - k as f32 / 8.0)).max(1.0);
+            let colour = if k == 0 { party::WHITE } else { party::GOLD };
+            dr.circle(x as i32, y as i32, r as i32, colour, party::GOLD);
+        }
+    }
+    // The clasp closes: a last sparkle where the gleam began and ended.
+    let (x, y, _) = path.place(0.0);
+    party::burst(dr, x, y, tile * 1.4, party::phase(t, SCENE_LAP, SCENE_LAP + 0.6), 12, 9, party::GOLD);
+    dr.update(0, 0, w * lay.tile() + 2 * lay.border(), h * lay.tile() + 2 * lay.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Pearl", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

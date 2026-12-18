@@ -1067,6 +1067,34 @@ impl Game for Mosaic {
 
 crate::export_game!(mosaic, Mosaic);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the picture is done. A
+// gleam runs over the tiles from the top left corner, marking each in
+// the victory colour, with sparkles.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let far = (state.width + state.height).max(1) as f32;
+    for y in 0..state.height {
+        for x in 0..state.width {
+            let since = t - SCENE_SWEEP * (x + y) as f32 / far;
+            let (left, top) = (coord_from_cell(x, ts), coord_from_cell(y, ts));
+            party::mark(dr, left, top, ts, since, (x * 5 + y * 3) % 5 == 0);
+        }
+    }
+    dr.update(0, 0, (state.width + 1) * ds.tilesize, (state.height + 1) * ds.tilesize);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Mosaic", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

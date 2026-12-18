@@ -1742,6 +1742,42 @@ fn draw_hints(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32) {
 
 crate::export_game!(unequal, Unequal);
 
+// ----------------------------------------------------------------------
+// The celebration.
+
+use crate::celebrate as party;
+
+/// How long the numbers take to be marked, the ones first.
+const SCENE_CLIMB: f32 = 2.6;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_CLIMB + 0.8
+}
+
+/// The numbers are marked right in rising order: every 1, then every 2
+/// and so on up, each rank from the left.
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let o = state.order;
+    if o < 1 {
+        return;
+    }
+    for y in 0..o {
+        for x in 0..o {
+            let n = state.nums[(y * o + x) as usize] as i32;
+            if n == 0 {
+                continue;
+            }
+            let rank = (n - 1) as f32 + 0.6 * x as f32 / o as f32;
+            let since = t - SCENE_CLIMB * rank / o as f32;
+            party::mark(dr, ds.coord(x), ds.coord(y), ds.tilesize, since, true);
+        }
+    }
+    let size = ds.coord(o) + ds.border();
+    dr.update(0, 0, size, size);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Unequal", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

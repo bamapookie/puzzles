@@ -2428,6 +2428,71 @@ impl Game for Dominosa {
 
 crate::export_game!(dominosa, Dominosa);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the dominoes are
+// counted off. In a wave from the top left corner each domino turns
+// the victory colour, with a glint here and there.
+
+use crate::celebrate as party;
+
+const SCENE_COUNTING: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_COUNTING + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.w, state.h);
+    if ts < 8 {
+        return;
+    }
+    let border = ts * 3 / 4;
+    let gutter = ts / 16;
+    let far = (w + h).max(1) as f32;
+    for i in 0..(w * h) as usize {
+        let j = state.grid[i] as usize;
+        // Each domino once, from its first square.
+        if j <= i {
+            continue;
+        }
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        let at = SCENE_COUNTING * (x + y) as f32 / far;
+        if t < at {
+            continue;
+        }
+        let across = j == i + 1;
+        let (left, top) = (x * ts + border + gutter, y * ts + border + gutter);
+        let (wide, tall) = if across {
+            (2 * ts - 2 * gutter, ts - 2 * gutter)
+        } else {
+            (ts - 2 * gutter, 2 * ts - 2 * gutter)
+        };
+        // The domino over again in the victory colour, with its numbers.
+        dr.round_rect(left, top, wide, tall, ts / 8 + gutter, party::VICTORY);
+        for sq in [i, j] {
+            let (sx, sy) = (sq as i32 % w * ts + border + ts / 2, sq as i32 / w * ts + border + ts / 2);
+            let text = format!("{}", state.numbers[sq]);
+            dr.text(
+                sx,
+                sy,
+                ffi::FONT_VARIABLE,
+                ts / 2,
+                ffi::ALIGN_HCENTRE | ffi::ALIGN_VCENTRE,
+                party::WHITE,
+                &text,
+            );
+        }
+        if (x * 5 + y * 3) % 3 == 0 {
+            let (cx, cy) = (left as f32 + wide as f32 / 2.0, top as f32 + tall as f32 / 2.0);
+            party::glint(dr, cx, cy, ts as f32 * 0.8, (t - at) / 0.6, party::GOLD);
+        }
+    }
+    dr.update(0, 0, w * ts + 2 * border, h * ts + 2 * border);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Dominosa", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

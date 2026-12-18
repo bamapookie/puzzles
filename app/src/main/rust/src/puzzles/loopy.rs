@@ -2725,6 +2725,126 @@ mod export {
     crate::export_game!(loopy, super::Loopy);
 }
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the loop is a race
+// track. A car drives one lap of it, the line turning the victory
+// colour behind it, and takes the chequered flag.
+
+use crate::celebrate as party;
+
+/// The dots the loop goes through, in order and back to the first, on
+/// the screen.
+fn scene_loop(ds: &DrawState, state: &State) -> Vec<(f32, f32)> {
+    let g = &state.grid;
+    let mut route = Vec::new();
+    let Some(first) = state.lines.iter().position(|&l| l == LINE_YES) else { return route };
+    let at = |dot: u32| {
+        let (gx, gy) = g.dot_xy(dot as usize);
+        let (x, y) = ds.grid_to_screen(g, gx, gy);
+        (x as f32, y as f32)
+    };
+    let start = g.edges[first].dot1;
+    let (mut edge, mut dot) = (first, g.edges[first].dot2);
+    route.push(at(start));
+    for _ in 0..g.num_edges() {
+        route.push(at(dot));
+        if dot == start {
+            break;
+        }
+        let next = g
+            .dot_edges(dot as usize)
+            .iter()
+            .map(|&e| e as usize)
+            .find(|&e| e != edge && state.lines[e] == LINE_YES);
+        let Some(next) = next else { break };
+        dot = if g.edges[next].dot1 == dot { g.edges[next].dot2 } else { g.edges[next].dot1 };
+        edge = next;
+    }
+    // Start from the lowest point, where a flag has room to stand.
+    if route.len() > 2 && route.first() == route.last() {
+        route.pop();
+        let low = (0..route.len()).max_by(|&a, &b| route[a].1.total_cmp(&route[b].1)).unwrap_or(0);
+        route.rotate_left(low);
+        route.push(route[0]);
+    }
+    route
+}
+
+const SCENE_LAP: f32 = 3.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_LAP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    let path = party::Path::new(scene_loop(ds, state));
+    if path.is_empty() || ts < 6.0 {
+        return;
+    }
+    let total = path.total();
+    let p = party::phase(t, 0.0, SCENE_LAP);
+    let s = total * p * p * (3.0 - 2.0 * p);
+
+    // The line behind the car, a little wider than the board draws it.
+    path.trace(dr, 0.0, s, 0.0, ts * 0.11, party::VICTORY);
+
+    // The flag by the line, which waves once the car is home.
+    let (fx, fy, _) = path.place(0.0);
+    let pole = ts * 0.9;
+    let home = t >= SCENE_LAP;
+    dr.thick_line((ts / 16.0).max(1.0), fx, fy, fx, fy - pole, party::BLACK);
+    let cell = ts * 0.16;
+    for row in 0..3 {
+        for col in 0..4 {
+            let wave =
+                if home { cell * 0.5 * party::sin(party::TURN * (t * 2.5 - col as f32 * 0.22)) } else { 0.0 };
+            let colour = if (row + col) % 2 == 0 { party::BLACK } else { party::WHITE };
+            let (x, y) = (fx + col as f32 * cell, fy - pole + row as f32 * cell + wave);
+            dr.rect(x as i32, y as i32, cell as i32 + 1, cell as i32 + 1, colour);
+        }
+    }
+
+    // Dust behind the car while it is moving.
+    if !home {
+        for k in 1..4 {
+            let behind = s - k as f32 * ts * 0.35;
+            if behind > 0.0 {
+                let (x, y, _) = path.place(behind);
+                party::puff(dr, x, y, ts * 0.5, k as f32 / 4.0, k + (s / ts) as u32, party::PALE);
+            }
+        }
+    }
+
+    // The car: wheels, body, a cockpit and a nose.
+    let (x, y, a) = path.place(s);
+    for (wx, wy) in [(-0.2, -0.17), (-0.2, 0.17), (0.2, -0.17), (0.2, 0.17)] {
+        let wheel =
+            [(wx - 0.08, wy - 0.05), (wx + 0.08, wy - 0.05), (wx + 0.08, wy + 0.05), (wx - 0.08, wy + 0.05)];
+        party::shape(dr, x, y, ts, a, &wheel, party::BLACK, party::BLACK);
+    }
+    let body = [(-0.3, -0.11), (0.12, -0.11), (0.34, -0.04), (0.34, 0.04), (0.12, 0.11), (-0.3, 0.11)];
+    party::shape(dr, x, y, ts, a, &body, party::RED, party::BLACK);
+    let cockpit = [(-0.1, -0.06), (0.06, -0.06), (0.06, 0.06), (-0.1, 0.06)];
+    party::shape(dr, x, y, ts, a, &cockpit, party::WHITE, party::BLACK);
+
+    party::burst(
+        dr,
+        fx,
+        fy - pole * 0.5,
+        ts * 1.6,
+        party::phase(t, SCENE_LAP, SCENE_LAP + 0.8),
+        14,
+        3,
+        party::GOLD,
+    );
+    let g = &state.grid;
+    let (w, h) = ds.grid_to_screen(g, g.highest_x, g.highest_y);
+    dr.update(0, 0, w + border(ds.tilesize) + 1, h + border(ds.tilesize) + 1);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Loopy", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

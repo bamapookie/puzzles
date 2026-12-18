@@ -1066,6 +1066,32 @@ impl Game for Twiddle {
 
 crate::export_game!(twiddle, Twiddle);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the tiles are counted
+// off. Each is marked in the victory colour in the order they lie, row
+// by row, with a sparkle.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let n = (state.w * state.h).max(1) as f32;
+    for i in 0..state.w * state.h {
+        let (x, y) = (i % state.w, i / state.w);
+        let since = t - SCENE_SWEEP * i as f32 / n;
+        party::mark(dr, ds.coord(x), ds.coord(y), ts, since, true);
+    }
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.border(), state.h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Twiddle", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

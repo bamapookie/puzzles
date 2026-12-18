@@ -2468,6 +2468,78 @@ mod export {
     crate::export_game!(map, super::MapGame);
 }
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): each of the four
+// colours is shown alone in turn, with every other region dimmed, so
+// that it is plain to see that no two regions of one colour touch.
+
+use crate::celebrate as party;
+
+/// How long each colour is shown alone.
+const SCENE_EACH: f32 = 1.1;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_EACH * FOUR as f32 + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.p.w, state.p.h);
+    let wh = (w * h) as usize;
+    let map = &state.map;
+    let shown = (t / SCENE_EACH) as i32;
+    if ts < 3 || !(0..FOUR).contains(&shown) {
+        // After the last colour the whole map is as it was.
+        return;
+    }
+    let since = t - shown as f32 * SCENE_EACH;
+    let paint =
+        |region: i32| if state.colouring[region as usize] == shown { COL_0 + shown } else { party::PALE };
+    let at = |x: i32, y: i32| (y * w + x) as usize;
+    // Every square again as the board draws it, in those colours.
+    for y in 0..h {
+        for x in 0..w {
+            let here = at(x, y);
+            let (cx, cy) = (ds.coord(x), ds.coord(y));
+            let (top, bottom) = (map.map[TE * wh + here], map.map[BE * wh + here]);
+            dr.clip(cx, cy, ts, ts);
+            dr.rect(cx, cy, ts, ts, paint(top));
+            if top != bottom {
+                let x2 = if map.map[LE * wh + here] == top { ds.coord(x + 1) + 1 } else { cx - 1 };
+                let coords =
+                    [cx - 1, ds.coord(y + 1) + 1, x2, cy - 1, ds.coord(x + 1) + 1, ds.coord(y + 1) + 1];
+                dr.polygon(&coords, paint(bottom), COL_GRID);
+            }
+            if x == 0 || map.map[RE * wh + at(x - 1, y)] != map.map[LE * wh + here] {
+                dr.rect(cx, cy, 1, ts, COL_GRID);
+            }
+            if y == 0 || map.map[BE * wh + at(x, y - 1)] != top {
+                dr.rect(cx, cy, ts, 1, COL_GRID);
+            }
+            if x == 0
+                || y == 0
+                || map.map[RE * wh + at(x - 1, y - 1)] != top
+                || map.map[BE * wh + at(x - 1, y - 1)] != map.map[LE * wh + here]
+            {
+                dr.rect(cx, cy, 1, 1, COL_GRID);
+            }
+            dr.unclip();
+        }
+    }
+    // A sparkle in each region of the colour as its turn begins.
+    let big = (ts as f32).max((w.min(h) * ts) as f32 / 8.0);
+    for (region, &colour) in state.colouring.iter().enumerate() {
+        if colour == shown {
+            let x = ds.coord(0) as f32 + map.regionx[region] as f32 * ts as f32 / 2.0;
+            let y = ds.coord(0) as f32 + map.regiony[region] as f32 * ts as f32 / 2.0;
+            party::glint(dr, x, y, big * 0.6, since / 0.6, party::WHITE);
+        }
+    }
+    dr.update(0, 0, w * ts + 2 * ts + 1, h * ts + 2 * ts + 1);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Map", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

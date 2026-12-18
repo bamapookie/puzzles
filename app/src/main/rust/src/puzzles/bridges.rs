@@ -2847,6 +2847,140 @@ impl Game for Bridges {
 
 crate::export_game!(bridges, Bridges);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the islands are
+// joined up. From the first island the bridges turn the victory colour
+// one crossing at a time, and each island they reach lights up with a
+// sparkle.
+
+use crate::celebrate as party;
+
+/// For each island, the islands it has bridges to, to the right and
+/// down, with how many bridges there are.
+fn scene_bridges(state: &State) -> Vec<(usize, usize, i32)> {
+    let mut spans = Vec::new();
+    for (a, is) in state.islands.iter().enumerate() {
+        for (dx, dy, line) in [(1, 0, G_LINEH), (0, 1, G_LINEV)] {
+            let (mut x, mut y) = (is.x + dx, is.y + dy);
+            let mut count = 0;
+            while x < state.w && y < state.h {
+                let i = (y * state.w + x) as usize;
+                if state.gridi[i] >= 0 {
+                    if count > 0 {
+                        spans.push((a, state.gridi[i] as usize, count));
+                    }
+                    break;
+                }
+                if state.grid[i] & line == 0 {
+                    break;
+                }
+                count = state.lines[i] as i32;
+                x += dx;
+                y += dy;
+            }
+        }
+    }
+    spans
+}
+
+/// When the last island has been reached.
+const SCENE_JOINED: f32 = 2.6;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_JOINED + 0.9
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let n = state.islands.len();
+    if ts < 6 || n == 0 {
+        return;
+    }
+    // How many crossings each island is from the first.
+    let spans = scene_bridges(state);
+    let mut dist = vec![-1i32; n];
+    dist[0] = 0;
+    let mut todo = alloc::collections::VecDeque::from([0usize]);
+    while let Some(a) = todo.pop_front() {
+        for &(p, q, _) in &spans {
+            let b = if p == a {
+                q
+            } else if q == a {
+                p
+            } else {
+                continue;
+            };
+            if dist[b] < 0 {
+                dist[b] = dist[a] + 1;
+                todo.push_back(b);
+            }
+        }
+    }
+    let far = dist.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let front = (far + 1.0) * party::phase(t, 0.1, SCENE_JOINED);
+    let per_hop = (SCENE_JOINED - 0.1) / (far + 1.0);
+    let centre = |i: usize| (ds.coord(state.islands[i].x) + ts / 2, ds.coord(state.islands[i].y) + ts / 2);
+
+    // The bridges, each filling from its nearer island to the other.
+    let lw = ds.line_width().max(1);
+    for &(p, q, count) in &spans {
+        if dist[p] < 0 || dist[q] < 0 {
+            continue;
+        }
+        let (a, b) = if dist[p] <= dist[q] { (p, q) } else { (q, p) };
+        let filled = party::phase(front, dist[a] as f32, dist[a] as f32 + 1.0);
+        if filled <= 0.0 {
+            continue;
+        }
+        let ((ax, ay), (bx, by)) = (centre(a), centre(b));
+        let (ex, ey) = (ax + ((bx - ax) as f32 * filled) as i32, ay + ((by - ay) as f32 * filled) as i32);
+        // As the board lays them out: side by side with gaps between.
+        let mut gw = lw;
+        while lw * count + gw * (count + 1) > ts && gw > 0 {
+            gw -= 1;
+        }
+        let across = ts / 2 - (lw * count + gw * (count + 1)) / 2 - ts / 2;
+        for k in 0..count {
+            let off = across + gw + k * (lw + gw);
+            if ay == by {
+                dr.rect(ax.min(ex), ay + off, (ex - ax).abs() + 1, lw, party::VICTORY);
+            } else {
+                dr.rect(ax + off, ay.min(ey), lw, (ey - ay).abs() + 1, party::VICTORY);
+            }
+        }
+    }
+
+    // The islands over the ends of the bridges: those reached in the
+    // victory colour, the rest as they were.
+    let (orad, irad) = (ds.island_radius(), ds.island_radius() - ds.line_width());
+    for (i, is) in state.islands.iter().enumerate() {
+        let (cx, cy) = centre(i);
+        let reached = dist[i] >= 0 && front >= dist[i] as f32;
+        let colour = if reached { party::VICTORY } else { COL_FOREGROUND };
+        dr.circle(cx, cy, orad, colour, colour);
+        dr.circle(cx, cy, irad, COL_BACKGROUND, COL_BACKGROUND);
+        let size = if is.count < 10 { ts * 7 / 10 } else { ts * 5 / 10 };
+        dr.text(
+            cx,
+            cy,
+            ffi::FONT_VARIABLE,
+            size,
+            ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
+            colour,
+            &format!("{}", is.count),
+        );
+        dr.unclip();
+        if reached {
+            let since = (front - dist[i] as f32) * per_hop + (t - SCENE_JOINED).max(0.0);
+            party::glint(dr, cx as f32, cy as f32, ts as f32 * 0.9, since / 0.6, party::GOLD);
+            party::burst(dr, cx as f32, cy as f32, ts as f32 * 0.8, since / 0.7, 8, i as u32, party::GOLD);
+        }
+    }
+    dr.update(0, 0, state.w * ts + 2 * ds.border(), state.h * ts + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Bridges", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

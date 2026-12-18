@@ -1161,6 +1161,62 @@ impl Game for Untangle {
 
 crate::export_game!(untangle, Untangle);
 
+// ----------------------------------------------------------------------
+// The celebration.
+
+use crate::celebrate as party;
+
+/// How long the lines take to turn the victory colour, in their order.
+const SCENE_STRING: f32 = 2.6;
+/// How long one line takes to be drawn from end to end.
+const SCENE_STROKE: f32 = 0.35;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_STRING + SCENE_STROKE + 0.8
+}
+
+/// The untangled lines are drawn over in the victory colour one after
+/// another, and each point twinkles and turns as the first line reaches it.
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let n = state.n as usize;
+    if ds.x.len() < n || state.edges.is_empty() {
+        return;
+    }
+    let at = |i: usize| (ds.x[i] as f32, ds.y[i] as f32);
+    let count = state.edges.len() as f32;
+    // Wide enough to cover the line it is drawn over.
+    let pen = (ds.tilesize as f32 / 9.0).max(3.0);
+    // When each point is first reached; none is before the scene ends.
+    let mut reached = vec![f32::MAX; n];
+    for (i, &(a, b)) in state.edges.iter().enumerate() {
+        let start = SCENE_STRING * i as f32 / count;
+        let (a, b) = (a as usize, b as usize);
+        reached[a] = reached[a].min(start);
+        reached[b] = reached[b].min(start + SCENE_STROKE);
+        let p = party::phase(t, start, start + SCENE_STROKE);
+        if p <= 0.0 {
+            continue;
+        }
+        let ((ax, ay), (bx, by)) = (at(a), at(b));
+        dr.thick_line(pen, ax, ay, ax + (bx - ax) * p, ay + (by - ay) * p, party::VICTORY);
+    }
+    let r = CIRCLE_RADIUS as f32;
+    for i in 0..n {
+        let since = t - reached[i];
+        if since <= 0.0 {
+            continue;
+        }
+        let (x, y) = at(i);
+        let swell = 1.0 + 0.5 * (1.0 - party::phase(since, 0.0, 0.3));
+        dr.thick_circle(1.5, x, y, r * swell, party::VICTORY, party::WHITE);
+        party::glint(dr, x, y, r * 4.0, since / 0.6, party::GOLD);
+    }
+    let size = (coordlimit(state.n) * ds.tilesize) as i32;
+    dr.update(0, 0, size, size);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Untangle", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

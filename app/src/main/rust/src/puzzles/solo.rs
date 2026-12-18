@@ -3935,6 +3935,67 @@ mod export {
     crate::export_game!(solo, super::Solo);
 }
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the answer is
+// checked, a bar of light going down the rows and another across the
+// columns, and then a firework goes up for every digit.
+
+use crate::celebrate as party;
+
+const SCENE_CHECK: f32 = 1.3;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_CHECK + 2.4
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    let cr = state.cr as i32;
+    if ts < 4.0 {
+        return;
+    }
+    let x0 = ds.border() as f32;
+    let side = cr as f32 * ts;
+    let thick = (ts / 7.0).max(2.0);
+
+    // The bars: a frame round one row, and one round one column, each
+    // stepping along with a tick left behind at the edge.
+    let p = party::phase(t, 0.0, SCENE_CHECK);
+    if p < 1.0 {
+        let k = ((p * cr as f32) as i32).min(cr - 1);
+        let at = x0 + k as f32 * ts;
+        dr.frame(x0 as i32, at as i32, side as i32, ts as i32, thick as i32, party::GOLD);
+        dr.frame(at as i32, x0 as i32, ts as i32, side as i32, thick as i32, party::SKY);
+    }
+    let checked = (p * cr as f32) as i32;
+    for k in 0..checked.min(cr) {
+        let c = x0 + (k as f32 + 0.5) * ts;
+        let r = (ts * 0.1).max(1.0) as i32;
+        dr.circle((x0 * 0.5) as i32, c as i32, r, party::GOLD, party::GOLD);
+        dr.circle(c as i32, (x0 * 0.5) as i32, r, party::SKY, party::SKY);
+    }
+
+    // The fireworks, one for each digit, spread over the board.
+    for d in 0..cr as u32 {
+        let start = SCENE_CHECK + 1.4 * d as f32 / cr as f32;
+        let cx = x0 + side * (0.12 + 0.76 * party::chance(d, 61));
+        let cy = x0 + side * (0.12 + 0.6 * party::chance(d, 62));
+        let rise = party::phase(t, start - 0.3, start);
+        if rise > 0.0 && rise < 1.0 {
+            let y = x0 + side + (cy - x0 - side) * party::ease_out(rise);
+            dr.thick_line((ts / 10.0).max(1.0), cx, y, cx, y + ts * 0.5, party::GOLD);
+        }
+        let colour = party::BRIGHT[d as usize % 8];
+        let life = party::phase(t, start, start + 1.0);
+        party::burst(dr, cx, cy, side * 0.2, life, 16, d + 70, colour);
+        party::burst(dr, cx, cy, side * 0.11, life, 9, d + 170, party::WHITE);
+    }
+    let s = size(cr, ds.tilesize);
+    dr.update(0, 0, s, s);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Solo", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

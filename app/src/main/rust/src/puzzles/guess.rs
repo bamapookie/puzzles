@@ -1500,6 +1500,64 @@ impl Game for Guess {
 
 crate::export_game!(guess, Guess);
 
+// ----------------------------------------------------------------------
+// The celebration.
+
+use crate::celebrate as party;
+
+/// How long after one peg the next is matched.
+const SCENE_PEG: f32 = 0.45;
+
+fn scene_length(state: &State) -> f32 {
+    SCENE_PEG * state.params.npegs as f32 + 1.2
+}
+
+/// The winning guess is checked against the answer peg by peg: a line in
+/// the victory colour drops from each peg to the one it matches, both
+/// get a ring, and the pair twinkles.
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let m = ds.m;
+    if state.solved <= 0 || m.pegsz < 6 {
+        return;
+    }
+    let row = state.next_go.clamp(0, m.nguesses - 1);
+    let r = m.pegrad as f32;
+    let pen = (r / 4.0).max(2.0);
+    let (top, bottom) = (m.guess_y(row) as f32 + r, m.soln_y() as f32 + r);
+    for p in 0..m.npegs {
+        let since = t - SCENE_PEG * p as f32;
+        if since <= 0.0 {
+            continue;
+        }
+        let cx = m.guess_x(p) as f32 + r;
+        let drop = party::ease_out(party::phase(since, 0.0, 0.3));
+        let (from, to) = (top + r + pen, bottom - r - pen);
+        if to > from {
+            dr.thick_line(pen, cx, from, cx, from + (to - from) * drop, party::VICTORY);
+        }
+        dr.thick_circle(pen, cx, top, r + pen, -1, party::VICTORY);
+        party::glint(dr, cx, top, r * 2.2, since / 0.6, party::GOLD);
+        if drop >= 1.0 {
+            let landed = since - 0.3;
+            dr.thick_circle(pen, cx, bottom, r + pen, -1, party::VICTORY);
+            party::glint(dr, cx, bottom, r * 2.2, landed / 0.6, party::GOLD);
+            party::burst(
+                dr,
+                cx,
+                bottom,
+                r * 2.5,
+                landed / 0.6,
+                6,
+                p as u32,
+                party::BRIGHT[p as usize % party::BRIGHT.len()],
+            );
+        }
+    }
+    dr.update(0, 0, m.w, m.h);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Guess", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

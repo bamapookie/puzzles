@@ -1507,6 +1507,99 @@ fn scan_flip(p: &[u8]) -> Option<(i32, i32, i32, &[u8])> {
 
 crate::export_game!(palisade, Palisade);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the fences go up.
+// One region after another, from the top left, has its fence turn the
+// victory colour, with a glint as it does.
+
+use crate::celebrate as party;
+
+/// For each square, the number of its region, counted in the order of
+/// each region's first square; and how many regions there are.
+fn scene_regions(state: &State) -> (Vec<i32>, i32) {
+    let (w, h) = (state.params.w, state.params.h);
+    let mut region = vec![-1; (w * h) as usize];
+    let mut count = 0;
+    for start in 0..(w * h) as usize {
+        if region[start] >= 0 {
+            continue;
+        }
+        region[start] = count;
+        let mut todo = vec![start as i32];
+        while let Some(i) = todo.pop() {
+            let (x, y) = (i % w, i / w);
+            for (dir, (dx, dy)) in [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().enumerate() {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= w || ny >= h || state.borders[i as usize] & border(dir) != 0 {
+                    continue;
+                }
+                let j = (ny * w + nx) as usize;
+                if region[j] < 0 {
+                    region[j] = count;
+                    todo.push(j as i32);
+                }
+            }
+        }
+        count += 1;
+    }
+    (region, count)
+}
+
+const SCENE_FENCING: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_FENCING + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.params.w, state.params.h);
+    if ts < 6 {
+        return;
+    }
+    let (region, count) = scene_regions(state);
+    let line = ds.width();
+    let turn = |r: i32| SCENE_FENCING * r as f32 / count.max(1) as f32;
+    for i in 0..(w * h) as usize {
+        if t < turn(region[i]) {
+            continue;
+        }
+        let (x, y) = (ds.margin() + ts * (i as i32 % w), ds.margin() + ts * (i as i32 / w));
+        let b = state.borders[i];
+        // Each side with its corners, so that the fence joins up.
+        if b & BORDER_U != 0 {
+            dr.rect(x, y, ts + line, line, party::VICTORY);
+        }
+        if b & BORDER_D != 0 {
+            dr.rect(x, y + ts, ts + line, line, party::VICTORY);
+        }
+        if b & BORDER_L != 0 {
+            dr.rect(x, y, line, ts + line, party::VICTORY);
+        }
+        if b & BORDER_R != 0 {
+            dr.rect(x + ts, y, line, ts + line, party::VICTORY);
+        }
+    }
+    // A glint in the first square of each region as its fence goes up.
+    let mut seen = -1;
+    for i in 0..(w * h) as usize {
+        if region[i] <= seen {
+            continue;
+        }
+        seen = region[i];
+        let (cx, cy) = (
+            ds.margin() + ts * (i as i32 % w) + ds.center(),
+            ds.margin() + ts * (i as i32 / w) + ds.center(),
+        );
+        let since = t - turn(region[i]);
+        party::glint(dr, cx as f32, cy as f32, ts as f32 * 0.8, since / 0.6, party::GOLD);
+        party::burst(dr, cx as f32, cy as f32, ts as f32 * 0.8, since / 0.7, 8, i as u32, party::GOLD);
+    }
+    dr.update(0, 0, w * ts + line + 2 * ds.margin(), h * ts + line + 2 * ds.margin());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Palisade", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

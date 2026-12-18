@@ -1320,6 +1320,151 @@ fn draw_cell(dr: &mut Drawing, ts: i32, r: i32, c: i32, cell: DrawCell) {
 
 crate::export_game!(range, Range);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): every number counts
+// itself. Each starts at 0, a little after the one before, and goes up
+// by one as each square it can see is coloured: one arm at a time (up,
+// right, down, left), each from its far end inwards, and its own square
+// last, so that the count ends on the number it began as. A square seen
+// by several numbers counts for each of them.
+
+use crate::celebrate as party;
+
+/// The longest the starts are spread over, and the longest one number
+/// takes to count.
+const SCENE_STARTS: f32 = 5.0;
+const SCENE_COUNT: f32 = 1.6;
+
+/// The numbered squares, in reading order.
+fn scene_clues(state: &State) -> Vec<(i32, i32)> {
+    let w = state.w;
+    (0..state.w * state.h).filter(|&i| state.grid[i as usize] > 0).map(|i| (i % w, i / w)).collect()
+}
+
+/// The squares a number counts, in the order it counts them.
+fn scene_seen(state: &State, x: i32, y: i32) -> Vec<(i32, i32)> {
+    let (w, h) = (state.w, state.h);
+    let mut seen = Vec::new();
+    for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+        let from = seen.len();
+        let (mut sx, mut sy) = (x + dx, y + dy);
+        while sx >= 0 && sx < w && sy >= 0 && sy < h && state.grid[(sy * w + sx) as usize] != BLACK {
+            seen.push((sx, sy));
+            sx += dx;
+            sy += dy;
+        }
+        seen[from..].reverse();
+    }
+    seen.push((x, y));
+    seen
+}
+
+/// The gap between one number starting to count and the next.
+fn scene_gap(clues: usize) -> f32 {
+    if clues < 2 {
+        0.0
+    } else {
+        0.5f32.min(SCENE_STARTS / (clues - 1) as f32)
+    }
+}
+
+/// How long a number takes over each square.
+fn scene_step(squares: usize) -> f32 {
+    0.16f32.min(SCENE_COUNT / squares.max(1) as f32)
+}
+
+fn scene_length(state: &State) -> f32 {
+    let clues = scene_clues(state);
+    let gap = scene_gap(clues.len());
+    let end = clues
+        .iter()
+        .enumerate()
+        .map(|(i, &(x, y))| {
+            let n = scene_seen(state, x, y).len();
+            gap * i as f32 + scene_step(n) * n as f32
+        })
+        .fold(0.0f32, f32::max);
+    end + 1.2
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.w, state.h);
+    if ts < 6 {
+        return;
+    }
+    let clues = scene_clues(state);
+    let gap = scene_gap(clues.len());
+    let corner = |x: i32, y: i32| (ts / 2 + x * ts, ts / 2 + y * ts);
+    // How far each number has counted, and how long ago each square was
+    // first coloured.
+    let mut counts: Vec<Option<(usize, usize, f32)>> = Vec::new();
+    let mut coloured = vec![f32::MAX; (w * h) as usize];
+    for (i, &(x, y)) in clues.iter().enumerate() {
+        let since = t - gap * i as f32;
+        if since < 0.0 {
+            counts.push(None);
+            continue;
+        }
+        let seen = scene_seen(state, x, y);
+        let step = scene_step(seen.len());
+        let count = ((since / step) as usize).min(seen.len());
+        for (k, &(sx, sy)) in seen[..count].iter().enumerate() {
+            let at = &mut coloured[(sy * w + sx) as usize];
+            *at = at.min(gap * i as f32 + step * (k + 1) as f32);
+        }
+        counts.push(Some((count, seen.len(), since - step * seen.len() as f32)));
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let at = coloured[(y * w + x) as usize];
+            if at <= t {
+                let (left, top) = corner(x, y);
+                let grown = party::ease_out(party::phase(t, at, at + 0.12));
+                let side = ((ts - 2) as f32 * (0.5 + 0.5 * grown)) as i32;
+                dr.round_rect(
+                    left + (ts - side + 1) / 2,
+                    top + (ts - side + 1) / 2,
+                    side,
+                    side,
+                    ts / 8,
+                    party::TINT,
+                );
+            }
+        }
+    }
+    for (&(x, y), counted) in clues.iter().zip(&counts) {
+        let (left, top) = corner(x, y);
+        let own = coloured[(y * w + x) as usize] <= t;
+        let number = state.grid[(y * w + x) as usize] as usize;
+        let shown = match counted {
+            // Not yet started: the number itself, as on the board.
+            None if !own => continue,
+            None => number,
+            Some((count, _, _)) => *count,
+        };
+        if !own {
+            dr.rect(left + 2, top + 2, ts - 3, ts - 3, party::GROUND);
+        }
+        dr.text(
+            left + ts / 2,
+            top + ts / 2,
+            ffi::FONT_VARIABLE,
+            ts * 3 / 5,
+            ffi::ALIGN_VCENTRE | ffi::ALIGN_HCENTRE,
+            party::INK,
+            &format!("{shown}"),
+        );
+        // Once it has counted them all it is ringed as met.
+        if let Some((_, _, done)) = counted {
+            party::mark(dr, left, top, ts, *done, true);
+        }
+    }
+    dr.update(0, 0, (w + 1) * ts, (h + 1) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Range", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

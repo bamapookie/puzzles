@@ -2136,6 +2136,45 @@ impl Game for Magnets {
 
 crate::export_game!(magnets, Magnets);
 
+// ----------------------------------------------------------------------
+// The celebration.
+
+use crate::celebrate as party;
+
+/// How long the magnets take to snap together, one after another.
+const SCENE_SNAP: f32 = 2.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SNAP + 0.9
+}
+
+/// Each magnet snaps shut in its turn: both its poles are marked right
+/// and a spark jumps where they meet. The neutral dominoes stay quiet.
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.w, state.h);
+    for i in 0..state.wh {
+        let other = state.common.dominoes[i as usize];
+        if other <= i || state.grid[i as usize] == NEUTRAL {
+            continue;
+        }
+        let since = t - SCENE_SNAP * party::chance(i as u32, 11);
+        if since <= 0.0 {
+            continue;
+        }
+        let (ax, ay) = (ds.coord(i % w), ds.coord(i / w));
+        let (bx, by) = (ds.coord(other % w), ds.coord(other / w));
+        party::mark(dr, ax, ay, ts, since, false);
+        party::mark(dr, bx, by, ts, since, false);
+        let (cx, cy) = ((ax + bx + ts) as f32 / 2.0, (ay + by + ts) as f32 / 2.0);
+        party::glint(dr, cx, cy, ts as f32 * 0.9, since / 0.7, party::GOLD);
+        party::burst(dr, cx, cy, ts as f32 * 0.7, since / 0.5, 6, i as u32, party::GOLD);
+    }
+    dr.update(0, 0, (w + 2) * ts + 2 * border(ts), (h + 2) * ts + 2 * border(ts));
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Magnets", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

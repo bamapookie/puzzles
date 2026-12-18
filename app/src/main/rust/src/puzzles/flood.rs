@@ -1022,6 +1022,79 @@ impl Game for Flood {
 
 crate::export_game!(flood, Flood);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the board is all
+// water now. Waves roll across it, and a paper boat sails over from one
+// side to the other, bobbing.
+
+use crate::celebrate as party;
+
+fn scene_length(_state: &State) -> f32 {
+    3.6
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    if ts < 4.0 {
+        return;
+    }
+    let (x0, y0) = (ds.coord(0) as f32, ds.coord(0) as f32);
+    let (w, h) = (state.w as f32 * ts, state.h as f32 * ts);
+    let size = w.min(h);
+    dr.clip(x0 as i32, y0 as i32, w as i32, h as i32);
+
+    // Rows of wave crests, each row drifting its own way.
+    let rows = 5;
+    let swell = party::phase(t, 0.0, 0.5) * party::phase(3.6 - t, 0.0, 0.5);
+    let crest = |row: i32, x: f32| {
+        let dir = if row % 2 == 0 { 1.0 } else { -1.0 };
+        let level = y0 + h * (row as f32 + 0.7) / rows as f32;
+        level
+            + size
+                * 0.035
+                * swell
+                * party::sin(party::TURN * (x / (size * 0.3) + dir * t * 0.8 + row as f32 * 0.3))
+    };
+    let thick = (size / 90.0).max(1.0);
+    let steps = 36;
+    for row in 0..rows {
+        for i in 0..steps {
+            // Dashes, so the water shows between them.
+            if (i + row) % 3 == 2 {
+                continue;
+            }
+            let (xa, xb) = (x0 + w * i as f32 / steps as f32, x0 + w * (i + 1) as f32 / steps as f32);
+            dr.thick_line(thick, xa, crest(row, xa), xb, crest(row, xb), party::WHITE);
+        }
+    }
+
+    // The boat rides the middle row, tipping with the slope under it.
+    let p = party::phase(t, 0.2, 3.4);
+    let bx = x0 - size * 0.15 + (w + size * 0.3) * p;
+    let by = crest(2, bx);
+    let tip = (crest(2, bx + size * 0.05) - crest(2, bx - size * 0.05)) / (size * 0.1);
+    let big = size * 0.22;
+    let hull = [(-0.5, -0.2), (0.5, -0.2), (0.28, 0.08), (-0.28, 0.08)];
+    let sail = [(0.0, -0.75), (0.22, -0.2), (-0.22, -0.2)];
+    party::shape(dr, bx, by, big, tip, &sail, party::WHITE, party::GREY);
+    party::shape(dr, bx, by, big, tip, &hull, party::WHITE, party::GREY);
+    // Its wake.
+    for k in 1..4 {
+        let x = bx - big * (0.45 + 0.2 * k as f32);
+        dr.circle(
+            x as i32,
+            (crest(2, x) + big * 0.05) as i32,
+            (big * 0.05 / k as f32).max(1.0) as i32,
+            party::WHITE,
+            party::WHITE,
+        );
+    }
+    dr.unclip();
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.border(), state.h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Flood", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1789,6 +1789,7 @@ fn tile_redraw(
     num: i32,
     f: u32,
     angle_offset: f64,
+    ground: Option<i32>,
 ) {
     let ts = ds.tilesize;
     let cb = ts / 16;
@@ -1833,7 +1834,8 @@ fn tile_redraw(
     let sarrowcol = if f & F_DIM != 0 { dim(setcol) } else { COL_ARROW };
 
     // The background.
-    dr.rect(tx, ty, ts, ts, if f & F_DIM != 0 { dimbg(setcol) } else { setcol });
+    // (A celebration has its own colour for it.)
+    dr.rect(tx, ty, ts, ts, ground.unwrap_or(if f & F_DIM != 0 { dimbg(setcol) } else { setcol }));
 
     // The large arrow, pointing out; or a star in the last square.
     let asz = ds.arrow_halfsz();
@@ -2592,6 +2594,7 @@ impl Game for Signpost {
                         state.nums[i],
                         f,
                         sign as f64 * angle_offset,
+                        None,
                     );
                     ds.nums[i] = state.nums[i];
                     ds.f[i] = f;
@@ -2656,6 +2659,93 @@ fn scan_cut(mv: &[u8]) -> Option<(u8, i32, i32)> {
 }
 
 crate::export_game!(signpost, Signpost);
+
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): a traveller follows
+// the signposts, hopping from 1 all the way to the last square, each
+// square turning the victory colour as it is left, and plants a flag at
+// the end.
+
+use crate::celebrate as party;
+
+fn scene_hops(state: &State) -> f32 {
+    (1.2 + 0.24 * state.n as f32).clamp(4.0, 9.0)
+}
+
+fn scene_length(state: &State) -> f32 {
+    scene_hops(state) + 0.9
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    let n = state.n;
+    if ts < 6.0 || n < 2 {
+        return;
+    }
+    // The squares in the order of their numbers.
+    let mut order = vec![-1i32; n as usize];
+    for (i, &num) in state.nums.iter().enumerate() {
+        if num >= 1 && num <= n {
+            order[num as usize - 1] = i as i32;
+        }
+    }
+    if order.contains(&-1) {
+        return;
+    }
+    let centre = |i: i32| (ds.coord(i % state.w) as f32 + ts / 2.0, ds.coord(i / state.w) as f32 + ts / 2.0);
+    let hops = scene_hops(state);
+    let done = party::phase(t, 0.0, hops) * (n - 1) as f32;
+    let k = (done as i32).min(n - 2);
+    let f = (done - k as f32).min(1.0);
+
+    // The squares the traveller has been through, and the last one once
+    // it is reached, drawn again on the victory colour.
+    let through = if t >= hops { n } else { k + 1 };
+    for &i in order.iter().take(through as usize) {
+        let f = if state.flags[i as usize] & FLAG_IMMUTABLE != 0 { F_IMMUTABLE } else { 0 };
+        let (x, y) = (ds.coord(i % state.w), ds.coord(i / state.w));
+        tile_redraw(dr, ds, x, y, state.dirs[i as usize], state.nums[i as usize], f, 0.0, Some(party::TINT));
+    }
+
+    let (ax, ay) = centre(order[k as usize]);
+    let (bx, by) = centre(order[k as usize + 1]);
+    let glide = f * f * (3.0 - 2.0 * f);
+    let x = ax + (bx - ax) * glide;
+    let hop = ts * 0.45 * 4.0 * f * (1.0 - f);
+    let y = ay + (by - ay) * glide - hop;
+    let arrived = t >= hops;
+
+    // A shadow on the ground, then the traveller: a cloak and a head.
+    let shadow = (ts * 0.16 * (1.0 - 0.5 * hop / (ts * 0.45))).max(1.0);
+    dr.circle(x as i32, (y + hop + ts * 0.3) as i32, shadow as i32, party::GREY, party::GREY);
+    let cloak = [(-0.2, 0.3), (0.0, -0.12), (0.2, 0.3)];
+    party::shape(dr, x, y, ts, 0.0, &cloak, party::BLUE, party::BLACK);
+    dr.circle(x as i32, (y - ts * 0.16) as i32, (ts * 0.11).max(1.0) as i32, party::PINK, party::BLACK);
+
+    if arrived {
+        // The flag goes up beside the traveller.
+        let up = party::ease_out(party::phase(t, hops, hops + 0.3));
+        let (px, base) = (bx + ts * 0.28, by + ts * 0.3);
+        let top = base - ts * 0.7 * up;
+        dr.thick_line((ts / 16.0).max(1.0), px, base, px, top, party::BLACK);
+        let wave = 0.06 * party::sin(party::TURN * t * 2.0);
+        let flag = [(0.0, 0.0), (0.3, 0.08 + wave), (0.0, 0.2)];
+        party::shape(dr, px, top, ts * up, 0.0, &flag, party::RED, party::RED);
+        party::burst(
+            dr,
+            bx,
+            by - ts * 0.3,
+            ts * 1.5,
+            party::phase(t, hops + 0.1, hops + 0.9),
+            14,
+            7,
+            party::GOLD,
+        );
+    }
+    dr.update(0, 0, state.w * ds.tilesize + 2 * ds.border(), state.h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Signpost", State, DrawState, Ui, scene_length, scene_draw);
 
 #[cfg(test)]
 mod tests {

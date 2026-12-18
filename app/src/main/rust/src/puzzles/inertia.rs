@@ -1503,6 +1503,73 @@ impl Game for Inertia {
 
 crate::export_game!(inertia, Inertia);
 
+// ----------------------------------------------------------------------
+// The celebration.
+
+use crate::celebrate as party;
+
+/// How long the all-clear takes to spread from the ball to the far corner.
+const SCENE_CLEAR: f32 = 2.4;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_CLEAR + 1.0
+}
+
+/// With the last gem taken the all-clear spreads out from the ball: it
+/// gets a ring in the victory colour and a shower of sparks, and every
+/// mine it did not touch is ticked off as harmless, nearest first.
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize as f32;
+    if ts < 4.0 {
+        return;
+    }
+    let (w, h) = (state.w, state.h);
+    let far = (w.max(h)).max(1) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            if at(w, h, &state.grid, x, y) != MINE {
+                continue;
+            }
+            let away = (x - state.px).abs().max((y - state.py).abs()) as f32;
+            let since = t - 0.3 - SCENE_CLEAR * away / far;
+            if since <= 0.0 {
+                continue;
+            }
+            let pop = party::ease_out(party::phase(since, 0.0, 0.2));
+            let (cx, cy) = (ds.coord(x) as f32 + ts / 2.0, ds.coord(y) as f32 + ts / 2.0);
+            let r = ts * 0.3 * pop;
+            if r >= 2.0 {
+                dr.circle(cx as i32, cy as i32, r as i32, party::VICTORY, party::WHITE);
+                let pen = (r * 0.3).max(1.0);
+                let k = r * 0.5;
+                dr.thick_line(pen, cx - k, cy, cx - k * 0.25, cy + k * 0.7, party::WHITE);
+                dr.thick_line(pen, cx - k * 0.25, cy + k * 0.7, cx + k, cy - k * 0.65, party::WHITE);
+            }
+        }
+    }
+    // The ball itself.
+    let (cx, cy) = (ds.coord(state.px) as f32 + ts / 2.0, ds.coord(state.py) as f32 + ts / 2.0);
+    let settle = party::ease_out(party::phase(t, 0.0, 0.3));
+    dr.thick_circle((ts / 10.0).max(2.0), cx, cy, ts * (0.62 - 0.2 * settle), -1, party::VICTORY);
+    party::glint(dr, cx, cy, ts * 1.2, t / 0.7, party::GOLD);
+    for round in 0..3u32 {
+        let from = round as f32 * 0.7;
+        party::burst(
+            dr,
+            cx,
+            cy,
+            ts * 1.6,
+            party::phase(t, from, from + 0.8),
+            10,
+            round,
+            party::BRIGHT[round as usize],
+        );
+    }
+    dr.update(0, 0, w * ds.tilesize + 2 * ds.border(), h * ds.tilesize + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Inertia", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1393,6 +1393,37 @@ fn tile_redraw(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, num: u8, f: u8)
 
 crate::export_game!(singles, Singles);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): every number left
+// standing is marked in the victory colour, in a wave from the top left
+// corner, with a sparkle here and there.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.w, state.h);
+    let far = (w + h).max(1) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            if state.flags[(y * w + x) as usize] & F_BLACK != 0 {
+                continue;
+            }
+            let since = t - SCENE_SWEEP * (x + y) as f32 / far;
+            party::mark(dr, ds.coord(x), ds.coord(y), ts, since, (x * 5 + y * 3) % 4 == 0);
+        }
+    }
+    dr.update(0, 0, w * ts + 2 * ds.border(), h * ts + 2 * ds.border());
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Singles", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

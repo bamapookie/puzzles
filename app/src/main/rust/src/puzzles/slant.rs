@@ -2506,6 +2506,68 @@ mod plain {
     }
 }
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): the lines are drawn
+// over in the victory colour, in a wave that runs from the top left
+// corner to the bottom right, with a glint on each as it turns.
+
+use crate::celebrate as party;
+
+const SCENE_SWEEP: f32 = 2.2;
+
+fn scene_length(_state: &State) -> f32 {
+    SCENE_SWEEP + 0.8
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    let (w, h) = (state.p.w, state.p.h);
+    if ts < 6 {
+        return;
+    }
+    let far = (w + h - 1).max(1) as f32;
+    let front = far * party::phase(t, 0.0, SCENE_SWEEP);
+    let per_square = SCENE_SWEEP / far;
+    let thick = (ts as f32 / 6.0).max(3.0);
+    for y in 0..h {
+        for x in 0..w {
+            let d = (x + y) as f32;
+            let s = state.soln[(y * w + x) as usize];
+            if s == 0 || front <= d {
+                continue;
+            }
+            let (x0, y0, x1, y1) =
+                (ds.coord(x) as f32, ds.coord(y) as f32, ds.coord(x + 1) as f32, ds.coord(y + 1) as f32);
+            // Each line is drawn from its upper end as the wave crosses.
+            let p = party::phase(front, d, d + 1.0);
+            if s == BACK {
+                dr.thick_line(thick, x0, y0, x0 + (x1 - x0) * p, y0 + (y1 - y0) * p, party::VICTORY);
+            } else {
+                dr.thick_line(thick, x1, y0, x1 + (x0 - x1) * p, y0 + (y1 - y0) * p, party::VICTORY);
+            }
+        }
+    }
+    // The clues go back on top of the ends of the lines.
+    let pw = w + 1;
+    for y in 0..=h {
+        for x in 0..=w {
+            draw_clue(dr, ds, x, y, state.clues[(y * pw + x) as usize], false);
+        }
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let since = (front - (x + y) as f32 - 1.0) * per_square + (t - SCENE_SWEEP).max(0.0);
+            if since > 0.0 && (x * 7 + y * 3) % 4 == 0 {
+                let (cx, cy) = (ds.coord(x) as f32 + ts as f32 / 2.0, ds.coord(y) as f32 + ts as f32 / 2.0);
+                party::glint(dr, cx, cy, ts as f32 * 0.7, since / 0.5, party::GOLD);
+            }
+        }
+    }
+    dr.update(0, 0, (w + 2) * ts, (h + 2) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Slant", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

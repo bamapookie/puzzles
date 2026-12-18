@@ -29,6 +29,7 @@
 
 extern crate alloc;
 
+pub mod celebrate;
 #[cfg(test)]
 mod chost;
 pub mod divvy;

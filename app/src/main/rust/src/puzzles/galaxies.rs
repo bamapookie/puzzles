@@ -2687,6 +2687,109 @@ const PRESETS: [Params; 6] = [
 
 crate::export_game!(galaxies, Galaxies);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): each galaxy in turn
+// fills with the victory tint from its centre outwards, so that the two
+// halves are seen to grow as mirror images of one another, and the
+// centre sparkles when it is full.
+
+use crate::celebrate as party;
+
+/// How long one galaxy takes to fill, and the longest all of them take.
+const SCENE_FILL: f32 = 0.7;
+const SCENE_SHOW: f32 = 4.5;
+
+/// The gap between one galaxy starting to fill and the next.
+fn scene_gap(count: usize) -> f32 {
+    if count < 2 {
+        0.0
+    } else {
+        (SCENE_FILL * 0.6).min((SCENE_SHOW - SCENE_FILL) / (count - 1) as f32)
+    }
+}
+
+fn scene_length(state: &State) -> f32 {
+    scene_gap(state.dots.len()) * state.dots.len().saturating_sub(1) as f32 + SCENE_FILL + 1.2
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let ts = ds.tilesize;
+    if ts < 6 {
+        return;
+    }
+    let (w, h) = (state.w, state.h);
+    // A side of a tile is a border if it has an edge drawn on it or is
+    // the edge of the board.
+    let fenced = |x: i32, y: i32| {
+        x <= 0 || y <= 0 || x >= state.sx - 1 || y >= state.sy - 1 || state.sp(x, y).flags & F_EDGE_SET != 0
+    };
+    let gap = scene_gap(state.dots.len());
+    let mut taken = vec![false; (w * h) as usize];
+    for (i, &dot) in state.dots.iter().enumerate() {
+        let (gx, gy) = state.xy(dot);
+        // The galaxy: the tiles reached from those the dot is on without
+        // crossing a border.
+        let across = |g: i32| if g % 2 == 1 { (g - 1) / 2..(g - 1) / 2 + 1 } else { g / 2 - 1..g / 2 + 1 };
+        let mut tiles: Vec<(i32, i32)> = Vec::new();
+        for ty in across(gy) {
+            for tx in across(gx) {
+                if tx >= 0 && tx < w && ty >= 0 && ty < h && !taken[(ty * w + tx) as usize] {
+                    taken[(ty * w + tx) as usize] = true;
+                    tiles.push((tx, ty));
+                }
+            }
+        }
+        let mut next = 0;
+        while next < tiles.len() {
+            let (tx, ty) = tiles[next];
+            next += 1;
+            for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+                let (nx, ny) = (tx + dx, ty + dy);
+                if !fenced(2 * tx + 1 + dx, 2 * ty + 1 + dy) && !taken[(ny * w + nx) as usize] {
+                    taken[(ny * w + nx) as usize] = true;
+                    tiles.push((nx, ny));
+                }
+            }
+        }
+
+        let since = t - gap * i as f32;
+        if since <= 0.0 {
+            continue;
+        }
+        // One circle grows from the dot until it covers the furthest
+        // corner of the galaxy, and each tile shows the part of it that
+        // falls inside its borders: the tint spreads smoothly, and by the
+        // same amount on both sides of the dot.
+        let (cx, cy) = (ds.coord(0) + gx * ts / 2, ds.coord(0) + gy * ts / 2);
+        let furthest = tiles
+            .iter()
+            .map(|&(tx, ty)| {
+                let (dx, dy) = ((2 * tx + 1 - gx).abs() + 1, (2 * ty + 1 - gy).abs() + 1);
+                unsafe { crate::sys::sqrt((dx * dx + dy * dy) as f64) as f32 }
+            })
+            .fold(1.0f32, f32::max);
+        let radius = (furthest * ts as f32 / 2.0 * party::phase(since, 0.0, SCENE_FILL)) as i32;
+        let edge = ds.edge_thickness() + 1;
+        if radius >= 1 {
+            for &(tx, ty) in &tiles {
+                let (px, py) = (2 * tx + 1, 2 * ty + 1);
+                let inset = |fence: bool| if fence { edge } else { 0 };
+                let (l, r) = (inset(fenced(px - 1, py)), inset(fenced(px + 1, py)));
+                let (u, d) = (inset(fenced(px, py - 1)), inset(fenced(px, py + 1)));
+                dr.clip(ds.coord(tx) + l, ds.coord(ty) + u, ts - l - r, ts - u - d);
+                dr.circle(cx, cy, radius, party::TINT, party::TINT);
+                dr.unclip();
+            }
+        }
+        // The dot again, over the tint, and its sparkle once full.
+        dr.circle(cx, cy, ds.dot_size(), party::VICTORY, party::INK);
+        party::glint(dr, cx as f32, cy as f32, ts as f32 * 0.9, (since - SCENE_FILL) / 0.6, party::GOLD);
+    }
+    dr.update(0, 0, (w + 2) * ts, (h + 2) * ts);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Galaxies", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;

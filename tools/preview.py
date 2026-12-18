@@ -27,6 +27,8 @@ from PIL import Image, ImageDraw, ImageFont
 ALIGN_VCENTRE, ALIGN_HCENTRE, ALIGN_HRIGHT = 0x100, 0x001, 0x002
 # How much black goes into a light background to make OUT, in percent (Themes.kt has the same).
 OUTSIDE_LIGHT = 35
+# Where the colours for celebrations start (the engine's celebrate.rs has the same).
+PARTY = 200
 
 FONTS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -207,7 +209,7 @@ def outside(bg):
     return (0, 0, 0) if is_dark(bg) else mix(bg, (0, 0, 0), OUTSIDE_LIGHT)
 
 
-def themed(base, roles, own, bevel=100):
+def themed(base, roles, own, bevel=100, party=None):
     """The colours of one puzzle in a theme; `own` are the puzzle's.
     `bevel` is a trial of a look: how much of the raised and sunken edge
     colours is kept, as a percentage."""
@@ -224,8 +226,13 @@ def themed(base, roles, own, bevel=100):
             return rgb(role)
         return base[role]
 
-    # The list may go on past the puzzle's own colours (see the file).
+    # The list may go on past the puzzle's own colours (see the file),
+    # and the colours for celebrations follow at PARTY for every puzzle.
     out = list(own) + [bg] * max(0, len(roles) - len(own))
+    if party:
+        out += [bg] * (PARTY - len(out))
+        roles = list(roles) + [""] * (PARTY - len(roles)) + list(party)
+        out += [bg] * len(party)
     for i, role in enumerate(roles):
         if "|" in role:
             role = role.split("|")[1 if dark else 0]
@@ -258,7 +265,7 @@ def paint(path, scale, palette, weight=None, bevel=100, smooth=1, surround=False
                 p.colours.append((r, g, b))
                 wanted -= 1
                 if not wanted and palette:
-                    p.colours = themed(palette[0], palette[1], p.colours, bevel)
+                    p.colours = themed(palette[0], palette[1], p.colours, bevel, palette[2] if len(palette) > 2 else None)
                 continue
             words = line.split()
             if not words:
@@ -299,7 +306,8 @@ def main():
     base = roles = None
     if args.theme:
         base = json.load(open(os.path.join(ASSETS, "palettes.json")))[args.theme]
-        roles = json.load(open(os.path.join(ASSETS, "palette_roles.json")))["roles"]
+        roles_file = json.load(open(os.path.join(ASSETS, "palette_roles.json")))
+        roles, party = roles_file["roles"], roles_file.get("party")
     out = args.out or args.dir
     os.makedirs(out, exist_ok=True)
     pictures = []
@@ -309,7 +317,7 @@ def main():
         image = paint(
             os.path.join(args.dir, name),
             args.scale,
-            (base, roles.get(name[:-4], [])) if base else None,
+            (base, roles.get(name[:-4], []), party) if base else None,
             args.weight,
             args.bevel,
             args.smooth,

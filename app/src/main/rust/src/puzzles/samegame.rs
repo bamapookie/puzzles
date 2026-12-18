@@ -1464,6 +1464,50 @@ impl Game for SameGame {
 
 crate::export_game!(samegame, SameGame);
 
+// ----------------------------------------------------------------------
+// The celebration (the app's own; see `celebrate`): with the board
+// cleared there is room for a party. Confetti comes down over all of it
+// and a few fireworks go up.
+
+use crate::celebrate as party;
+
+fn scene_length(_state: &State) -> f32 {
+    3.2
+}
+
+fn scene_draw(dr: &mut Drawing, ds: &DrawState, state: &State, _ui: &Ui, t: f32) {
+    let tile = ds.tile_size() as f32;
+    if tile < 4.0 {
+        return;
+    }
+    let (w, h) = (state.params.w as f32 * tile, state.params.h as f32 * tile);
+    let (x0, y0) = (ds.border() as f32, ds.border() as f32);
+    let reach = w.min(h) * 0.3;
+    for k in 0..5u32 {
+        let start = 0.15 + 0.45 * k as f32;
+        let cx = x0 + w * (0.15 + 0.7 * party::chance(k, 1));
+        let cy = y0 + h * (0.15 + 0.45 * party::chance(k, 2));
+        // The rocket goes up from the foot of the board, then bursts.
+        let rise = party::phase(t, start - 0.3, start);
+        if rise > 0.0 && rise < 1.0 {
+            let y = y0 + h + (cy - y0 - h) * party::ease_out(rise);
+            dr.thick_line((tile / 12.0).max(1.0), cx, y, cx, y + tile * 0.5, party::GOLD);
+        }
+        let colour = party::BRIGHT[(k as usize * 3 + 1) % 8];
+        party::burst(dr, cx, cy, reach, party::phase(t, start, start + 1.0), 18, k + 20, colour);
+        party::burst(dr, cx, cy, reach * 0.6, party::phase(t, start, start + 1.0), 10, k + 40, party::WHITE);
+    }
+    let pieces = ((state.params.w * state.params.h) as u32 * 2).clamp(40, 400);
+    party::confetti(dr, x0, y0, w, h, t, 1.6, 1.6, pieces, 11);
+    let (sw, sh) = (
+        state.params.w * ds.tile_size() + 2 * ds.border(),
+        state.params.h * ds.tile_size() + 2 * ds.border(),
+    );
+    dr.update(0, 0, sw, sh);
+}
+
+pub static SCENE: party::Scene = crate::scene!(c"Same Game", State, DrawState, Ui, scene_length, scene_draw);
+
 #[cfg(test)]
 mod tests {
     use super::*;
