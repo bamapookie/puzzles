@@ -44,7 +44,9 @@ val appVersionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionPa
 
 android {
     namespace = "dev.binaryinfinity.puzzles"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "dev.binaryinfinity.puzzles"
