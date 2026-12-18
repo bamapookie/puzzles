@@ -44,7 +44,9 @@ val appVersionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionPa
 
 android {
     namespace = "dev.binaryinfinity.puzzles"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "dev.binaryinfinity.puzzles"
@@ -120,7 +122,7 @@ kotlin {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.11.0")
