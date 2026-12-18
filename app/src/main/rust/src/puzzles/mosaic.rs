@@ -1065,6 +1065,39 @@ impl Game for Mosaic {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{phrase, three_way};
+    let (w, h) = (state.width, state.height);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let cell = state.cells[i] as i32;
+            let clue = state.board[i];
+            let colour = match cell & STATE_OK_NUM {
+                STATE_MARKED => "black",
+                STATE_BLANK => "white",
+                _ => "unmarked",
+            };
+            let text = phrase(&[
+                colour,
+                &if clue.shown { format!("clue {}", clue.clue) } else { String::new() },
+                if clue.shown && cell & STATE_SOLVED != 0 { "clue met" } else { "" },
+                if cell & STATE_ERROR != 0 { "clue broken" } else { "" },
+            ]);
+            let item = board.square(y, x, (coord_from_cell(x, ts), coord_from_cell(y, ts)), ts, text);
+            three_way(item, (cell & STATE_OK_NUM) as usize, "black", "white", false);
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Mosaic", State, DrawState, Ui, describe);
+
 crate::export_game!(mosaic, Mosaic);
 
 #[cfg(test)]

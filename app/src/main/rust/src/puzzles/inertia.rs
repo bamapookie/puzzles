@@ -1501,6 +1501,79 @@ impl Game for Inertia {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    const WAYS: [(&str, i32); 8] = [
+        ("up", ffi::CURSOR_UP),
+        ("up and right", ffi::MOD_NUM_KEYPAD | b'9' as i32),
+        ("right", ffi::CURSOR_RIGHT),
+        ("down and right", ffi::MOD_NUM_KEYPAD | b'3' as i32),
+        ("down", ffi::CURSOR_DOWN),
+        ("down and left", ffi::MOD_NUM_KEYPAD | b'1' as i32),
+        ("left", ffi::CURSOR_LEFT),
+        ("up and left", ffi::MOD_NUM_KEYPAD | b'7' as i32),
+    ];
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let here = x == state.px && y == state.py;
+            let text = phrase(&[
+                match state.grid[(y * w + x) as usize] {
+                    GEM => "gem",
+                    MINE => "mine",
+                    STOP => "stop",
+                    WALL => "wall",
+                    _ => "empty",
+                },
+                &if !here {
+                    String::new()
+                } else if state.dead {
+                    String::from("the ball is here, blown up")
+                } else {
+                    format!("the ball is here, {} gems left", state.gems)
+                },
+            ]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);
+            if !here || state.dead {
+                continue;
+            }
+            // Each way the ball can go, with where it would come to rest.
+            for (dir, (way, key)) in WAYS.iter().enumerate() {
+                if state.at(x + dx(dir as i32), y + dy(dir as i32)) == WALL {
+                    continue;
+                }
+                let Some(after) = <Inertia as Game>::execute_move(state, format!("{dir}").as_bytes()) else {
+                    continue;
+                };
+                let end = if after.dead {
+                    String::from("into a mine")
+                } else {
+                    let gems = state.gems - after.gems;
+                    format!(
+                        "to row {} column {}{}",
+                        after.py + 1,
+                        after.px + 1,
+                        match gems {
+                            0 => String::new(),
+                            1 => String::from(", taking 1 gem"),
+                            n => format!(", taking {n} gems"),
+                        }
+                    )
+                };
+                item.key(format!("Go {way}, {end}"), *key);
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Inertia", State, DrawState, Ui, describe);
+
 crate::export_game!(inertia, Inertia);
 
 #[cfg(test)]

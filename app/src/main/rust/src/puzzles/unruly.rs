@@ -1537,6 +1537,59 @@ impl Game for Unruly {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase, three_way};
+    let (w, h) = (state.w2, state.h2);
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let (v, given) = (state.grid[i], state.immutable[i]);
+            let colour = match v {
+                N_ONE => "black",
+                N_ZERO => "white",
+                _ => "empty",
+            };
+            // What is wrong with it is what was last drawn: three in a
+            // line, or too many of a colour in its row or column.
+            let drawn = ds.gridfs.get(i).copied().unwrap_or(0);
+            let text = phrase(&[
+                if given { "given" } else { "" },
+                colour,
+                if drawn & (FE_HOR_ROW_MID | FE_VER_ROW_TOP | FE_VER_ROW_BOTTOM) != 0 {
+                    "three in a line"
+                } else {
+                    ""
+                },
+                if drawn & FE_COUNT != 0 { "too many in its line" } else { "" },
+                if drawn & (FE_ROW_MATCH | FE_COL_MATCH) != 0 { "line repeated" } else { "" },
+            ]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tilesize, text);
+            if given {
+                continue;
+            }
+            match v {
+                N_ONE => three_way(item, 1, "black", "white", false),
+                N_ZERO => three_way(item, 2, "black", "white", false),
+                _ => three_way(item, 0, "black", "white", false),
+            }
+            // The middle button empties it whatever it is; that does
+            // for "Unmark" from either colour, in place of the above.
+            if v != EMPTY {
+                let middle = item.middle();
+                item.actions.retain(|a| a.name != "Unmark");
+                item.action("Unmark", click(middle, ffi::MIDDLE_BUTTON).to_vec());
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Unruly", State, DrawState, Ui, describe);
+
 crate::export_game!(unruly, Unruly);
 
 #[cfg(test)]

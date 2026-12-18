@@ -1740,6 +1740,78 @@ fn draw_hints(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32) {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    let o = state.order;
+    board.grid(o, o);
+    let name = |n: i32| String::from(n2c(n as u8, o) as char);
+    const SIDES: [&str; 4] = ["above", "right", "below", "left"];
+    for y in 0..o {
+        for x in 0..o {
+            let here = state.at(x, y);
+            let (n, f) = (state.nums[here] as i32, state.flags[here]);
+            let given = f & F_IMMUTABLE != 0;
+            let contents = match (n, given) {
+                (0, _) => String::from("empty"),
+                (_, true) => format!("given {}", name(n)),
+                (_, false) => name(n),
+            };
+            let noted: Vec<String> =
+                (1..=o).filter(|&k| state.hints[state.hint_at(x, y, k - 1)] != 0).map(name).collect();
+            let noted = if n == 0 { noted } else { Vec::new() };
+            let notes = if noted.is_empty() { String::new() } else { format!("notes {}", noted.join(", ")) };
+
+            // The signs round the square, as they bear on it.
+            let mut greater = Vec::new();
+            let mut less = Vec::new();
+            let mut wrong = f & F_ERROR != 0;
+            for (adj, side) in ADJTHAN.iter().zip(SIDES) {
+                let (nx, ny) = (x + adj.dx, y + adj.dy);
+                if f & adj.f != 0 {
+                    greater.push(side);
+                    wrong |= f & adj.fe != 0;
+                }
+                if nx >= 0 && nx < o && ny >= 0 && ny < o {
+                    let theirs = state.flags[state.at(nx, ny)];
+                    if state.mode == MODE_UNEQUAL && theirs & adj.fo != 0 {
+                        less.push(side);
+                        wrong |= theirs & ADJTHAN.iter().find(|a| a.f == adj.fo).map_or(0, |a| a.fe) != 0;
+                    }
+                }
+            }
+            let mut clue = String::new();
+            if state.mode == MODE_ADJACENT {
+                if !greater.is_empty() {
+                    clue = format!("next to the number {}", greater.join(" and "));
+                }
+            } else {
+                if !greater.is_empty() {
+                    clue = format!("greater than {}", greater.join(" and "));
+                }
+                if !less.is_empty() {
+                    clue = phrase(&[&clue, &format!("less than {}", less.join(" and "))]);
+                }
+            }
+            let selected = match (ui.hshow && ui.hx == x && ui.hy == y, ui.hpencil) {
+                (false, _) => "",
+                (true, false) => "selected",
+                (true, true) => "selected for notes",
+            };
+            let text = phrase(&[&contents, &notes, &clue, selected, if wrong { "conflict" } else { "" }]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tilesize, text);
+            if !given {
+                crate::describe::number_moves(item, o, n != 0, !noted.is_empty(), |k| n2c(k as u8, o) as i32);
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Unequal", State, DrawState, Ui, describe);
+
 crate::export_game!(unequal, Unequal);
 
 #[cfg(test)]

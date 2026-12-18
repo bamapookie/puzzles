@@ -2685,6 +2685,72 @@ const PRESETS: [Params; 6] = [
     Params { w: 15, h: 15, diff: DIFF_UNREASONABLE },
 ];
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            // The square's place on the doubled grid, with its edges and
+            // corners round it.
+            let (px, py) = (2 * x + 1, 2 * y + 1);
+            let mut dots: Vec<&str> = Vec::new();
+            for (dx, dy, name) in [
+                (0, 0, "dot in the middle"),
+                (0, -1, "dot on the top edge"),
+                (1, 0, "dot on the right edge"),
+                (0, 1, "dot on the bottom edge"),
+                (-1, 0, "dot on the left edge"),
+                (-1, -1, "dot on the top left corner"),
+                (1, -1, "dot on the top right corner"),
+                (1, 1, "dot on the bottom right corner"),
+                (-1, 1, "dot on the bottom left corner"),
+            ] {
+                if state.sp(px + dx, py + dy).flags & F_DOT != 0 {
+                    dots.push(name);
+                }
+            }
+            let sides = [
+                ("above", (0, -1), (ts / 2, ts / 8)),
+                ("right", (1, 0), (ts - ts / 8, ts / 2)),
+                ("below", (0, 1), (ts / 2, ts - ts / 8)),
+                ("left", (-1, 0), (ts / 8, ts / 2)),
+            ];
+            let wall = |d: (i32, i32)| {
+                !state.inui(px + d.0, py + d.1) || state.sp(px + d.0, py + d.1).flags & F_EDGE_SET != 0
+            };
+            let walls: Vec<&str> = sides.iter().filter(|s| wall(s.1)).map(|s| s.0).collect();
+            let text = phrase(&[
+                &if dots.is_empty() { String::from("empty") } else { dots.join(" and ") },
+                &if walls.is_empty() {
+                    String::from("no walls")
+                } else {
+                    format!("walls {}", walls.join(", "))
+                },
+            ]);
+            let origin = (ds.coord(x), ds.coord(y));
+            let item = board.square(y, x, origin, ts, text);
+            for (side, d, (ox, oy)) in sides {
+                if state.inui(px + d.0, py + d.1) && edge_placement_legal(state, px + d.0, py + d.1) {
+                    let name = if wall(d) {
+                        format!("Remove the wall {side}")
+                    } else {
+                        format!("Draw a wall {side}")
+                    };
+                    item.action(name, click((origin.0 + ox, origin.1 + oy), ffi::LEFT_BUTTON).to_vec());
+                }
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Galaxies", State, DrawState, Ui, describe);
+
 crate::export_game!(galaxies, Galaxies);
 
 #[cfg(test)]

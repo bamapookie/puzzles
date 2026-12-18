@@ -2152,6 +2152,55 @@ impl Game for Tents {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{phrase, three_way};
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    let wrong = state.find_errors(&state.grid);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let v = state.grid[i];
+            let contents = match v {
+                TREE => "tree",
+                TENT => "tent",
+                NONTENT => "no tent",
+                _ => "empty",
+            };
+            let text = phrase(&[contents, if wrong[i] != 0 { "conflict" } else { "" }]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);
+            match v {
+                TREE => {}
+                TENT => three_way(item, 1, "tent", "no tent", false),
+                NONTENT => three_way(item, 2, "tent", "no tent", false),
+                _ => three_way(item, 0, "tent", "no tent", false),
+            }
+        }
+    }
+    // How many tents each column has, below it, and each row, to its right.
+    for i in 0..w + h {
+        let n = state.numbers[i as usize];
+        let (at, line) = if i < w {
+            ((ds.coord(i), ds.coord(h)), format!("column {}", i + 1))
+        } else {
+            ((ds.coord(w), ds.coord(i - w)), format!("row {}", i - w + 1))
+        };
+        let count = if n == 1 { String::from("1 tent") } else { format!("{n} tents") };
+        let text = phrase(&[
+            &format!("{line}, {count}"),
+            if wrong[(w * h + i) as usize] != 0 { "wrong" } else { "" },
+        ]);
+        board.heading(w * h + i, (at.0, at.1, ts, ts), text);
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Tents", State, DrawState, Ui, describe);
+
 crate::export_game!(tents, Tents);
 
 #[cfg(test)]

@@ -2114,6 +2114,60 @@ fn push_run(desc: &mut String, mut run: usize) {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{phrase, three_way};
+    let (w, h) = (state.p.w, state.p.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let v = state.soln[(y * w + x) as usize];
+            let point = |dx: i32, dy: i32| ((y + dy) * (w + 1) + x + dx) as usize;
+            // The numbers at its corners: how many lines meet there.
+            let corners: Vec<String> =
+                [(0, 0, "top left"), (1, 0, "top right"), (0, 1, "bottom left"), (1, 1, "bottom right")]
+                    .iter()
+                    .filter(|c| state.clues[point(c.0, c.1)] >= 0)
+                    .map(|c| {
+                        let wrong = state.errors[point(c.0, c.1)] & ERR_VERTEX != 0;
+                        format!(
+                            "{} {}{}",
+                            c.2,
+                            state.clues[point(c.0, c.1)],
+                            if wrong { " wrong" } else { "" }
+                        )
+                    })
+                    .collect();
+            let text = phrase(&[
+                match v {
+                    BACK => "backslash",
+                    FORW => "slash",
+                    _ => "empty",
+                },
+                &if corners.is_empty() {
+                    String::new()
+                } else {
+                    format!("corner clues {}", corners.join("; "))
+                },
+                if state.errors[point(0, 0)] & ERR_SQUARE != 0 { "part of a loop" } else { "" },
+            ]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);
+            let now = match v {
+                BACK => 1,
+                FORW => 2,
+                _ => 0,
+            };
+            three_way(item, now, "backslash", "slash", ui.swap_buttons);
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Slant", State, DrawState, Ui, describe);
+
 crate::export_game!(slant, Slant);
 
 /// The solver as the C has it, pass after pass over everything: what the

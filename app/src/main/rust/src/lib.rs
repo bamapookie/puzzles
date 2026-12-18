@@ -31,6 +31,7 @@ extern crate alloc;
 
 #[cfg(test)]
 mod chost;
+pub mod describe;
 pub mod divvy;
 pub mod drawing;
 pub mod dsf;

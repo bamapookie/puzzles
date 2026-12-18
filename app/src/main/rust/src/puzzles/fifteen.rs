@@ -868,6 +868,25 @@ impl Game for Fifteen {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    let (w, h) = (state.w, state.h);
+    board.grid(h, w);
+    for i in 0..state.n {
+        let (x, y) = (i % w, i / w);
+        // A touch on a tile in the gap's row or column slides it, and
+        // those between, towards the gap.
+        let tile = state.tiles[i as usize];
+        let text = if tile == 0 { String::from("gap") } else { format!("tile {tile}") };
+        board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tilesize, text);
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Fifteen", State, DrawState, Ui, describe);
+
 crate::export_game!(fifteen, Fifteen);
 
 #[cfg(test)]

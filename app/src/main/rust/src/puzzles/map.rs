@@ -2462,6 +2462,92 @@ impl Game for MapGame {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{phrase, OFF};
+    let (w, h, n) = (state.p.w, state.p.h, state.p.n as usize);
+    let ts = ds.tilesize;
+    let wh = (w * h) as usize;
+    let letter = |c: i32| (b'A' + c as u8) as char;
+
+    // For each region, the box round it and a point that is surely in
+    // it: a quarter of the way from the middle of a square to the side
+    // the region has.
+    let mut boxes = vec![(i32::MAX, i32::MAX, i32::MIN, i32::MIN); n];
+    let mut points: Vec<Option<(i32, i32)>> = vec![None; n];
+    for y in 0..h {
+        for x in 0..w {
+            for (q, dx, dy) in [(TE, 0, -1), (BE, 0, 1), (LE, -1, 0), (RE, 1, 0)] {
+                let r = state.map.map[q * wh + (y * w + x) as usize] as usize;
+                let b = &mut boxes[r];
+                *b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+                let at = (ds.coord(x) + ts / 2 + dx * ts / 4, ds.coord(y) + ts / 2 + dy * ts / 4);
+                if points[r].is_none() && region_from_coords(state, ds, at.0, at.1) == r as i32 {
+                    points[r] = Some(at);
+                }
+            }
+        }
+    }
+    // A colour is put on by dragging it from a region that has it.
+    let source = |c: i32| (0..n).find(|&r| state.colouring[r] == c).and_then(|r| points[r]);
+
+    for r in 0..n {
+        let colour = state.colouring[r];
+        let near = state.map.graph.neighbours(r);
+        let touches: Vec<String> = near
+            .iter()
+            .map(|&j| match state.colouring[j as usize] {
+                c if c >= 0 => format!("region {j} colour {}", letter(c)),
+                _ => format!("region {j} empty"),
+            })
+            .collect();
+        let notes: Vec<String> =
+            (0..FOUR).filter(|c| state.pencil[r] & (1 << c) != 0).map(|c| String::from(letter(c))).collect();
+        let text = phrase(&[
+            &if colour >= 0 { format!("colour {}", letter(colour)) } else { String::from("empty") },
+            &format!("region {r}"),
+            if state.map.immutable[r] { "fixed" } else { "" },
+            &if notes.is_empty() { String::new() } else { format!("notes {}", notes.join(", ")) },
+            if colour >= 0 && near.iter().any(|&j| state.colouring[j as usize] == colour) {
+                "wrong"
+            } else {
+                ""
+            },
+            &format!("touches {}", touches.join("; ")),
+        ]);
+        let b = boxes[r];
+        let rect = (ds.coord(b.0), ds.coord(b.1), (b.2 - b.0 + 1) * ts, (b.3 - b.1 + 1) * ts);
+        let item = board.thing(r as i32, rect, text);
+        let Some(here) = points[r] else { continue };
+        if state.map.immutable[r] {
+            continue;
+        }
+        let drag = |button: i32, from: (i32, i32)| {
+            alloc::vec![
+                (from.0, from.1, button),
+                (here.0, here.1, button + ffi::LEFT_DRAG - ffi::LEFT_BUTTON),
+                (here.0, here.1, button + ffi::LEFT_RELEASE - ffi::LEFT_BUTTON),
+            ]
+        };
+        for c in 0..FOUR {
+            let Some(from) = source(c) else { continue };
+            if colour != c {
+                item.action(format!("Colour {}", letter(c)), drag(ffi::LEFT_BUTTON, from));
+            }
+            if colour < 0 {
+                item.action(format!("Note {}", letter(c)), drag(ffi::RIGHT_BUTTON, from));
+            }
+        }
+        if colour >= 0 || state.pencil[r] != 0 {
+            item.action("Clear", drag(ffi::LEFT_BUTTON, OFF));
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer = crate::describer!(c"Map", State, DrawState, Ui, describe);
+
 /// (Apart, because a static called `map` could not share a scope with
 /// a variable of that name.)
 mod export {

@@ -1462,6 +1462,31 @@ impl Game for SameGame {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    let (w, h) = (state.params.w, state.params.h);
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let colour = state.col(x, y);
+            let selected = ui.selected.get((y * w + x) as usize).copied().unwrap_or(false);
+            // A touch selects the square's block of one colour, and a
+            // second touch takes the block away.
+            let text = phrase(&[
+                &if colour == 0 { String::from("empty") } else { format!("colour {colour}") },
+                if selected { "selected" } else { "" },
+            ]);
+            board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tile_size(), text);
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Same Game", State, DrawState, Ui, describe);
+
 crate::export_game!(samegame, SameGame);
 
 #[cfg(test)]

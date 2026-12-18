@@ -981,6 +981,53 @@ impl Game for Pegs {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    let at = |x: i32, y: i32| {
+        if x < 0 || x >= w || y < 0 || y >= h {
+            GRID_OBST
+        } else {
+            state.grid[(y * w + x) as usize]
+        }
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let v = at(x, y);
+            if v == GRID_OBST {
+                continue;
+            }
+            let text = if v == GRID_PEG { "peg" } else { "hole" };
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, String::from(text));
+            if v != GRID_PEG {
+                continue;
+            }
+            // A peg jumps over the peg beside it into the hole beyond:
+            // it is dragged there.
+            let from = item.middle();
+            for (dx, dy, way) in [(0, -1, "up"), (0, 1, "down"), (-1, 0, "left"), (1, 0, "right")] {
+                if at(x + dx, y + dy) == GRID_PEG && at(x + 2 * dx, y + 2 * dy) == GRID_HOLE {
+                    let to = (from.0 + 2 * dx * ts, from.1 + 2 * dy * ts);
+                    item.action(
+                        format!("Jump {way}"),
+                        vec![
+                            (from.0, from.1, ffi::LEFT_BUTTON),
+                            (to.0, to.1, ffi::LEFT_DRAG),
+                            (to.0, to.1, ffi::LEFT_RELEASE),
+                        ],
+                    );
+                }
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer = crate::describer!(c"Pegs", State, DrawState, Ui, describe);
+
 crate::export_game!(pegs, Pegs);
 
 #[cfg(test)]

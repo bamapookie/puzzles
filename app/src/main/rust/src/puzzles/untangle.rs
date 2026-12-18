@@ -1159,6 +1159,76 @@ impl Game for Untangle {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::numbers;
+    let ts = ds.tilesize;
+    let (width, height) = ((state.w as i64 * ts) as i32, (state.h as i64 * ts) as i32);
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let place = |i: i32| {
+        let (x, y) = state.screen(i, ts);
+        (x as i32, y as i32)
+    };
+    // Where a point is, in hundredths of the way across and down.
+    let share = |(x, y): (i32, i32)| (x * 100 / width, y * 100 / height);
+    for i in 0..state.n {
+        let here = place(i);
+        let mut near: Vec<i32> = Vec::new();
+        let (mut lines, mut crossed) = (0, 0);
+        for (e, &(a, b)) in state.edges.iter().enumerate() {
+            if a == i || b == i {
+                near.push(if a == i { b } else { a });
+                lines += 1;
+                crossed += state.crosses[e] as i32;
+            }
+        }
+        let (across, down) = share(here);
+        let text = format!(
+            "point {i}, {across} percent across, {down} percent down, joined to {}, {crossed} of {lines} lines crossed",
+            numbers(near.iter().copied())
+        );
+        let side = CIRCLE_RADIUS * 4;
+        let left = (here.0 - side / 2).clamp(0, (width - side).max(0));
+        let top = (here.1 - side / 2).clamp(0, (height - side).max(0));
+        let item = board.thing(i, (left, top, side.min(width), side.min(height)), text);
+        // A touch takes the nearest point, which is another where two
+        // lie together.
+        if state.point_under_mouse(ts, here.0, here.1) != i {
+            continue;
+        }
+        let mut go = |name: &str, to: (i32, i32)| {
+            let inside = to.0 >= 0 && to.0 < width && to.1 >= 0 && to.1 < height;
+            if inside && share(to) != share(here) {
+                item.action(
+                    name,
+                    alloc::vec![
+                        (here.0, here.1, ffi::LEFT_BUTTON),
+                        (to.0, to.1, ffi::LEFT_DRAG),
+                        (to.0, to.1, ffi::LEFT_RELEASE),
+                    ],
+                );
+            }
+        };
+        if !near.is_empty() {
+            let (sx, sy) = near.iter().fold((0, 0), |sum, &j| (sum.0 + place(j).0, sum.1 + place(j).1));
+            let count = near.len() as i32;
+            go("Move among the points it is joined to", (sx / count, sy / count));
+        }
+        let step = (width / 8, height / 8);
+        go("Move up", (here.0, here.1 - step.1));
+        go("Move down", (here.0, here.1 + step.1));
+        go("Move left", (here.0 - step.0, here.1));
+        go("Move right", (here.0 + step.0, here.1));
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Untangle", State, DrawState, Ui, describe);
+
 crate::export_game!(untangle, Untangle);
 
 #[cfg(test)]

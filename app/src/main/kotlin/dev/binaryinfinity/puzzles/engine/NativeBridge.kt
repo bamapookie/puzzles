@@ -45,5 +45,6 @@ internal object NativeBridge {
     @JvmStatic external fun cursor(handle: Long): IntArray?
     @JvmStatic external fun setCursorVisible(handle: Long, visible: Boolean)
     @JvmStatic external fun text(handle: Long): String?
+    @JvmStatic external fun describe(handle: Long, x: Int, y: Int, w: Int, h: Int): String?
     @JvmStatic external fun validate(name: String, params: String?): String
 }

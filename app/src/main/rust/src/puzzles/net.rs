@@ -2395,6 +2395,72 @@ impl Game for Net {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+/// A tile's wires in words: "wires up, right and down", "end, wire left".
+fn wires_in_words(tile: u8) -> String {
+    let ways: Vec<&str> = [(U, "up"), (R, "right"), (D, "down"), (L, "left")]
+        .iter()
+        .filter(|w| tile & w.0 != 0)
+        .map(|w| w.1)
+        .collect();
+    match ways.len() {
+        0 => String::from("blank"),
+        1 => format!("end, wire {}", ways[0]),
+        2 if tile & (U | D) == (U | D) || tile & (L | R) == (L | R) => {
+            format!("straight, wires {} and {}", ways[0], ways[1])
+        }
+        2 => format!("corner, wires {} and {}", ways[0], ways[1]),
+        3 => format!("T piece, wires {}, {} and {}", ways[0], ways[1], ways[2]),
+        _ => String::from("cross, wires every way"),
+    }
+}
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.width, state.height);
+    let ts = ds.tilesize;
+    let origin = WINDOW_OFFSET + line_thick(ts) + ui.ghost * ts;
+    board.grid(h, w);
+    let active = compute_active(state, ui.cx, ui.cy);
+    // As they are on the screen, which on a wrapping grid may have been
+    // moved round; each tile keeps its own id wherever it shows.
+    for sy in 0..h {
+        for sx in 0..w {
+            let (x, y) = ((sx + ui.org_x) % w, (sy + ui.org_y) % h);
+            let i = (y * w + x) as usize;
+            let tile = state.tiles[i];
+            let text = phrase(&[
+                &wires_in_words(tile),
+                if x == ui.cx && y == ui.cy { "source of power" } else { "" },
+                if active[i] != 0 { "powered" } else { "not powered" },
+                if tile & LOCKED != 0 { "locked" } else { "" },
+            ]);
+            let (left, top) = (origin + sx * ts, origin + sy * ts);
+            let item = board.thing(i as i32, (left, top, ts - line_thick(ts), ts - line_thick(ts)), text);
+            item.place(sy, sx);
+            // A touch turns the tile anticlockwise and a long press locks
+            // it. Clockwise is a drag: from a point of the tile to where
+            // that point would be after the turn.
+            if tile & LOCKED == 0 {
+                let q = ts / 4;
+                item.action(
+                    "Turn clockwise",
+                    vec![
+                        (left + q, top + q, ffi::LEFT_BUTTON),
+                        (left + ts - 1 - q, top + q, ffi::LEFT_DRAG),
+                        (left + ts - 1 - q, top + q, ffi::LEFT_RELEASE),
+                    ],
+                );
+                item.action("Turn anticlockwise", click((left + q, top + q), ffi::LEFT_BUTTON).to_vec());
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer = crate::describer!(c"Net", State, DrawState, Ui, describe);
+
 crate::export_game!(net, Net);
 
 #[cfg(test)]

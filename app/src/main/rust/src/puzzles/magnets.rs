@@ -2134,6 +2134,71 @@ impl Game for Magnets {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    for i in 0..state.wh {
+        let (x, y) = (i % w, i / w);
+        let (v, f) = (state.grid[i as usize], state.flags[i as usize]);
+        let other = state.common.dominoes[i as usize];
+        let contents = match v {
+            POSITIVE => "plus",
+            NEGATIVE => "minus",
+            _ if other == i => "neutral, fixed",
+            _ if f & GS_SET != 0 => "neutral",
+            _ => "empty",
+        };
+        // Where the other half of its domino is.
+        let half = match other - i {
+            1 => "pairs with right",
+            -1 => "pairs with left",
+            0 => "",
+            d if d > 0 => "pairs with below",
+            _ => "pairs with above",
+        };
+        let text = phrase(&[
+            contents,
+            if f & GS_NOTNEUTRAL != 0 { "not neutral" } else { "" },
+            if f & GS_NOTPOSITIVE != 0 { "not plus" } else { "" },
+            if f & GS_NOTNEGATIVE != 0 { "not minus" } else { "" },
+            half,
+            if f & GS_ERROR != 0 { "conflict" } else { "" },
+        ]);
+        // A touch goes from empty to plus to minus and back; a long
+        // press goes from empty to neutral to not neutral and back.
+        board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);
+    }
+    // The numbers round the edge: pluses above and to the left, minuses
+    // below and to the right.
+    let mut clue = |x: i32, y: i32, n: i32, what: &str| {
+        if n < 0 {
+            return;
+        }
+        let idx = state.clue_index(x, y);
+        let done = state.counts_done[idx as usize];
+        let text = phrase(&[&format!("{what}, {n}"), if done { "ticked off" } else { "" }]);
+        let item = board.heading(w * h + idx, (ds.coord(x), ds.coord(y), ts, ts), text);
+        let middle = item.middle();
+        item.action(if done { "Untick" } else { "Tick off" }, click(middle, ffi::LEFT_BUTTON).to_vec());
+    };
+    for x in 0..w {
+        clue(x, -1, state.common.colcount[(x * 3 + POSITIVE) as usize], &format!("column {}, pluses", x + 1));
+        clue(x, h, state.common.colcount[(x * 3 + NEGATIVE) as usize], &format!("column {}, minuses", x + 1));
+    }
+    for y in 0..h {
+        clue(-1, y, state.common.rowcount[(y * 3 + POSITIVE) as usize], &format!("row {}, pluses", y + 1));
+        clue(w, y, state.common.rowcount[(y * 3 + NEGATIVE) as usize], &format!("row {}, minuses", y + 1));
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Magnets", State, DrawState, Ui, describe);
+
 crate::export_game!(magnets, Magnets);
 
 #[cfg(test)]

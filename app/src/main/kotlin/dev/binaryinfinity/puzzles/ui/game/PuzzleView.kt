@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -18,7 +19,11 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityManager
+import androidx.core.view.ViewCompat
 import dev.binaryinfinity.puzzles.data.MinimapMode
+import dev.binaryinfinity.puzzles.engine.BoardDescription
+import dev.binaryinfinity.puzzles.engine.BoardItem
 import dev.binaryinfinity.puzzles.engine.EngineEvents
 import dev.binaryinfinity.puzzles.engine.GameEngine
 import dev.binaryinfinity.puzzles.engine.Keys
@@ -244,6 +249,130 @@ class PuzzleView(context: Context) : View(context) {
     private val handler = Handler(Looper.getMainLooper())
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
+    // --- Screen readers --------------------------------------------------
+
+    /** The puzzle's name, for a screen reader. */
+    var boardName = "Puzzle"
+        set(value) {
+            field = value
+            contentDescription = value
+        }
+
+    /** The status line, which the one node of a puzzle that does not describe its board reads too. */
+    var statusText = ""
+
+    private val accessibilityManager =
+        context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+
+    /** Whether the board as the screen reader has it is out of date. */
+    private var boardStale = true
+    private var boardRefreshQueued = false
+
+    /** The game has been finished and the reader has not been told. */
+    private var solvedUnsaid = false
+
+    private val boardAccess = BoardAccessibility(
+        this,
+        object : BoardAccessibility.Host {
+            override fun describeBoard(): BoardDescription? {
+                boardStale = false
+                val e = liveEngine() ?: return null
+                if (puzzleW <= 0 || width <= 0 || height <= 0) return null
+                return e.describe(puzzleX(0f), puzzleY(0f), width, height)
+            }
+
+            override fun boardIsStale() = boardStale
+
+            override fun toView(x: Int, y: Int, width: Int, height: Int): Rect {
+                val left = x + originX - overdraw
+                val top = y + originY - overdraw
+                return Rect(left, top, left + width, top + height)
+            }
+
+            override fun toPuzzleX(x: Float) = puzzleX(x)
+            override fun toPuzzleY(y: Float) = puzzleY(y)
+
+            override fun boardBounds(): Rect {
+                val r = Rect(originX, originY, originX + puzzleW, originY + puzzleH)
+                if (!r.intersect(0, 0, width, height)) r.set(0, 0, max(1, width), max(1, height))
+                return r
+            }
+
+            override fun touch(item: BoardItem, long: Boolean) {
+                val e = liveEngine() ?: return
+                val x = item.centreX
+                val y = item.centreY
+                if (!long && sendsTaps) {
+                    e.key(x, y, Keys.TAP)
+                } else {
+                    // As a finger's tap and long press are sent.
+                    val swapped = swapButtons && armedKey == 0
+                    val button = if (long != swapped) Keys.RIGHT_BUTTON else Keys.LEFT_BUTTON
+                    clearSelection(e)
+                    e.key(x, y, button)
+                    e.key(x, y, button + Keys.RELEASE_OFFSET)
+                    if (armedKey != 0) e.key(0, 0, armedKey)
+                }
+                flush()
+                boardChanged()
+            }
+
+            override fun perform(item: BoardItem, events: IntArray) {
+                val e = liveEngine() ?: return
+                for (i in 0 until events.size / 3) e.key(events[3 * i], events[3 * i + 1], events[3 * i + 2])
+                flush()
+                boardChanged()
+            }
+
+            override fun reveal(item: BoardItem) {
+                // Not from inside the reader's own call.
+                handler.post { this@PuzzleView.reveal(item.x, item.y, item.width, item.height) }
+            }
+
+            override fun wholeBoardText(): String =
+                if (statusText.isEmpty()) "$boardName board" else "$boardName board. $statusText"
+
+            override fun boardAsText(): String? = liveEngine()?.takeIf { it.canFormatAsText }?.text()
+        },
+    )
+
+    init {
+        ViewCompat.setAccessibilityDelegate(this, boardAccess)
+    }
+
+    private val refreshBoard = Runnable {
+        boardRefreshQueued = false
+        if (accessibilityManager.isEnabled && liveEngine() != null) {
+            boardAccess.refresh()
+            val changed = boardAccess.takeChanges()
+            val said = ArrayList<String>()
+            when {
+                changed.isEmpty() -> {}
+                changed.size <= MOST_READ_OUT -> changed.mapTo(said) { it.text }
+                else -> said += "${changed.size} squares changed"
+            }
+            if (solvedUnsaid) said += "Solved"
+            solvedUnsaid = false
+            if (said.isNotEmpty()) announceForAccessibility(said.joinToString(". "))
+        }
+    }
+
+    /**
+     * What the board shows may have changed, or where it is on the screen:
+     * the screen reader is given it afresh, shortly, and told what is
+     * different. Nothing is done if no accessibility service is running.
+     */
+    private fun boardChanged() {
+        boardStale = true
+        if (boardRefreshQueued || !accessibilityManager.isEnabled) return
+        boardRefreshQueued = true
+        handler.postDelayed(refreshBoard, BOARD_REFRESH_MS)
+    }
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        return boardAccess.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
+    }
+
     // --- Engine binding -------------------------------------------------
 
     fun bind(newEngine: GameEngine?, newTheme: BasePalette) {
@@ -252,6 +381,9 @@ class PuzzleView(context: Context) : View(context) {
         theme = newTheme
         if (!changed) return
         cancelTouch()
+        boardAccess.clear()
+        boardStale = true
+        solvedUnsaid = false
         zoom = 1f
         minimap?.recycle()
         minimap = null
@@ -391,10 +523,16 @@ class PuzzleView(context: Context) : View(context) {
     private fun followCursor() {
         if (zoom <= 1f) return
         val c = liveEngine()?.cursor() ?: return
-        val left = c[0] + originX - overdraw
-        val top = c[1] + originY - overdraw
-        val right = left + c[2]
-        val bottom = top + c[3]
+        reveal(c[0], c[1], c[2], c[3])
+    }
+
+    /** Pans so that a rectangle of the puzzle is in the clear area, a row in from its edges. */
+    private fun reveal(x: Int, y: Int, w: Int, h: Int) {
+        if (zoom <= 1f) return
+        val left = x + originX - overdraw
+        val top = y + originY - overdraw
+        val right = left + w
+        val bottom = top + h
         val margin = tileSize
         var dx = 0
         var dy = 0
@@ -415,8 +553,10 @@ class PuzzleView(context: Context) : View(context) {
         e.takeDraw()?.let {
             replayer.replay(it)
             invalidate()
+            boardChanged()
         }
         val events = e.takeEvents()
+        if (events and EngineEvents.COMPLETED != 0 && e.completion() > 0) solvedUnsaid = true
         if (events and EngineEvents.TIMER_ON != 0) startTimer()
         if (events and EngineEvents.TIMER_OFF != 0) stopTimer()
         if (events and EngineEvents.STATE_CHANGED != 0) {
@@ -549,6 +689,7 @@ class PuzzleView(context: Context) : View(context) {
             handler.postDelayed(hideMinimap, MINIMAP_LINGER_MS + 20)
         }
         if (minimapShowing() && (minimap == null || minimapStale)) scheduleMinimap()
+        boardChanged()
         invalidate()
     }
 
@@ -1043,6 +1184,8 @@ class PuzzleView(context: Context) : View(context) {
         handler.removeCallbacks(renderMinimap)
         handler.removeCallbacks(hideMinimap)
         handler.removeCallbacks(minimapTapped)
+        handler.removeCallbacks(refreshBoard)
+        boardRefreshQueued = false
         minimap?.recycle()
         minimap = null
         minimapStale = true
@@ -1052,6 +1195,12 @@ class PuzzleView(context: Context) : View(context) {
 
     private companion object {
         const val MAX_ZOOM = 12f
+
+        /** How soon after a change the screen reader is given the board again. */
+        const val BOARD_REFRESH_MS = 120L
+
+        /** How many changed squares are read out in full; more are only counted. */
+        const val MOST_READ_OUT = 3
 
         /** A place no board reaches, in puzzle pixels. */
         const val OFF_BOARD = -1_000_000

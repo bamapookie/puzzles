@@ -3475,6 +3475,21 @@ impl<H: Host + 'static> Play<H> {
         unsafe { midend_android_cursor_visibility(self.me(), visible as c_int) }
     }
 
+    /// The board in play as a screen reader is told of it, if this puzzle
+    /// describes its board and has been given a size.
+    pub fn describe(&mut self) -> Option<crate::describe::Board> {
+        unsafe {
+            let me = self.me();
+            let describer = crate::describe::describer_for(CStr::from_ptr(g(me).name))?;
+            if (*me).drawstate.is_null() || (*me).tilesize <= 0 || (*me).statepos == 0 {
+                return None;
+            }
+            let mut board = crate::describe::Board::default();
+            (describer.describe)(current(me), (*me).ui, (*me).drawstate, &mut board);
+            Some(board)
+        }
+    }
+
     /// The game written out as text, if this puzzle can do that now.
     pub fn text(&mut self) -> Option<Vec<u8>> {
         unsafe {

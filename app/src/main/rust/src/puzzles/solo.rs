@@ -3931,6 +3931,83 @@ impl Game for Solo {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{phrase, twice_in_line};
+    let cr = state.cr;
+    let ts = ds.tilesize;
+    board.grid(cr as i32, cr as i32);
+    let jigsaw = state.blocks.r == 1;
+    let name = |d: usize| String::from(digit_char(d).to_ascii_uppercase());
+
+    // A number twice in a row, column, block, diagonal or cage.
+    let mut twice = twice_in_line(cr, |x, y| state.grid[y * cr + x] as i32);
+    let mut groups: Vec<Vec<usize>> = state.blocks.blocks.clone();
+    if let Some(k) = &state.kblocks {
+        groups.extend(k.blocks.iter().cloned());
+    }
+    if state.xtype {
+        groups.push((0..cr * cr).filter(|&sq| ondiag0(cr, sq)).collect());
+        groups.push((0..cr * cr).filter(|&sq| ondiag1(cr, sq)).collect());
+    }
+    for group in &groups {
+        for &sq in group {
+            let d = state.grid[sq];
+            if d != 0 && group.iter().any(|&other| other != sq && state.grid[other] == d) {
+                twice[sq] = true;
+            }
+        }
+    }
+
+    for y in 0..cr {
+        for x in 0..cr {
+            let sq = y * cr + x;
+            let d = state.grid[sq] as usize;
+            let given = state.immutable[sq];
+            let contents = match (d, given) {
+                (0, _) => String::from("empty"),
+                (_, true) => format!("given {}", name(d)),
+                (_, false) => name(d),
+            };
+            let noted: Vec<String> = (1..=cr).filter(|&n| state.pencil[sq * cr + n - 1]).map(name).collect();
+            let notes = if d == 0 && !noted.is_empty() {
+                format!("notes {}", noted.join(", "))
+            } else {
+                String::new()
+            };
+            let mut clue = String::new();
+            if jigsaw {
+                clue = format!("block {}", state.blocks.whichblock[sq] + 1);
+            }
+            if let (Some(k), Some(kgrid)) = (&state.kblocks, &state.kgrid) {
+                let cage = &k.blocks[k.whichblock[sq] as usize];
+                let sum: i32 = cage.iter().map(|&s| kgrid[s] as i32).sum();
+                let cage = format!("cage sum {sum}, {} squares", cage.len());
+                clue = phrase(&[&clue, &cage]);
+            }
+            let selected = match (ui.hshow && ui.hx == x as i32 && ui.hy == y as i32, ui.hpencil) {
+                (false, _) => "",
+                (true, false) => "selected",
+                (true, true) => "selected for notes",
+            };
+            let error = if twice[sq] { "conflict" } else { "" };
+            let text = phrase(&[&contents, &notes, &clue, selected, error]);
+            let at = (ds.border() + x as i32 * ts, ds.border() + y as i32 * ts);
+            let item = board.square(y as i32, x as i32, at, ts, text);
+            if given {
+                continue;
+            }
+            crate::describe::number_moves(item, cr as i32, d != 0, !noted.is_empty(), |n| {
+                digit_char(n as usize) as i32
+            });
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer = crate::describer!(c"Solo", State, DrawState, Ui, describe);
+
 mod export {
     crate::export_game!(solo, super::Solo);
 }

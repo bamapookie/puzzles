@@ -1318,6 +1318,40 @@ fn draw_cell(dr: &mut Drawing, ts: i32, r: i32, c: i32, cell: DrawCell) {
     dr.update(x, y, ts + 1, ts + 1);
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{phrase, three_way};
+    let (w, h) = (state.w, state.h);
+    let ts = ds.tilesize;
+    board.grid(h, w);
+    let mut wrong = vec![false; (w * h) as usize];
+    state.find_errors(Some(&mut wrong));
+    for r in 0..h {
+        for c in 0..w {
+            let cell = state.at(r, c);
+            let contents = match cell {
+                BLACK => String::from("black"),
+                WHITE => String::from("white"),
+                EMPTY => String::from("empty"),
+                n => format!("clue {n}"),
+            };
+            let text = phrase(&[&contents, if wrong[(r * w + c) as usize] { "conflict" } else { "" }]);
+            let item = board.square(r, c, (c * ts + ts / 2, r * ts + ts / 2), ts, text);
+            match cell {
+                BLACK => three_way(item, 1, "black", "white", ui.swap_buttons),
+                WHITE => three_way(item, 2, "black", "white", ui.swap_buttons),
+                EMPTY => three_way(item, 0, "black", "white", ui.swap_buttons),
+                _ => {}
+            }
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Range", State, DrawState, Ui, describe);
+
 crate::export_game!(range, Range);
 
 #[cfg(test)]

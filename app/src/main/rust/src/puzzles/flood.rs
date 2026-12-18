@@ -1020,6 +1020,54 @@ impl Game for Flood {
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::phrase;
+    let (w, h) = (state.w, state.h);
+    board.grid(h, w);
+    // The squares joined to the corner, which a touch on any square
+    // turns to that square's colour.
+    let at = |x: i32, y: i32| state.grid[(y * w + x) as usize];
+    let mut flooded = vec![false; (w * h) as usize];
+    let mut queue = vec![(FILLX, FILLY)];
+    flooded[(FILLY * w + FILLX) as usize] = true;
+    while let Some((x, y)) = queue.pop() {
+        for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+            if nx >= 0
+                && nx < w
+                && ny >= 0
+                && ny < h
+                && !flooded[(ny * w + nx) as usize]
+                && at(nx, ny) == at(x, y)
+            {
+                flooded[(ny * w + nx) as usize] = true;
+                queue.push((nx, ny));
+            }
+        }
+    }
+    let next = state.soln.as_ref().and_then(|s| s.get(state.solnpos).copied());
+    for y in 0..h {
+        for x in 0..w {
+            let colour = at(x, y);
+            let text = phrase(&[
+                &format!("colour {}", colour + 1),
+                if flooded[(y * w + x) as usize] { "flooded" } else { "" },
+                if next == Some(colour) && !flooded[(y * w + x) as usize] {
+                    "hint: this colour next"
+                } else {
+                    ""
+                },
+            ]);
+            board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tilesize, text);
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Flood", State, DrawState, Ui, describe);
+
 crate::export_game!(flood, Flood);
 
 #[cfg(test)]

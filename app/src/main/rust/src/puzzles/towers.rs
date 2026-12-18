@@ -1573,6 +1573,71 @@ fn draw_tile(dr: &mut Drawing, ds: &DrawState, ui: &Ui, w: i32, x: i32, y: i32, 
     }
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, numbers, phrase};
+    let w = state.w;
+    let ww = w + 2;
+    let ts = ds.tilesize;
+    board.grid(w, w);
+    let mut errors = vec![false; (ww * ww) as usize];
+    check_errors(state, Some(&mut errors));
+    let wrong = |x: i32, y: i32| errors[((y + 1) * ww + (x + 1)) as usize];
+    for y in 0..w {
+        for x in 0..w {
+            let sq = (y * w + x) as usize;
+            let d = state.grid[sq] as i32;
+            let given = state.clues.immutable[sq] != 0;
+            let contents = match (d, given) {
+                (0, _) => String::from("empty"),
+                (_, true) => format!("given {d}"),
+                (_, false) => format!("{d}"),
+            };
+            let noted = d == 0 && state.pencil[sq] != 0;
+            let notes = if noted {
+                format!("notes {}", numbers((1..=w).filter(|n| state.pencil[sq] & (1 << n) != 0)))
+            } else {
+                String::new()
+            };
+            let selected = match (ui.hshow && ui.hx == x && ui.hy == y, ui.hpencil) {
+                (false, _) => "",
+                (true, false) => "selected",
+                (true, true) => "selected for notes",
+            };
+            let conflict = if wrong(x, y) { "conflict" } else { "" };
+            let text = phrase(&[&contents, &notes, selected, conflict]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ts, text);
+            if !given {
+                crate::describe::number_moves(item, w, d != 0, noted, |n| b'0' as i32 + n);
+            }
+        }
+    }
+    // The clues round the edge: how many towers are seen from there.
+    for i in 0..4 * w {
+        let clue = state.clues.clues[i as usize];
+        if clue == 0 {
+            continue;
+        }
+        let (x, y) = cluepos(i, w);
+        let side = ["top", "bottom", "left", "right"][(i / w) as usize];
+        let line = if i < 2 * w { format!("column {}", x + 1) } else { format!("row {}", y + 1) };
+        let done = state.clues_done[i as usize];
+        let text = phrase(&[
+            &format!("{side} clue {clue}, {line}"),
+            if done { "ticked off" } else { "" },
+            if wrong(x, y) { "cannot be met" } else { "" },
+        ]);
+        let item = board.heading(w * w + i, (ds.coord(x), ds.coord(y), ts, ts), text);
+        let middle = item.middle();
+        item.action(if done { "Untick" } else { "Tick off" }, click(middle, ffi::LEFT_BUTTON).to_vec());
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Towers", State, DrawState, Ui, describe);
+
 crate::export_game!(towers, Towers);
 
 #[cfg(test)]

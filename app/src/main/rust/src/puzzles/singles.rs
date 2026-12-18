@@ -1391,6 +1391,41 @@ fn tile_redraw(dr: &mut Drawing, ds: &DrawState, x: i32, y: i32, num: u8, f: u8)
     dr.update(x, y, ts, ts);
 }
 
+// ----------------------------------------------------------------------
+// The board for a screen reader (the app's own; see `describe`).
+
+fn describe(state: &State, _ui: &Ui, ds: &DrawState, board: &mut crate::describe::Board) {
+    use crate::describe::{click, phrase};
+    let (w, h) = (state.w, state.h);
+    board.grid(h, w);
+    for y in 0..h {
+        for x in 0..w {
+            let sq = (y * w + x) as usize;
+            let f = state.flags[sq];
+            let (black, circle) = (f & F_BLACK != 0, f & F_CIRCLE != 0);
+            let text = phrase(&[
+                &format!("{}", state.nums[sq]),
+                if black { "black" } else { "" },
+                if circle { "circled" } else { "" },
+                if f & F_ERROR != 0 { "conflict" } else { "" },
+            ]);
+            let item = board.square(y, x, (ds.coord(x), ds.coord(y)), ds.tilesize, text);
+            // The left button goes from plain to black to circled and
+            // back to plain; the right button goes the other way round.
+            let left = click(item.middle(), ffi::LEFT_BUTTON).to_vec();
+            let right = click(item.middle(), ffi::RIGHT_BUTTON).to_vec();
+            match (black, circle) {
+                (true, _) => item.action("Mark as circled", left).action("Unmark", right),
+                (_, true) => item.action("Mark as black", right).action("Unmark", left),
+                _ => item.action("Mark as black", left).action("Mark as circled", right),
+            };
+        }
+    }
+}
+
+pub static DESCRIBER: crate::describe::Describer =
+    crate::describer!(c"Singles", State, DrawState, Ui, describe);
+
 crate::export_game!(singles, Singles);
 
 #[cfg(test)]
